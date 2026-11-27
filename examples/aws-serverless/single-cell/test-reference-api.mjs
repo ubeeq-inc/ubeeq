@@ -41,7 +41,7 @@ if (missing.length) {
     const work = await call("/v1/works", { method: "POST", token, body: { title: marker } });
     if (work.response.status !== 201) throw new Error(`Work creation failed: ${JSON.stringify(work.value)}`);
     created.add(work.value.work.id);
-    const bytes = Buffer.from("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89", "binary");
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
     const checksum = createHash("sha256").update(bytes).digest("hex");
     const upload = await call("/v1/uploads", { method: "POST", token, body: { workId: work.value.work.id, mimeType: "image/png", byteLength: bytes.byteLength, checksum } });
     if (upload.response.status !== 201 || !upload.value.upload.parts?.[0]?.url) throw new Error(`Upload initiation did not issue a direct S3 URL: ${JSON.stringify(upload.value)}`);
@@ -71,6 +71,12 @@ if (missing.length) {
     created.add(completed.value.asset.id); created.add(completed.value.job.id); object = completed.value.asset.storage;
     const published=await publishReferenceWhenReady((path,options)=>call(path,{...options,token}),{workId:work.value.work.id,idempotencyKey:marker+'-publication'});
     created.add(published.intent.id);created.add(published.publication.id);
+    const replay = await publishReferenceWhenReady((path, options) => call(path, { ...options, token }), {
+      workId: work.value.work.id, idempotencyKey: marker + '-publication', attempts: 1,
+    });
+    if (!replay.idempotent || replay.intent.id !== published.intent.id || replay.publication.id !== published.publication.id) {
+      throw new Error("Publication replay did not return the original receipt.");
+    }
     const publicWork = await call(`/v1/public/works/${work.value.work.id}`);
     if (publicWork.response.status !== 200 || !publicWork.value.assets?.[0]?.delivery?.url) throw new Error(`Public work or delivery grant failed: ${JSON.stringify(publicWork.value)}`);
     const delivery = await fetch(publicWork.value.assets[0].delivery.url);
