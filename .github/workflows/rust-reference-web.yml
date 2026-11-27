@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 40
     container: public.ecr.aws/amazonlinux/amazonlinux:2023
     steps:
-      - run: dnf install -y gcc gcc-c++ make cmake pkgconf-pkg-config git tar gzip zip
+      - run: dnf install -y gcc gcc-c++ make cmake pkgconf-pkg-config git tar gzip zip unzip binutils
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -50,10 +50,13 @@ jobs:
           cargo test --locked
           cargo build --locked --release
           node package-assets.mjs package/assets
-          cp target/release/bootstrap package/bootstrap
-          test -x package/bootstrap
+          install -m 0755 target/release/bootstrap package/bootstrap
+          LC_ALL=C readelf -h package/bootstrap | grep 'Advanced Micro Devices X86-64'
           cd package
+          rm -f reference-web-rust.zip
           zip -r reference-web-rust.zip bootstrap assets
+          unzip -tq reference-web-rust.zip
+          unzip -p reference-web-rust.zip assets/workspace.html > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: reference-web-rust-al2023-x86-64
