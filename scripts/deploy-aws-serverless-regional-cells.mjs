@@ -45,6 +45,8 @@ const sourceStack = required("UBEEQ_SOURCE_STACK");
 const destinationStack = required("UBEEQ_DESTINATION_STACK");
 const controlStack = required("UBEEQ_CONTROL_STACK");
 const operator = required("UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN");
+const sourceCellId = required("UBEEQ_SOURCE_CELL_ID");
+const destinationCellId = required("UBEEQ_DESTINATION_CELL_ID");
 
 // The control plane and cells share the reference API Lambda asset. Package it
 // before the first CDK synthesis so the control-plane deployment can stage it.
@@ -72,8 +74,8 @@ const deployCell = (region, stack, cellId, baseUrl) => run("@ubeeq/deployment-aw
   UBEEQ_MIGRATION_CONTROL_WORKER_PRINCIPAL_ARN: workerRole,
   UBEEQ_RUNTIME_REVISION: process.env.CODEBUILD_RESOLVED_SOURCE_VERSION || process.env.GITHUB_SHA || "unversioned",
 });
-deployCell(sourceRegion, sourceStack, required("UBEEQ_SOURCE_CELL_ID"), required("UBEEQ_SOURCE_BASE_URL"));
-deployCell(destinationRegion, destinationStack, required("UBEEQ_DESTINATION_CELL_ID"), required("UBEEQ_DESTINATION_BASE_URL"));
+deployCell(sourceRegion, sourceStack, sourceCellId, process.env.UBEEQ_SOURCE_BASE_URL || "");
+deployCell(destinationRegion, destinationStack, destinationCellId, process.env.UBEEQ_DESTINATION_BASE_URL || "");
 const sourceBucket = output(sourceRegion, sourceStack, "SourceStoreName");
 const destinationBucket = output(destinationRegion, destinationStack, "SourceStoreName");
 const sourceFunction = output(sourceRegion, sourceStack, "MigrationCellFunctionArn");

@@ -109,7 +109,44 @@ jobs:
         run: test "$(aws sts get-caller-identity --query Account --output text)" = "${{ vars.UBEEQ_DEV_AWS_ACCOUNT_ID }}"
       - run: npm ci
       - run: npm run build
-      - name: Read fixed development stack outputs
+      - name: Resolve development cell identities
+        run: |
+          resolve_cell() {
+            local region="$1" stack="$2" prefix="$3" response
+            if response=$(aws cloudformation describe-stacks --region "$region" --stack-name "$stack" --query 'Stacks[0].Outputs' --output json 2>&1); then
+              node - "$prefix" "$response" <<'NODE' >> "$GITHUB_ENV"
+          const [prefix, response] = process.argv.slice(2);
+          const outputs = Object.fromEntries(JSON.parse(response).map(({ OutputKey, OutputValue }) => [OutputKey, OutputValue]));
+          if (!outputs.CellId || !outputs.ReferenceApiGatewayUrl) throw new Error('The existing stack is missing its cell identity or API URL.');
+          console.log(`${prefix}_CELL_ID=${outputs.CellId}`);
+          console.log(`${prefix}_EXISTING_API_URL=${outputs.ReferenceApiGatewayUrl}`);
+          NODE
+            elif [[ "$response" == *"(ValidationError)"* && "$response" == *"Stack with id $stack does not exist"* ]]; then
+              printf '%s_CELL_ID=aws-%s\n%s_EXISTING_API_URL=\n' "$prefix" "$region" "$prefix" >> "$GITHUB_ENV"
+            else
+              printf '%s\n' "$response" >&2
+              return 1
+            fi
+          }
+          resolve_cell "$SOURCE_REGION" "$SOURCE_STACK" SOURCE
+          resolve_cell "$DESTINATION_REGION" "$DESTINATION_STACK" DESTINATION
+      - name: Deploy fixed development cells
+        env:
+          UBEEQ_LAMBDA_RUNTIME: ${{ inputs.runtime || 'rust' }}
+        run: |
+          UBEEQ_SOURCE_REGION="$SOURCE_REGION" \
+          UBEEQ_DESTINATION_REGION="$DESTINATION_REGION" \
+          UBEEQ_CONTROL_REGION="$CONTROL_REGION" \
+          UBEEQ_SOURCE_STACK="$SOURCE_STACK" \
+          UBEEQ_DESTINATION_STACK="$DESTINATION_STACK" \
+          UBEEQ_CONTROL_STACK="$CONTROL_STACK" \
+          UBEEQ_SOURCE_CELL_ID="$SOURCE_CELL_ID" \
+          UBEEQ_DESTINATION_CELL_ID="$DESTINATION_CELL_ID" \
+          UBEEQ_SOURCE_BASE_URL="$SOURCE_EXISTING_API_URL" \
+          UBEEQ_DESTINATION_BASE_URL="$DESTINATION_EXISTING_API_URL" \
+          UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN="arn:aws:iam::${{ vars.UBEEQ_DEV_AWS_ACCOUNT_ID }}:role/UbeeqDevMultiCellLiveGithubActions" \
+          node scripts/deploy-aws-serverless-regional-cells.mjs
+      - name: Read deployed development stack outputs
         run: |
           aws cloudformation describe-stacks --region "$SOURCE_REGION" --stack-name "$SOURCE_STACK" --query 'Stacks[0].Outputs' --output json > /tmp/source-outputs.json
           aws cloudformation describe-stacks --region "$DESTINATION_REGION" --stack-name "$DESTINATION_STACK" --query 'Stacks[0].Outputs' --output json > /tmp/destination-outputs.json
@@ -126,22 +163,6 @@ jobs:
           };
           for (const [key, value] of Object.entries(values)) console.log(`${key}=${value}`);
           NODE
-      - name: Update fixed development cells
-        env:
-          UBEEQ_LAMBDA_RUNTIME: ${{ inputs.runtime || 'rust' }}
-        run: |
-          UBEEQ_SOURCE_REGION="$SOURCE_REGION" \
-          UBEEQ_DESTINATION_REGION="$DESTINATION_REGION" \
-          UBEEQ_CONTROL_REGION="$CONTROL_REGION" \
-          UBEEQ_SOURCE_STACK="$SOURCE_STACK" \
-          UBEEQ_DESTINATION_STACK="$DESTINATION_STACK" \
-          UBEEQ_CONTROL_STACK="$CONTROL_STACK" \
-          UBEEQ_SOURCE_CELL_ID="$SOURCE_CELL_ID" \
-          UBEEQ_DESTINATION_CELL_ID="$DESTINATION_CELL_ID" \
-          UBEEQ_SOURCE_BASE_URL="$SOURCE_API_URL" \
-          UBEEQ_DESTINATION_BASE_URL="$DESTINATION_API_URL" \
-          UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN="arn:aws:iam::${{ vars.UBEEQ_DEV_AWS_ACCOUNT_ID }}:role/UbeeqDevMultiCellLiveGithubActions" \
-          node scripts/deploy-aws-serverless-regional-cells.mjs
       - name: Create disposable Cognito identities
         run: |
           aws cognito-idp admin-create-user --region "$SOURCE_REGION" --user-pool-id "$SOURCE_USER_POOL" --username "$SOURCE_TEST_USERNAME" --user-attributes Name=email,Value="$SOURCE_TEST_USERNAME" Name=email_verified,Value=true --message-action SUPPRESS
