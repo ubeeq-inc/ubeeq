@@ -1,6 +1,7 @@
 name: Rust migration control API
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - .github/workflows/rust-migration-control-api.yml

@@ -8,6 +8,10 @@ on:
       - main
     paths:
       - .github/workflows/aws-dev-multi-cell-live.yml
+      - .github/workflows/rust-migration-control-api.yml
+      - .github/workflows/rust-reference-web.yml
+      - deployments/aws-serverless/**
+      - apps/web-reference/**
       - apps/reference-api/**
       - adapters/aws/**
       - examples/aws-serverless/**
@@ -28,6 +32,12 @@ on:
       - package-lock.json
       - tsconfig*.json
   workflow_dispatch:
+    inputs:
+      runtime:
+        description: Lambda runtime for the development topology
+        type: choice
+        options: [rust, node]
+        default: rust
 
 permissions:
   contents: read
@@ -38,7 +48,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  rust-control-and-cell:
+    if: inputs.runtime != 'node'
+    uses: ./.github/workflows/rust-migration-control-api.yml
+  rust-web:
+    if: inputs.runtime != 'node'
+    uses: ./.github/workflows/rust-reference-web.yml
   live-validation:
+    needs: [rust-control-and-cell, rust-web]
+    if: ${{ !cancelled() && (inputs.runtime == 'node' || (needs.rust-control-and-cell.result == 'success' && needs.rust-web.result == 'success')) }}
     timeout-minutes: 90
     # This environment contains non-production values only:
     # UBEEQ_DEV_LIVE_ROLE_ARN and UBEEQ_DEV_AWS_ACCOUNT_ID.
@@ -60,6 +78,29 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/download-artifact@v4
+        if: inputs.runtime != 'node'
+        with:
+          pattern: '*-rust-al2023-x86-64'
+          path: ${{ runner.temp }}/ubeeq-rust-assets
+      - name: Require all six Rust Lambda packages
+        if: inputs.runtime != 'node'
+        env:
+          ASSET_DIRECTORY: ${{ runner.temp }}/ubeeq-rust-assets
+        run: |
+          while read -r binary variable; do
+            asset="$ASSET_DIRECTORY/$binary-rust-al2023-x86-64/$binary-rust.zip"
+            test -s "$asset"
+            unzip -tq "$asset"
+            printf '%s=%s\n' "$variable" "$asset" >> "$GITHUB_ENV"
+          done <<'ASSETS'
+          migration-control-api UBEEQ_RUST_MIGRATION_CONTROL_API_ASSET_PATH
+          migration-control-worker UBEEQ_RUST_MIGRATION_CONTROL_WORKER_ASSET_PATH
+          migration-cell UBEEQ_RUST_MIGRATION_CELL_ASSET_PATH
+          reference-api UBEEQ_RUST_REFERENCE_API_ASSET_PATH
+          reference-worker UBEEQ_RUST_REFERENCE_WORKER_ASSET_PATH
+          reference-web UBEEQ_RUST_WEB_ASSET_PATH
+          ASSETS
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.UBEEQ_DEV_LIVE_ROLE_ARN }}
