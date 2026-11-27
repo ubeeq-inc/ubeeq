@@ -127,6 +127,8 @@ jobs:
           for (const [key, value] of Object.entries(values)) console.log(`${key}=${value}`);
           NODE
       - name: Update fixed development cells
+        env:
+          UBEEQ_LAMBDA_RUNTIME: ${{ inputs.runtime || 'rust' }}
         run: |
           UBEEQ_SOURCE_REGION="$SOURCE_REGION" \
           UBEEQ_DESTINATION_REGION="$DESTINATION_REGION" \
