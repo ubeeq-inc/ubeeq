@@ -7,7 +7,23 @@ const required = (name) => {
   if (!value) throw new Error(`Missing required deployment configuration: ${name}`);
   return value;
 };
-const output = (region, stack, key) => execFileSync("aws", ["cloudformation", "describe-stacks", "--region", region, "--stack-name", stack, "--query", `Stacks[0].Outputs[?OutputKey=='${key}'].OutputValue | [0]`, "--output", "text"], { encoding: "utf8" }).trim();
+const stackOutputs = (region, stack, allowMissing = false) => {
+  let response;
+  try {
+    response = execFileSync("aws", ["cloudformation", "describe-stacks", "--region", region, "--stack-name", stack, "--query", "Stacks[0].Outputs", "--output", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const reason = error.stderr?.trim().split("\n").at(-1);
+    if (allowMissing && reason === `An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id ${stack} does not exist`) {
+      return undefined;
+    }
+    throw error;
+  }
+  return Object.fromEntries((JSON.parse(response) ?? []).map(({ OutputKey, OutputValue }) => [OutputKey, OutputValue]));
+};
+const output = (outputs, stack, key) => {
+  if (!outputs[key]) throw new Error(`Stack ${stack} is missing required output ${key}.`);
+  return outputs[key];
+};
 const runtime = process.env.UBEEQ_LAMBDA_RUNTIME;
 if (runtime && runtime !== "rust" && runtime !== "node") {
   throw new Error("UBEEQ_LAMBDA_RUNTIME must be rust or node.");
@@ -54,14 +70,20 @@ if (runtime !== "rust") {
   execFileSync("npm", ["run", "package:lambda", "--workspace", "@ubeeq/reference-api"], { stdio: "inherit", env: process.env });
 }
 
-run("@ubeeq/deployment-aws-serverless-multi-cell", {
+const controlEnvironment = {
   STACK_NAME: controlStack,
   UBEEQ_CONTROL_PLANE_REGION: controlRegion,
   UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN: operator,
-});
-const routingTable = output(controlRegion, controlStack, "RoutingDirectoryTableName");
-const routingArn = output(controlRegion, controlStack, "RoutingDirectoryTableArn");
-const workerRole = output(controlRegion, controlStack, "MigrationControlWorkerRoleArn");
+};
+// Existing control planes keep their cell permissions until the final deployment.
+let control = stackOutputs(controlRegion, controlStack, true);
+if (!control) {
+  run("@ubeeq/deployment-aws-serverless-multi-cell", controlEnvironment);
+  control = stackOutputs(controlRegion, controlStack);
+}
+const routingTable = output(control, controlStack, "RoutingDirectoryTableName");
+const routingArn = output(control, controlStack, "RoutingDirectoryTableArn");
+const workerRole = output(control, controlStack, "MigrationControlWorkerRoleArn");
 const deployCell = (region, stack, cellId, baseUrl) => run("@ubeeq/deployment-aws-serverless-single-cell", {
   STACK_NAME: stack,
   UBEEQ_DEPLOYMENT_REGION: region,
@@ -76,14 +98,14 @@ const deployCell = (region, stack, cellId, baseUrl) => run("@ubeeq/deployment-aw
 });
 deployCell(sourceRegion, sourceStack, sourceCellId, process.env.UBEEQ_SOURCE_BASE_URL || "");
 deployCell(destinationRegion, destinationStack, destinationCellId, process.env.UBEEQ_DESTINATION_BASE_URL || "");
-const sourceBucket = output(sourceRegion, sourceStack, "SourceStoreName");
-const destinationBucket = output(destinationRegion, destinationStack, "SourceStoreName");
-const sourceFunction = output(sourceRegion, sourceStack, "MigrationCellFunctionArn");
-const destinationFunction = output(destinationRegion, destinationStack, "MigrationCellFunctionArn");
+const source = stackOutputs(sourceRegion, sourceStack);
+const destination = stackOutputs(destinationRegion, destinationStack);
+const sourceBucket = output(source, sourceStack, "SourceStoreName");
+const destinationBucket = output(destination, destinationStack, "SourceStoreName");
+const sourceFunction = output(source, sourceStack, "MigrationCellFunctionArn");
+const destinationFunction = output(destination, destinationStack, "MigrationCellFunctionArn");
 run("@ubeeq/deployment-aws-serverless-multi-cell", {
-  STACK_NAME: controlStack,
-  UBEEQ_CONTROL_PLANE_REGION: controlRegion,
-  UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN: operator,
+  ...controlEnvironment,
   UBEEQ_MIGRATION_BUCKET_ARNS: `arn:aws:s3:::${sourceBucket},arn:aws:s3:::${destinationBucket}`,
   UBEEQ_MIGRATION_FUNCTION_ARNS: `${sourceFunction},${destinationFunction}`,
 });
