@@ -2,19 +2,22 @@ import {publishReferenceWhenReady} from './reference-publication-retry.mjs';
 import {readReferenceOperator,releaseCreatedReferenceOperator} from './owned-reference-operator.mjs';
 /** Opt-in AWS example flow: Cognito bearer auth -> API Gateway -> direct S3 -> SQS worker -> publication -> delivery. */
 import { createHash, randomUUID } from "node:crypto";
-import { CognitoIdentityProviderClient, InitiateAuthCommand, GetUserCommand } from "@aws-sdk/client-cognito-identity-provider";
+import { CognitoIdentityProviderClient, GetUserCommand } from "@aws-sdk/client-cognito-identity-provider";
 import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { DeleteCommand, GetCommand, DynamoDBDocumentClient, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 
-const required = ["UBEEQ_AWS_API_URL", "UBEEQ_AWS_REGION", "UBEEQ_AWS_RECORDS_TABLE", "UBEEQ_AWS_OBJECT_BUCKET", "UBEEQ_AWS_USER_POOL_CLIENT_ID", "UBEEQ_AWS_TEST_USERNAME", "UBEEQ_AWS_TEST_PASSWORD"];
+const required = ["UBEEQ_AWS_API_URL", "UBEEQ_AWS_REGION", "UBEEQ_AWS_RECORDS_TABLE", "UBEEQ_AWS_OBJECT_BUCKET", "UBEEQ_AWS_TEST_USERNAME", "UBEEQ_AWS_TEST_PASSWORD"];
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length) {
   console.error(`AWS reference API test requires: ${missing.join(", ")}`);
   process.exitCode = 2;
 } else {
   const region = process.env.UBEEQ_AWS_REGION;
-  const apiUrl = process.env.UBEEQ_AWS_API_URL.replace(/\/$/, "");
+  const webOrigin = process.env.UBEEQ_AWS_WEB_ORIGIN
+    ? new URL(process.env.UBEEQ_AWS_WEB_ORIGIN).origin
+    : undefined;
+  const apiUrl = webOrigin ? `${webOrigin}/api` : process.env.UBEEQ_AWS_API_URL.replace(/\/$/, "");
   const marker = `aws-api-e2e-${Date.now()}-${randomUUID().slice(0, 8)}`;
   const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
   const s3 = new S3Client({ region });
@@ -26,9 +29,13 @@ if (missing.length) {
     return { response, value };
   };
   try {
-    const auth = await new CognitoIdentityProviderClient({ region }).send(new InitiateAuthCommand({ AuthFlow: "USER_PASSWORD_AUTH", ClientId: process.env.UBEEQ_AWS_USER_POOL_CLIENT_ID, AuthParameters: { USERNAME: process.env.UBEEQ_AWS_TEST_USERNAME, PASSWORD: process.env.UBEEQ_AWS_TEST_PASSWORD } }));
-    const token = auth.AuthenticationResult?.AccessToken;
-    if (!token) throw new Error("Cognito did not return an access token for the disposable test identity.");
+    const auth = await call("/v1/auth/sign-in", { method: "POST", body: {
+      email: process.env.UBEEQ_AWS_TEST_USERNAME, password: process.env.UBEEQ_AWS_TEST_PASSWORD,
+    } });
+    const token = auth.value?.token;
+    if (auth.response.status !== 200 || typeof token !== "string" || !token) {
+      throw new Error(`The reference API sign-in failed (${auth.response.status}).`);
+    }
     const actualUser=await new CognitoIdentityProviderClient({region}).send(new GetUserCommand({AccessToken:token}));
     const beforeOperator=await readReferenceOperator(dynamo,process.env.UBEEQ_AWS_RECORDS_TABLE,instanceId);
     const creator = await call("/v1/creators", { method: "POST", token, body: { handle: marker, displayName: "AWS API E2E" } });
@@ -46,7 +53,6 @@ if (missing.length) {
     const upload = await call("/v1/uploads", { method: "POST", token, body: { workId: work.value.work.id, mimeType: "image/png", byteLength: bytes.byteLength, checksum } });
     if (upload.response.status !== 201 || !upload.value.upload.parts?.[0]?.url) throw new Error(`Upload initiation did not issue a direct S3 URL: ${JSON.stringify(upload.value)}`);
     const part = upload.value.upload.parts[0];
-    const webOrigin = process.env.UBEEQ_AWS_WEB_ORIGIN;
     if (webOrigin) {
       const preflight = await fetch(part.url, { method: "OPTIONS", headers: {
         origin: webOrigin,
@@ -81,7 +87,7 @@ if (missing.length) {
     if (publicWork.response.status !== 200 || !publicWork.value.assets?.[0]?.delivery?.url) throw new Error(`Public work or delivery grant failed: ${JSON.stringify(publicWork.value)}`);
     const delivery = await fetch(publicWork.value.assets[0].delivery.url);
     if (!delivery.ok || !Buffer.from(await delivery.arrayBuffer()).equals(bytes)) throw new Error("Delivered object differs from the uploaded source version.");
-    console.log("AWS authenticated API upload, processing, publication, and delivery flow passed.");
+    console.log("AWS reference sign-in, upload, processing, publication, and delivery flow passed.");
   } finally {
     if (object?.key) await s3.send(new DeleteObjectCommand({ Bucket: process.env.UBEEQ_AWS_OBJECT_BUCKET, Key: object.key, VersionId: object.versionId })).catch(() => undefined);
     let cursor;
