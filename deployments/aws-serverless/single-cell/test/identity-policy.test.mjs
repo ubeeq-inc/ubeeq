@@ -177,8 +177,15 @@ test('a cell supplied with all Rust assets synthesizes without a Node package', 
     }
     const app = new App({ outdir: join(directory, 'cdk.out'), context });
     const stack = new AwsServerlessSingleCellStack(app, 'RustCell', { env: { account: '111111111111', region: 'us-east-2' } });
-    const functions = Object.values(Template.fromStack(stack).findResources('AWS::Lambda::Function'));
+    const template = Template.fromStack(stack);
+    const functions = Object.values(template.findResources('AWS::Lambda::Function'));
     assert.equal(functions.length, 4);
+    const endpoint = template.toJSON().Outputs.ReferenceApiGatewayUrl.Value;
+    const web = functions.find(({ Properties }) => 'UBEEQ_REFERENCE_WEB_API_URL' in Properties.Environment.Variables);
+    assert.deepEqual(web.Properties.Environment.Variables.UBEEQ_REFERENCE_WEB_API_URL, endpoint);
+    for (const { Properties } of functions.filter(({ Properties }) => 'UBEEQ_PUBLIC_BASE_URL' in Properties.Environment.Variables)) {
+      assert.deepEqual(Properties.Environment.Variables.UBEEQ_PUBLIC_BASE_URL, endpoint);
+    }
     assert.equal(new Set(functions.map(({ Properties }) => Properties.Code.S3Key)).size, 4);
     for (const { Properties } of functions) {
       assert.equal(Properties.Runtime, 'provided.al2023');

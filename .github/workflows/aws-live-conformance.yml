@@ -112,6 +112,7 @@ jobs:
         run: |
           curl --fail --silent --show-error --retry 3 "$ReferenceWebGatewayUrl/health"
           curl --fail --silent --show-error --retry 3 "$ReferenceWebGatewayUrl/workspace" --output /dev/null
+          curl --fail --silent --show-error --retry 3 "$ReferenceWebGatewayUrl/api/health"
       - name: Create disposable Cognito test user
         run: |
           aws cognito-idp admin-create-user --user-pool-id "$UserPoolId" --username "$TEST_USERNAME" --user-attributes Name=email,Value="$TEST_USERNAME" Name=email_verified,Value=true --message-action SUPPRESS
