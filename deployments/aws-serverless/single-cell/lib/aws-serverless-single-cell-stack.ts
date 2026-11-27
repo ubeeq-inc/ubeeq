@@ -154,6 +154,19 @@ export class AwsServerlessSingleCellStack extends Stack {
       }
       new CfnOutput(this, "ReferenceApiCustomDomainUrl", { value: `https://${customDomainName}` });
     }
+    // The workspace uploads directly with a signed, conditional S3 PUT.
+    sourceStore.addCorsRule({
+      allowedMethods: [s3.HttpMethods.PUT],
+      allowedOrigins: [
+        webApi.apiEndpoint,
+        ...(webCustomDomainName && customDomainName ? [`https://${webCustomDomainName.replace(/\.$/, "")}`] : []),
+      ],
+      allowedHeaders: [
+        "content-type", "if-none-match", "x-amz-checksum-sha256",
+        "x-amz-meta-checksum", "x-amz-meta-scope", "x-amz-meta-bytelength",
+        "x-amz-sdk-checksum-algorithm",
+      ],
+    });
     new CfnOutput(this, "ReferenceApiUrl", { value: url.url });
     /** Private target registered with an operator multi-cell control plane. */
     new CfnOutput(this, "MigrationCellFunctionArn", { value: migrationCell.functionArn });

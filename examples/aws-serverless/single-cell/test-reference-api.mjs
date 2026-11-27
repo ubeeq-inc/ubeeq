@@ -45,7 +45,22 @@ if (missing.length) {
     const checksum = createHash("sha256").update(bytes).digest("hex");
     const upload = await call("/v1/uploads", { method: "POST", token, body: { workId: work.value.work.id, mimeType: "image/png", byteLength: bytes.byteLength, checksum } });
     if (upload.response.status !== 201 || !upload.value.upload.parts?.[0]?.url) throw new Error(`Upload initiation did not issue a direct S3 URL: ${JSON.stringify(upload.value)}`);
-    const put = await fetch(upload.value.upload.parts[0].url, { method: "PUT", headers: upload.value.upload.parts[0].headers, body: bytes });
+    const part = upload.value.upload.parts[0];
+    const webOrigin = process.env.UBEEQ_AWS_WEB_ORIGIN;
+    if (webOrigin) {
+      const preflight = await fetch(part.url, { method: "OPTIONS", headers: {
+        origin: webOrigin,
+        "access-control-request-method": "PUT",
+        "access-control-request-headers": Object.keys(part.headers).join(","),
+      } });
+      if (!preflight.ok || preflight.headers.get("access-control-allow-origin") !== webOrigin) {
+        throw new Error(`S3 rejected the workspace upload preflight (${preflight.status}).`);
+      }
+    }
+    const put = await fetch(part.url, { method: "PUT", headers: { ...part.headers, ...(webOrigin ? { origin: webOrigin } : {}) }, body: bytes });
+    if (webOrigin && put.headers.get("access-control-allow-origin") !== webOrigin) {
+      throw new Error(`S3 did not allow the workspace to read the upload response (${put.status}).`);
+    }
     if (!put.ok) {
       // Provider XML may contain signed requests and temporary access tokens.
       const code = /<Code>([A-Za-z0-9]+)<\/Code>/.exec(await put.text())?.[1] ?? "UnknownProviderError";

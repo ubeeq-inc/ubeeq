@@ -181,6 +181,17 @@ test('a cell supplied with all Rust assets synthesizes without a Node package', 
     const functions = Object.values(template.findResources('AWS::Lambda::Function'));
     assert.equal(functions.length, 4);
     const endpoint = template.toJSON().Outputs.ReferenceApiGatewayUrl.Value;
+    template.hasResourceProperties('AWS::S3::Bucket', {
+      CorsConfiguration: { CorsRules: [{
+        AllowedMethods: ['PUT'],
+        AllowedOrigins: [template.toJSON().Outputs.ReferenceWebGatewayUrl.Value],
+        AllowedHeaders: [
+          'content-type', 'if-none-match', 'x-amz-checksum-sha256',
+          'x-amz-meta-checksum', 'x-amz-meta-scope', 'x-amz-meta-bytelength',
+          'x-amz-sdk-checksum-algorithm',
+        ],
+      }] },
+    });
     const web = functions.find(({ Properties }) => 'UBEEQ_REFERENCE_WEB_API_URL' in Properties.Environment.Variables);
     assert.deepEqual(web.Properties.Environment.Variables.UBEEQ_REFERENCE_WEB_API_URL, endpoint);
     for (const { Properties } of functions.filter(({ Properties }) => 'UBEEQ_PUBLIC_BASE_URL' in Properties.Environment.Variables)) {
