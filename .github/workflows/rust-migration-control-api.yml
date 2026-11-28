@@ -35,6 +35,7 @@ jobs:
         run: dnf install -y gcc gcc-c++ make cmake pkgconf-pkg-config git tar gzip zip unzip binutils
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Install the Rust toolchain
         run: |
