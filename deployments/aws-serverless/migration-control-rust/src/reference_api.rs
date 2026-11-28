@@ -3583,7 +3583,9 @@ async fn initiate_upload(
         .await?;
     let headers: serde_json::Map<String, Value> = signed
         .headers()
-        .filter(|(name, _)| !matches!(*name, "host" | "content-length"))
+        // The SDK propagates Lambda's unsigned X-Ray header to its request.
+        // A browser upload does not participate in that trace.
+        .filter(|(name, _)| !matches!(*name, "host" | "content-length" | "x-amzn-trace-id"))
         .map(|(name, value)| (name.into(), json!(value)))
         .collect();
     let mut object = intent["object"].clone();

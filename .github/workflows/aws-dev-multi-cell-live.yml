@@ -71,7 +71,6 @@ jobs:
       CONTROL_STACK: UbeeqMultiCellDev
       SOURCE_TEST_USERNAME: ubeeq-live-${{ github.run_id }}-source@invalid.example
       DESTINATION_TEST_USERNAME: ubeeq-live-${{ github.run_id }}-destination@invalid.example
-      TEST_PASSWORD: UbeeqDevLive${{ github.run_id }}Aa!
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -174,6 +173,9 @@ jobs:
           NODE
       - name: Create disposable Cognito identities
         run: |
+          TEST_PASSWORD="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$TEST_PASSWORD"
+          echo "TEST_PASSWORD=$TEST_PASSWORD" >> "$GITHUB_ENV"
           aws cognito-idp admin-create-user --region "$SOURCE_REGION" --user-pool-id "$SOURCE_USER_POOL" --username "$SOURCE_TEST_USERNAME" --user-attributes Name=email,Value="$SOURCE_TEST_USERNAME" Name=email_verified,Value=true --message-action SUPPRESS
           aws cognito-idp admin-set-user-password --region "$SOURCE_REGION" --user-pool-id "$SOURCE_USER_POOL" --username "$SOURCE_TEST_USERNAME" --password "$TEST_PASSWORD" --permanent
           aws cognito-idp admin-create-user --region "$DESTINATION_REGION" --user-pool-id "$DESTINATION_USER_POOL" --username "$DESTINATION_TEST_USERNAME" --user-attributes Name=email,Value="$DESTINATION_TEST_USERNAME" Name=email_verified,Value=true --message-action SUPPRESS

@@ -54,14 +54,19 @@ if (missing.length) {
     const upload = await call("/v1/uploads", { method: "POST", token, body: { workId: work.value.work.id, mimeType: "image/png", byteLength: bytes.byteLength, checksum } });
     if (upload.response.status !== 201 || !upload.value.upload.parts?.[0]?.url) throw new Error(`Upload initiation did not issue a direct S3 URL: ${JSON.stringify(upload.value)}`);
     const part = upload.value.upload.parts[0];
+    if (Object.keys(part.headers).some((name) => name.toLowerCase() === "x-amzn-trace-id")) {
+      throw new Error("The signed upload exposed the Lambda trace header to the workspace.");
+    }
     if (webOrigin) {
+      const uploadHeaderNames = Object.keys(part.headers).sort().join(",");
       const preflight = await fetch(part.url, { method: "OPTIONS", headers: {
         origin: webOrigin,
         "access-control-request-method": "PUT",
-        "access-control-request-headers": Object.keys(part.headers).join(","),
+        "access-control-request-headers": uploadHeaderNames,
       } });
       if (!preflight.ok || preflight.headers.get("access-control-allow-origin") !== webOrigin) {
-        throw new Error(`S3 rejected the workspace upload preflight (${preflight.status}).`);
+        const code = /<Code>([A-Za-z0-9]+)<\/Code>/.exec(await preflight.text())?.[1] ?? "UnknownProviderError";
+        throw new Error(`S3 rejected the workspace upload preflight (${preflight.status} ${code}) at ${new URL(part.url).hostname} for headers: ${uploadHeaderNames}.`);
       }
     }
     const put = await fetch(part.url, { method: "PUT", headers: { ...part.headers, ...(webOrigin ? { origin: webOrigin } : {}) }, body: bytes });
