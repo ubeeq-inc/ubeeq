@@ -1,0 +1,44 @@
+name: Rust serverless promotion artifacts
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/rust-serverless-promotion.yml
+      - deployments/aws-serverless/production-promotion/**
+      - scripts/package-aws-serverless-rust-lambdas.sh
+      - scripts/load-aws-serverless-rust-lambdas.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: public.ecr.aws/amazonlinux/amazonlinux:2023
+    steps:
+      - run: dnf install -y gcc gcc-c++ make cmake pkgconf-pkg-config git tar gzip zip unzip binutils
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Rust
+        run: |
+          curl --fail --silent --show-error https://sh.rustup.rs --output /tmp/rustup-init.sh
+          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.100.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: npm ci && npm run build
+      - name: Build and load the promotion archives
+        shell: bash
+        run: |
+          artifacts="$RUNNER_TEMP/ubeeq-promotion"
+          bash scripts/package-aws-serverless-rust-lambdas.sh "$artifacts"
+          source scripts/load-aws-serverless-rust-lambdas.sh
+          ubeeq_load_rust_lambdas "$artifacts"
+          npm test --workspace @ubeeq/deployment-aws-serverless-production-promotion
+          UBEEQ_DEPLOYMENT_REGION=us-east-2 npm run synth:aws-serverless-single-cell
+          npm run synth:aws-serverless-multi-cell
