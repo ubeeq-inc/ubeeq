@@ -114,6 +114,21 @@ fn proxy_path(path: &str) -> Option<&str> {
 
 impl Web {
     async fn serve(&self, event: Event) -> Response {
+        let head = event.request_context["http"]["method"] == "HEAD";
+        let mut response = self.route(event).await;
+        if head {
+            response.body.clear();
+            response.is_base64_encoded = false;
+        }
+        response
+    }
+
+    async fn route(&self, mut event: Event) -> Response {
+        event.headers = event
+            .headers
+            .into_iter()
+            .map(|(name, value)| (name.to_ascii_lowercase(), value))
+            .collect();
         let path = event.raw_path.as_deref().unwrap_or("/");
         let file = match path {
             "/" | "/workspace" => Some("workspace.html"),
@@ -306,6 +321,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn head_preserves_status_and_headers_without_a_body() {
+        let web = Web {
+            upstream: Url::parse("http://127.0.0.1:1").unwrap(),
+            client: Client::new(),
+            assets: PathBuf::new(),
+        };
+        for (path, status) in [("/health", 200), ("/unknown", 404)] {
+            let event = |method| Event {
+                raw_path: Some(path.into()),
+                request_context: json!({"http":{"method":method}}),
+                ..Event::default()
+            };
+            let get = web.serve(event("GET")).await;
+            let head = web.serve(event("HEAD")).await;
+            assert_eq!(get.status_code, status);
+            assert_eq!(head.status_code, get.status_code);
+            assert_eq!(head.headers, get.headers);
+            assert!(!get.body.is_empty());
+            assert!(head.body.is_empty());
+            assert!(!head.is_base64_encoded);
+        }
+    }
+
+    #[tokio::test]
     async fn decodes_compressed_binary_proxy_content_and_preserves_selected_headers() {
         let upstream = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = Url::parse(&format!("http://{}", upstream.local_addr().unwrap())).unwrap();
@@ -354,8 +393,8 @@ mod tests {
                 raw_path: Some("/api/v1/works/a%2Fb".into()),
                 raw_query_string: Some("view=private".into()),
                 headers: BTreeMap::from([
-                    ("authorization".into(), "Bearer fixture".into()),
-                    ("idempotency-key".into(), "fixture".into()),
+                    ("Authorization".into(), "Bearer fixture".into()),
+                    ("Idempotency-Key".into(), "fixture".into()),
                     ("cookie".into(), "private=test".into()),
                 ]),
                 body: Some(STANDARD.encode([0, 255, 42])),
