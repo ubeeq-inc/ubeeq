@@ -161,10 +161,12 @@ pub(super) async fn copy(
             if error
                 .as_service_error()
                 .is_some_and(HeadObjectError::is_not_found) => {}
+        // S3 can return 403 for a missing key when the worker has no ListBucket grant.
+        // The conditional PUT below protects any existing object even when HEAD is inconclusive.
         Err(error)
             if error
                 .raw_response()
-                .is_some_and(|response| response.status().as_u16() == 404) => {}
+                .is_some_and(|response| matches!(response.status().as_u16(), 403 | 404)) => {}
         Err(error) => return Err(error.into()),
     }
 
