@@ -92,3 +92,11 @@ jobs:
           [[ "$web" == https://*.execute-api.us-east-2.amazonaws.com ]]
           curl --fail --silent --show-error --max-time 30 --retry 5 "$web/health" |
             jq -e '.status == "ok"' >/dev/null
+          curl --fail --silent --show-error --max-time 30 --head "$web/health" |
+            grep -i '^content-type: application/json' >/dev/null
+          curl --fail --silent --show-error --max-time 30 "$web/api-configuration" |
+            jq -e --arg api "$url" '.apiPath == "/api" and .referenceApiUrl == $api' >/dev/null
+          curl --fail --silent --show-error --max-time 30 "$web/api/health" |
+            jq -e '.ok == true' >/dev/null
+          curl --fail --silent --show-error --max-time 30 "$web/workspace" --output "$RUNNER_TEMP/ubeeq-workspace.html"
+          grep -F '<main id="workspace">' "$RUNNER_TEMP/ubeeq-workspace.html" >/dev/null
