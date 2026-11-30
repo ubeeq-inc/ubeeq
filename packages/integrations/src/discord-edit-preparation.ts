@@ -121,3 +121,45 @@ export async function prepareDiscordEditorEdit<File extends EditFile, Publicatio
   }, deps);
   return { draft, publication, announcement, planned, targets, pins, ...review };
 }
+
+export function findDiscordEditPreflightConflict(
+  context: {
+    row: { editOperation?: { state: string; unknownCreate?: boolean }; forumReplacement?: unknown };
+    publication?: { batches: ReadonlyArray<{ remoteSnapshot?: unknown }> };
+    remote: { messages: readonly unknown[] };
+  },
+  localReviewVerified: boolean,
+  fingerprint: (value: unknown) => string,
+) {
+  const operation = context.row.editOperation;
+  if (operation?.state === 'applying' || operation?.unknownCreate) {
+    return 'An edit is in progress or an interrupted message creation needs reconciliation. Check Discord before continuing.';
+  }
+  if (context.row.forumReplacement) {
+    throw Error('This forum post has a replacement reserved. Resume the replacement from publishing history.');
+  }
+  if (localReviewVerified && context.publication?.batches.some((batch, index) =>
+    !batch.remoteSnapshot || fingerprint(batch.remoteSnapshot) !== fingerprint(context.remote.messages[index]),
+  )) {
+    return 'The Discord messages differ from their saved publication record. Open the full editor to review the remote changes.';
+  }
+}
+
+export function reviewDiscordEditorEdit(
+  context: { row: unknown; remote: unknown },
+  prepared: { sources: unknown; proposed: unknown; draft: unknown },
+  fingerprint: (value: unknown) => string,
+) {
+  const { remote, row } = context;
+  const { proposed, draft, sources } = prepared;
+  const remoteHash = fingerprint(remote);
+  return { remote, proposed, remoteHash, fingerprint: fingerprint({ local: { row, sources }, remoteHash, proposed, draft }) };
+}
+
+export function isDiscordEditorEditConfirmed(
+  review: { fingerprint: string },
+  confirmation: { confirmed?: unknown; fingerprint?: unknown } | undefined,
+  localReviewVerified: boolean,
+) {
+  return confirmation?.confirmed === true && (localReviewVerified || confirmation.fingerprint === review.fingerprint);
+}

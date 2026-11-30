@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { prepareDiscordEditorEdit } from '../dist/index.js';
+import { findDiscordEditPreflightConflict, isDiscordEditorEditConfirmed, prepareDiscordEditorEdit, reviewDiscordEditorEdit } from '../dist/index.js';
 
 test('forum image changes require the replacement flow before regenerating assets', async () => {
   await assert.rejects(
@@ -33,4 +33,27 @@ test('advanced edits still recheck the original publication sources', async () =
     denied,
   );
   assert.deepEqual(original.works, [{ workId: 'work', revision: 1 }]);
+});
+
+test('Discord preflight blocks remote drift and interrupted message creation', () => {
+  const context = {
+    row: {},
+    publication: { batches: [{ remoteSnapshot: { content: 'saved' } }] },
+    remote: { messages: [{ content: 'changed' }] },
+  };
+  assert.equal(findDiscordEditPreflightConflict(context, false, JSON.stringify), undefined);
+  assert.match(findDiscordEditPreflightConflict(context, true, JSON.stringify), /differ from their saved publication/);
+  assert.match(findDiscordEditPreflightConflict({
+    ...context, row: { editOperation: { state: 'failed', unknownCreate: true } },
+  }, false, JSON.stringify), /interrupted message creation/);
+});
+
+test('Discord edit confirmation is bound to the reviewed source and remote state', () => {
+  const context = { row: { id: 'delivery' }, remote: ['saved'] };
+  const prepared = { sources: ['original'], proposed: ['updated'], draft: {} };
+  const review = reviewDiscordEditorEdit(context, prepared, JSON.stringify);
+  const confirmation = { confirmed: true, fingerprint: review.fingerprint };
+  assert.equal(isDiscordEditorEditConfirmed(review, confirmation, false), true);
+  const changed = reviewDiscordEditorEdit(context, { ...prepared, sources: ['replacement'] }, JSON.stringify);
+  assert.equal(isDiscordEditorEditConfirmed(changed, confirmation, false), false);
 });
