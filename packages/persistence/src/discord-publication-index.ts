@@ -2,6 +2,11 @@ import type { RetainedCreatorContent } from './retained-creator-content.js';
 
 type Publication = RetainedCreatorContent.Publication;
 
+type DiscordPublicationStore = {
+  getPublication(tenantId: string, publicationId: string): Promise<Publication | null>;
+  upsertPublication(publication: Publication): Promise<void>;
+};
+
 type DiscordIndexSnapshot = {
   works: readonly { workId: string; revision: number }[];
   threadId?: string;
@@ -9,10 +14,7 @@ type DiscordIndexSnapshot = {
 };
 
 export async function indexDiscordEditReceipt(
-  store: {
-    getPublication(tenantId: string, publicationId: string): Promise<Publication | null>;
-    upsertPublication(publication: Publication): Promise<void>;
-  },
+  store: DiscordPublicationStore,
   context: {
     tenantId: string; creatorId: string; deliveryId: string; destinationId: string;
     previousPublication?: Pick<DiscordIndexSnapshot, 'works'>;
@@ -46,5 +48,22 @@ export async function indexDiscordEditReceipt(
     }
   } catch {
     return 'Discord edits were verified and saved, but the Work publication index needs refreshing.';
+  }
+}
+
+export async function retireSupersededDiscordPublications(
+  store: DiscordPublicationStore,
+  tenantId: string,
+  previous: { communityDeliveryId: string; discordPublication?: { works: readonly { workId: string }[] } },
+  replacementId: string,
+) {
+  for (const source of previous.discordPublication?.works ?? []) {
+    const publication = await store.getPublication(tenantId, `discord:${previous.communityDeliveryId}:${source.workId}`);
+    if (!publication || publication.status === 'removed') continue;
+    await store.upsertPublication({
+      ...publication, status: 'removed',
+      providerData: { ...publication.providerData, supersededBy: replacementId },
+      updatedAt: new Date().toISOString(),
+    });
   }
 }

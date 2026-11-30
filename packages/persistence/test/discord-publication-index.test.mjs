@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { indexDiscordEditReceipt } from '../dist/index.js';
+import { indexDiscordEditReceipt, retireSupersededDiscordPublications } from '../dist/index.js';
 
 test('Discord edit indexing preserves previous evidence and marks detached works removed', async () => {
   const existing = {
@@ -34,4 +34,32 @@ test('Discord edit indexing preserves previous evidence and marks detached works
     evidence: 'preserved', mode: 'collection', communityDeliveryId: 'delivery', batchMessageIds: ['message'],
   });
   assert.deepEqual(writes[1], { status: 'removed', updatedAt: 'updated', providerData: { evidence: 'retained' } });
+});
+
+test('Discord forum retirement preserves provider data and skips entries already removed', async () => {
+  const records = new Map([
+    ['discord:old:live', { publicationId: 'discord:old:live', status: 'live', providerData: { receipt: 'existing' } }],
+    ['discord:old:removed', { publicationId: 'discord:old:removed', status: 'removed' }],
+  ]);
+  const writes = [];
+  const store = {
+    getPublication: async (tenantId, id) => {
+      assert.equal(tenantId, 'tenant');
+      return records.get(id) ?? null;
+    },
+    upsertPublication: async publication => {
+      writes.push(publication);
+      records.set(publication.publicationId, publication);
+    },
+  };
+  const original = { communityDeliveryId: 'old', discordPublication: {
+    works: ['live', 'removed', 'missing'].map(workId => ({ workId })),
+  } };
+
+  await retireSupersededDiscordPublications(store, 'tenant', original, 'replacement');
+  await retireSupersededDiscordPublications(store, 'tenant', original, 'replacement');
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].status, 'removed');
+  assert.deepEqual(writes[0].providerData, { receipt: 'existing', supersededBy: 'replacement' });
 });

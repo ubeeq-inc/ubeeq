@@ -300,4 +300,4 @@ export * from './collection-announcements.js';
 export * from './publication-commands.js';
 export * from './publication-inventory.js';
 export * from './publication-record-guards.js';
-export { indexDiscordEditReceipt } from './discord-publication-index.js';
+export { indexDiscordEditReceipt, retireSupersededDiscordPublications } from './discord-publication-index.js';
