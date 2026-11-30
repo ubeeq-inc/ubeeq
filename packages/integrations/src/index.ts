@@ -394,3 +394,4 @@ export * from './discord-forum-replacement.js';
 export * from './discord-forum-review.js';
 export * from './discord-local-review.js';
 export * from './discord-editor-view.js';
+export * from './discord-source-drift.js';
