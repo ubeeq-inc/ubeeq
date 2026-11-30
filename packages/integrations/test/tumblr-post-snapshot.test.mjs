@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditorDraft, prepareTumblrEditContent, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditorDraft, executeReviewedTumblrEdit, prepareTumblrEditContent, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -79,4 +79,29 @@ test('Tumblr edit readback accepts new provider media URLs and rejects retained 
   assert.doesNotThrow(() => verifyTumblrEditReadback('post', expected, remote, previous, JSON.stringify));
   assert.throws(() => verifyTumblrEditReadback('post', expected, { ...remote, content: previous }, previous, JSON.stringify), /media replacement or ordering/);
   assert.throws(() => verifyTumblrEditReadback('post', expected, { ...remote, tags: [] }, previous, JSON.stringify), /requested post state/);
+});
+
+test('Tumblr edit execution checks the baseline before writing and marks ambiguous writes', async () => {
+  const baseline = { id_string: 'post', state: 'draft', tags: [], content: [] };
+  const expected = { state: 'published', tags: [], content: [] };
+  const steps = [];
+  let current = baseline;
+  const input = {
+    postId: 'post', expected, previousContent: [],
+    reviewedRemoteHash: JSON.stringify(tumblrPostSnapshot(baseline)),
+  };
+  const host = {
+    authorize: async () => { steps.push('admit'); return true; },
+    read: async () => { steps.push('read'); return current; },
+    markAttempted: () => { steps.push('attempt'); },
+    write: async post => {
+      steps.push('write');
+      assert.equal(steps.at(-2), 'attempt');
+      current = { ...baseline, ...post };
+    },
+  };
+  await assert.rejects(executeReviewedTumblrEdit({ ...input, reviewedRemoteHash: 'stale' }, host, JSON.stringify), /changed after review/);
+  assert.deepEqual(steps.splice(0), ['admit', 'read']);
+  assert.equal((await executeReviewedTumblrEdit(input, host, JSON.stringify)).state, 'published');
+  assert.deepEqual(steps, ['admit', 'read', 'attempt', 'write', 'read']);
 });

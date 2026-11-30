@@ -339,3 +339,33 @@ export function verifyTumblrEditReadback(
     throw Error('Tumblr did not confirm the requested post state.');
   }
 }
+
+export async function executeReviewedTumblrEdit<Post extends {
+  content: readonly any[]; state: string; tags: readonly string[];
+}>(
+  input: {
+    postId: string;
+    expected: Post;
+    previousContent: readonly any[];
+    reviewedRemoteHash: string;
+  },
+  host: {
+    authorize(): Promise<boolean>;
+    read(): Promise<unknown>;
+    write(post: Post): Promise<unknown>;
+    markAttempted(): void;
+  },
+  fingerprint: (value: unknown) => string,
+) {
+  if (!await host.authorize()) throw Error('Publishing access changed before applying this edit.');
+  const latest = tumblrPostSnapshot(await host.read());
+  if (fingerprint(latest) !== input.reviewedRemoteHash) {
+    throw Error('The Tumblr post changed after review. Review it again.');
+  }
+
+  host.markAttempted();
+  await host.write(input.expected);
+  const remote = tumblrPostSnapshot(await host.read());
+  verifyTumblrEditReadback(input.postId, input.expected, remote, input.previousContent, fingerprint);
+  return remote;
+}
