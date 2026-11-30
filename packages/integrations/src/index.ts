@@ -382,3 +382,4 @@ export * from './discord-discussion.js';
 export * from './discord-forum-cleanup.js';
 export * from './discord-publication-dispatch.js';
 export * from './discord-publication-worker.js';
+export * from './discord-publication-admission.js';
