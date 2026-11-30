@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseDiscordIncomingWebhookUrl } from '../dist/index.js';
+import { inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
 
 const id = '100000000000000001';
 const token = 'a'.repeat(40);
@@ -19,4 +19,36 @@ test('rejects unexpected hosts, URL credentials, and webhook suffixes', () => {
     url + '?wait=true',
     url + '/messages/' + id,
   ]) assert.throws(() => parseDiscordIncomingWebhookUrl(invalid), /Discord channel webhook/);
+});
+
+test('inspection verifies the webhook type, ID and target channel', async () => {
+  const channel = '100000000000000002';
+  const result = await inspectIncomingDiscordWebhook(url, async (target, init) => {
+    assert.equal(target, url.replace('/api/', '/api/v10/'));
+    assert.equal(init.method, 'GET');
+    return { id, type: 1, channel_id: channel };
+  });
+  assert.equal(result.channelId, channel);
+  await assert.rejects(inspectIncomingDiscordWebhook(url, async () => ({
+    id: channel, type: 1, channel_id: channel,
+  })), /Choose an incoming channel webhook/);
+});
+
+test('webhook response handling retains provider status, retry delay and code', async () => {
+  class ApiError extends Error {
+    constructor(status, message, retryAfter, code) {
+      super(message);
+      Object.assign(this, { status, retryAfter, code });
+    }
+  }
+  await assert.rejects(requestDiscordWebhook(url, {}, async () => new Response(
+    JSON.stringify({ retry_after: 2.5, code: 20028 }),
+    { status: 429, headers: { 'retry-after': '1' } },
+  ), ApiError), { status: 429, retryAfter: 2.5, code: 20028 });
+  assert.equal(await requestDiscordWebhook(
+    url, {}, async () => new Response(null, { status: 204 }), ApiError,
+  ), undefined);
+  await assert.rejects(requestDiscordWebhook(
+    url, {}, async () => new Response('x'.repeat(1024 * 1024 + 1)), ApiError,
+  ), /response could not be verified/);
 });

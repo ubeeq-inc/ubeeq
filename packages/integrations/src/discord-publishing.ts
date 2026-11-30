@@ -1,3 +1,4 @@
+import { parseRetryAfterSeconds } from './provider-errors.js';
 import { resolveUserAgent, type HttpClientOptions } from './connector-credentials.js';
 
 export interface DiscordEmbed {
@@ -56,4 +57,75 @@ export function parseDiscordIncomingWebhookUrl(input: string): { url: string; id
   }
   const [, id, token] = match;
   return { url: 'https://discord.com/api/v10/webhooks/' + id + '/' + token, id };
+}
+
+export async function requestDiscordWebhook(
+  url: string,
+  init: RequestInit,
+  transport: (url: string, init: RequestInit) => Promise<Response>,
+  ApiError: new (status: number, message: string, retryAfter?: number, code?: number) => Error,
+) {
+  let response: Response;
+  try {
+    response = await transport(url, init);
+  } catch {
+    throw new Error('Discord webhook delivery could not be verified.');
+  }
+  if (response.status === 204 && response.ok) return undefined;
+
+  const reader = response.body?.getReader();
+  const decoder = new TextDecoder();
+  let raw = '';
+  let bytes = 0;
+  if (reader) {
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytes += chunk.value.byteLength;
+        if (bytes > 1024 * 1024) {
+          await reader.cancel();
+          throw new Error('Discord webhook response could not be verified.');
+        }
+        raw += decoder.decode(chunk.value, { stream: true });
+      }
+      raw += decoder.decode();
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  let body: any;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    throw new Error('Discord webhook response could not be verified.');
+  }
+  if (!response.ok) {
+    const headerDelay = parseRetryAfterSeconds(response.headers.get('retry-after'));
+    const bodyDelay = body?.retry_after;
+    const retryAfter = typeof bodyDelay === 'number' && Number.isFinite(bodyDelay) && bodyDelay >= 0
+      ? Math.max(headerDelay ?? 0, bodyDelay)
+      : headerDelay;
+    const code = Number.isSafeInteger(body?.code) ? body.code : undefined;
+    throw new ApiError(response.status, 'Discord webhook request failed (' + response.status + ').', retryAfter, code);
+  }
+  return body;
+}
+
+export async function inspectIncomingDiscordWebhook(
+  input: string, request: (url: string, init: RequestInit) => Promise<any>,
+) {
+  const parsed = parseDiscordIncomingWebhookUrl(input);
+  const body = await request(parsed.url, { method: 'GET' });
+  if (body?.type !== 1 || body.id !== parsed.id || typeof body.channel_id !== 'string' || !/^\d{15,22}$/.test(body.channel_id)) {
+    throw new Error('Choose an incoming channel webhook.');
+  }
+  const avatarUrl = typeof body.avatar === 'string' && /^(?:a_)?[a-f0-9]{32}$/.test(body.avatar)
+    ? 'https://cdn.discordapp.com/avatars/' + parsed.id + '/' + body.avatar + (body.avatar.startsWith('a_') ? '.gif' : '.png') + '?size=64'
+    : undefined;
+  return {
+    ...parsed, avatarUrl, channelId: body.channel_id as string,
+    guildId: typeof body.guild_id === 'string' ? body.guild_id : undefined,
+    name: typeof body.name === 'string' ? body.name : 'Announcement webhook',
+  };
 }
