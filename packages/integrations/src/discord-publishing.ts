@@ -1,4 +1,3 @@
-import { parseRetryAfterSeconds } from './provider-errors.js';
 import { resolveUserAgent, type HttpClientOptions } from './connector-credentials.js';
 
 export interface DiscordEmbed {
@@ -101,11 +100,12 @@ export async function requestDiscordWebhook(
     throw new Error('Discord webhook response could not be verified.');
   }
   if (!response.ok) {
-    const headerDelay = parseRetryAfterSeconds(response.headers.get('retry-after'));
-    const bodyDelay = body?.retry_after;
-    const retryAfter = typeof bodyDelay === 'number' && Number.isFinite(bodyDelay) && bodyDelay >= 0
-      ? Math.max(headerDelay ?? 0, bodyDelay)
-      : headerDelay;
+    const header = response.headers.get('retry-after');
+    const numericDelay = header === null ? NaN : Number(header);
+    const dateDelay = header && Number.isNaN(numericDelay) ? (Date.parse(header) - Date.now()) / 1000 : NaN;
+    const bodyDelay = typeof body?.retry_after === 'number' ? body.retry_after : NaN;
+    const delays = [numericDelay, dateDelay, bodyDelay].filter(delay => Number.isFinite(delay) && delay >= 0);
+    const retryAfter = delays.length ? Math.max(...delays) : undefined;
     const code = Number.isSafeInteger(body?.code) ? body.code : undefined;
     throw new ApiError(response.status, 'Discord webhook request failed (' + response.status + ').', retryAfter, code);
   }

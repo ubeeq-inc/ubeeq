@@ -42,8 +42,8 @@ test('webhook response handling retains provider status, retry delay and code', 
     }
   }
   await assert.rejects(requestDiscordWebhook(url, {}, async () => new Response(
-    JSON.stringify({ retry_after: 2.5, code: 20028 }),
-    { status: 429, headers: { 'retry-after': '1' } },
+    JSON.stringify({ retry_after: 2, code: 20028 }),
+    { status: 429, headers: { 'retry-after': '2.5' } },
   ), ApiError), { status: 429, retryAfter: 2.5, code: 20028 });
   assert.equal(await requestDiscordWebhook(
     url, {}, async () => new Response(null, { status: 204 }), ApiError,
