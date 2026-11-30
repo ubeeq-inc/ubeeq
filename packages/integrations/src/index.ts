@@ -364,6 +364,7 @@ export * from './linkedin.js';
 export * from './wordpress-client.js';
 export * from './ghost-client.js';
 export * from './discord-publishing.js';
+export * from './discord-read-requests.js';
 export * from './persistentMessagingWorker.js';
 export * from './externalSyncEngine.js';
 export * from './integrationPreflight.js';
