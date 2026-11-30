@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readDiscordGuildChannels, readDiscordGuildPermissions } from '../dist/index.js';
+import { deleteDiscordChannel, updateDiscordChannel, readDiscordGuildChannels, readDiscordGuildPermissions } from '../dist/index.js';
 
 test('guild discovery filters unsupported channel types and retains forum tags', async () => {
   const channels = await readDiscordGuildChannels('guild', 'test-token', async (path, init) => {
@@ -35,4 +35,22 @@ test('member overrides take precedence over the guild and role overwrites', asyn
     async path => Response.json(responses[path]));
   assert.deepEqual(result.missingServerPermissions, []);
   assert.deepEqual(result.channels[0].missingPermissions, ['View Channels']);
+});
+
+test('channel deletion checks server ownership before issuing a write', async () => {
+  const config = { botToken: 'test-token', request: async (_path, init) => {
+    assert.equal(init.method, undefined);
+    return Response.json({ id: 'channel', guild_id: 'other-guild', type: 0 });
+  } };
+  await assert.rejects(deleteDiscordChannel(config, 'guild', 'channel'), /No deletion was attempted/);
+});
+
+test('channel updates reject stale revisions before issuing a write', async () => {
+  const config = { botToken: 'test-token', request: async (_path, init) => {
+    assert.equal(init.method, undefined);
+    return Response.json({ id: 'channel', guild_id: 'guild', name: 'Old name', type: 0 });
+  } };
+  await assert.rejects(updateDiscordChannel(config, 'guild', 'channel', {
+    name: 'New name', expectedRevision: 'stale',
+  }), { status: 409 });
 });
