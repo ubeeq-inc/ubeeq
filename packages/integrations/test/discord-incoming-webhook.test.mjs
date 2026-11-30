@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
+import { buildDiscordEditRequest, inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
 
 const id = '100000000000000001';
 const token = 'a'.repeat(40);
@@ -51,4 +51,18 @@ test('webhook response handling retains provider status, retry delay and code', 
   await assert.rejects(requestDiscordWebhook(
     url, {}, async () => new Response('x'.repeat(1024 * 1024 + 1)), ApiError,
   ), /response could not be verified/);
+});
+
+test('edit requests scope webhook threads and preserve reviewed attachment names', async () => {
+  const channel = '100000000000000002';
+  const parent = '100000000000000003';
+  const request = buildDiscordEditRequest({ channelId: channel, parentChannelId: parent, webhookUrl: url },
+    'PATCH', id, { attachments: [{ id: 0, filename: 'reviewed.png' }] },
+    [new Uint8Array([1, 2, 3])], [{ mime: 'image/png', filename: 'original.png' }]);
+  assert.equal(request.path, url + '/messages/' + id + '?wait=true&with_components=true&thread_id=' + channel);
+  assert.equal(request.init.body.get('files[0]').name, 'reviewed.png');
+  assert.deepEqual(await request.init.body.get('files[0]').bytes(), new Uint8Array([1, 2, 3]));
+  assert.deepEqual(buildDiscordEditRequest({ channelId: channel, parentChannelId: parent }, 'DELETE', id), {
+    path: '/channels/' + channel + '/messages/' + id, init: { method: 'DELETE' },
+  });
 });

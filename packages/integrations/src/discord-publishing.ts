@@ -129,3 +129,37 @@ export async function inspectIncomingDiscordWebhook(
     name: typeof body.name === 'string' ? body.name : 'Announcement webhook',
   };
 }
+
+type MessageUpload = { mime: string; filename: string; image?: { mimeType?: string; filename?: string } };
+
+export function buildDiscordEditRequest(
+  context: { channelId: string; parentChannelId: string; webhookUrl?: string },
+  method: string, messageId: string | undefined,
+  payload?: { attachments?: readonly { id: string | number; filename?: string }[] },
+  files: Uint8Array[] = [], uploads: MessageUpload[] = [],
+) {
+  const message = messageId ? `/messages/${messageId}` : '';
+  const path = context.webhookUrl
+    ? `${context.webhookUrl}${message}?wait=true&with_components=true${context.channelId !== context.parentChannelId ? `&thread_id=${context.channelId}` : ''}`
+    : `/channels/${context.channelId}/messages${messageId ? `/${messageId}` : ''}`;
+  let body: FormData | string | undefined;
+  if (files.length) {
+    if (!payload?.attachments) throw Error('Discord uploads require reviewed attachments.');
+    const form = new FormData();
+    form.set('payload_json', JSON.stringify(payload));
+    files.forEach((bytes, index) => {
+      const upload = uploads[index];
+      form.set(`files[${index}]`, new Blob([bytes as BlobPart], { type: upload.image?.mimeType ?? upload.mime }),
+        payload.attachments!.find(attachment => attachment.id === index)?.filename || upload.image?.filename || upload.filename);
+    });
+    body = form;
+  } else if (payload) {
+    body = JSON.stringify(payload);
+  }
+  const init: RequestInit = {
+    method,
+    ...(payload && !files.length ? { headers: { 'content-type': 'application/json' } } : {}),
+    ...(body ? { body } : {}),
+  };
+  return { path, init };
+}
