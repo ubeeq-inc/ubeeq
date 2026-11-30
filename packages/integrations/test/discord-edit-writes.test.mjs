@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { executeReviewedDiscordEdit } from '../dist/index.js';
+import { createDiscordEditTransport, executeReviewedDiscordEdit } from '../dist/index.js';
 
 test('a failed create checkpoints ambiguity before sending the request', async () => {
   const operation = { completed: [], remoteMessageIds: [] };
@@ -25,4 +25,23 @@ test('a failed create checkpoints ambiguity before sending the request', async (
   assert.equal(progress.creating, true);
   assert.equal(operation.unknownCreate, true);
   assert.deepEqual(operation.remoteMessageIds, []);
+});
+
+test('webhook edits use webhook transport while pins and thread writes use their bot configuration', async () => {
+  const requests = [];
+  const transport = createDiscordEditTransport({
+    channelId: 'thread', destination: { remoteChannelId: 'parent' }, sender: 'sender',
+    webhook: { url: 'https://example.test/webhook' }, managementConfig: 'pins', threadConfig: 'threads',
+  }, {
+    botRequest: async (config, path, init) => { requests.push([config, path, init.method]); return Response.json({}); },
+    webhookRequest: async (path, init) => { requests.push(['webhook', path, init.method]); return { id: 'message' }; },
+  });
+  assert.deepEqual(await transport.request('PATCH', 'message', { content: 'updated' }), { id: 'message' });
+  await transport.updatePin('message', true);
+  await transport.updateThread({ archived: true });
+  assert.deepEqual(requests, [
+    ['webhook', 'https://example.test/webhook/messages/message?wait=true&with_components=true&thread_id=thread', 'PATCH'],
+    ['pins', '/channels/thread/messages/pins/message', 'PUT'],
+    ['threads', '/channels/thread', 'PATCH'],
+  ]);
 });
