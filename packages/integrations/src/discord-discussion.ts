@@ -81,3 +81,30 @@ export async function captureSharedDiscordDiscussion<B extends BackupRecord>(
  if(messageHash(await readMessages(), fingerprint)!==messageHash(messages, fingerprint))throw Error('The discussion changed while copying. The previous post has not been deleted.');
  return backup;
 }
+
+export async function loadDiscordDiscussionBackup<
+  Backup extends BackupRecord,
+  Row extends DiscussionScope & { communityDestinationId: string; replacesForumDeliveryId?: string },
+>(
+  tenantId: string,
+  deliveryId: string,
+  host: {
+    getDelivery(id: string): Promise<(Row & {
+      forumReplacement?: { deliveryId: string; discussionBackup?: Backup };
+    }) | null | undefined>;
+    actorAllowed(creatorId: string): Promise<boolean>;
+  },
+) {
+  const row = await host.getDelivery(deliveryId);
+  if (!row || row.tenantId !== tenantId || !await host.actorAllowed(row.creatorIdentityId) || !row.replacesForumDeliveryId) {
+    throw Object.assign(Error('Replacement publication unavailable.'), { status: 404 });
+  }
+  const original = await host.getDelivery(row.replacesForumDeliveryId);
+  const replacement = original?.forumReplacement;
+  if (!original || !replacement?.discussionBackup || original.tenantId !== row.tenantId ||
+      original.creatorIdentityId !== row.creatorIdentityId || original.communityDestinationId !== row.communityDestinationId ||
+      replacement.deliveryId !== row.communityDeliveryId) {
+    throw Error('No saved discussion is available.');
+  }
+  return { original, backup: replacement.discussionBackup };
+}
