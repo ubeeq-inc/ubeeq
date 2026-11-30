@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDiscordEditRequest, deliverDiscordWebhook, inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
+import { sendDiscordBotMessage, buildDiscordEditRequest, deliverDiscordWebhook, inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
 
 const id = '100000000000000001';
 const token = 'a'.repeat(40);
@@ -81,4 +81,19 @@ test('webhook delivery suppresses mentions and requires a verified Discord messa
   await assert.rejects(deliverDiscordWebhook(url, {}, 'example', undefined, async () => ({
     id: 'unverified',
   })), /delivery could not be verified/);
+});
+
+test('bot messages use the authorized channel and suppress implicit mentions', async () => {
+  const result = await sendDiscordBotMessage('channel/id', 'x'.repeat(2001), {
+    title: 't'.repeat(257),
+  }, 'test-token', async (path, init) => {
+    assert.equal(path, '/channels/channel%2Fid/messages');
+    assert.equal(init.headers.authorization, 'Bot test-token');
+    const payload = JSON.parse(init.body);
+    assert.equal(payload.content.length, 2000);
+    assert.equal(payload.embeds[0].title.length, 256);
+    assert.deepEqual(payload.allowed_mentions, { parse: [], users: [], roles: [], replied_user: false });
+    return Response.json({ id });
+  });
+  assert.deepEqual(result, { id });
 });

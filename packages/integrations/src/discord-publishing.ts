@@ -160,19 +160,56 @@ export function buildDiscordEditRequest(
   return { path, init };
 }
 
+type DiscordDeliveryEmbed = { title: string; description?: string; url?: string; imageUrl?: string };
+
+function discordDeliveryPayload(content: string, embed?: DiscordDeliveryEmbed) {
+  return {
+    content: content.slice(0, 2000),
+    ...(embed ? { embeds: [{
+      title: embed.title.slice(0, 256),
+      description: embed.description?.slice(0, 4096),
+      url: embed.url,
+      ...(embed.imageUrl ? { image: { url: embed.imageUrl } } : {}),
+    }] } : {}),
+    allowed_mentions: { parse: [], users: [], roles: [], replied_user: false },
+  };
+}
+
+export async function sendDiscordBotMessage(
+  channelId: string, content: string, embed: DiscordDeliveryEmbed | undefined,
+  botToken: string | undefined, request: (path: string, init: RequestInit) => Promise<Response>,
+): Promise<{ id: string }> {
+  if (!botToken) throw new Error('Discord is not configured');
+  const response = await request('/channels/' + encodeURIComponent(channelId) + '/messages', {
+    method: 'POST',
+    headers: { authorization: 'Bot ' + botToken, 'content-type': 'application/json' },
+    body: JSON.stringify(discordDeliveryPayload(content, embed)),
+  });
+  return response.json() as Promise<{ id: string }>;
+}
+
 export async function deliverDiscordWebhook(
   webhook: string,
   destination: { webhookUsername?: string; webhookAvatarUrl?: string },
   content: string,
-  embed: { title: string; description?: string; url?: string; imageUrl?: string } | undefined,
+  embed: DiscordDeliveryEmbed | undefined,
   request: (url: string, init: RequestInit) => Promise<{ id?: unknown } | undefined>,
 ) {
   const { url } = parseDiscordIncomingWebhookUrl(webhook);
-  const body = await request(`${url}?wait=true`, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({
-    content:content.slice(0,2000), ...(destination.webhookUsername ? { username:destination.webhookUsername } : {}), ...(destination.webhookAvatarUrl ? { avatar_url:destination.webhookAvatarUrl } : {}),
-    ...(embed ? { embeds:[{ title:embed.title.slice(0,256), description:embed.description?.slice(0,4096), url:embed.url, ...(embed.imageUrl ? { image:{ url:embed.imageUrl } } : {}) }] } : {}),
-    allowed_mentions:{ parse:[], users:[], roles:[], replied_user:false }
-  }) });
-  if (typeof body?.id !== 'string' || !/^\d{15,22}$/.test(body.id)) throw new Error('Discord webhook delivery could not be verified.');
+  const message = discordDeliveryPayload(content, embed);
+  const body = await request(url + '?wait=true', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      content: message.content,
+      ...(destination.webhookUsername ? { username: destination.webhookUsername } : {}),
+      ...(destination.webhookAvatarUrl ? { avatar_url: destination.webhookAvatarUrl } : {}),
+      embeds: message.embeds,
+      allowed_mentions: message.allowed_mentions,
+    }),
+  });
+  if (typeof body?.id !== 'string' || !/^\d{15,22}$/.test(body.id)) {
+    throw new Error('Discord webhook delivery could not be verified.');
+  }
   return { id: body.id };
 }
