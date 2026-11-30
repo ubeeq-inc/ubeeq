@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dispatchDiscordPublicationBatch } from '../dist/index.js';
+import { bindDiscordPublicationDestination, dispatchDiscordPublicationBatch } from '../dist/index.js';
 
 test('first forum batch posts the reviewed message to a thread and checks the returned IDs', async () => {
   const parent = '100000000000000001';
@@ -24,4 +24,20 @@ test('first forum batch posts the reviewed message to a thread and checks the re
   await assert.rejects(dispatchDiscordPublicationBatch(destination, publication, batch, [], {
     post: async () => ({ id: parent, message: { id } }),
   }), /delivery could not be verified/);
+});
+
+test('destination binding selects forum layout and validates existing thread IDs', () => {
+  const channel = '100000000000000001';
+  const destination = { communityDestinationId: 'destination', remoteChannelId: channel };
+  const publication = { tags: [] };
+  bindDiscordPublicationDestination(publication, { ...destination, channelType: 15 }, {}, {});
+  assert.equal(publication.layout, 'forum');
+  assert.equal(publication.forum.channelId, channel);
+
+  assert.throws(() => bindDiscordPublicationDestination({ tags: [] }, destination, {
+    layout: 'existing_thread', threadId: channel,
+  }, {}), /Enter a valid existing Discord thread ID/);
+  assert.throws(() => bindDiscordPublicationDestination({ tags: [] }, destination, {
+    layout: 'new_thread',
+  }, {}), /requires the configured Discord bot/);
 });
