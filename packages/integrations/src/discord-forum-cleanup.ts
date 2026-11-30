@@ -90,13 +90,10 @@ export async function cleanupSharedDiscordForum<Row extends ForumCleanupDelivery
  }catch(error){await store.claimCommunityDelivery(old,{...old,editRevision:(old.editRevision??0)+1,forumReplacement:{...old.forumReplacement!,state:old.forumReplacement!.cleanup==='delete'?'delete_failed':'archive_failed',error:error instanceof Error?error.message:'The previous post cleanup could not be completed.'},updatedAt:new Date().toISOString()});}
 }
 
-type CleanupDestination = {
+type CleanupDestination = Parameters<typeof findDiscordManagementDestination>[0][number] & {
   creatorIdentityId: string;
   communityDestinationId: string;
   channelType?: number;
-  provider: string;
-  deliveryMethod?: string;
-  remoteGuildId?: string;
 };
 
 type CleanupAdmissionTarget = { type: 'creator' | 'publication' | 'integration_connection'; id: string };
