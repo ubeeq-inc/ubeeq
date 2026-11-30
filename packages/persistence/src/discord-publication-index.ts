@@ -1,4 +1,6 @@
-import type { Publication } from './retained-creator-content.js';
+import type { RetainedCreatorContent } from './retained-creator-content.js';
+
+type Publication = RetainedCreatorContent.Publication;
 
 type DiscordIndexSnapshot = {
   works: readonly { workId: string; revision: number }[];
