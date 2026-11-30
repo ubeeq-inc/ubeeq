@@ -113,3 +113,56 @@ export function bindDiscordPublicationDestination(publication: LayoutPublication
   }
   if(publication.layout==='new_thread'&&(type!==0||!config.discordBotToken))throw Error('Creating a text-channel thread requires the configured Discord bot. You can publish directly or choose an existing thread.');
 }
+
+export async function dispatchDiscordAnnouncement(
+  destination: BatchDestination & { remoteGuildId?: string },
+  announcement: {
+    title: string;
+    tags: readonly string[];
+    message: Record<string, unknown>;
+    files: readonly { bytes: Uint8Array; mime: string; filename: string }[];
+  },
+  transport: {
+    webhookUrl(): string;
+    postBot(path: string, init: RequestInit): Promise<any>;
+    postWebhook(url: string, init: RequestInit): Promise<any>;
+  },
+) {
+  const { title, tags, message, files } = announcement;
+  const forum = destination.channelType === 15;
+  const webhook = destination.deliveryMethod === 'webhook';
+  const payload = webhook ? {
+    ...message,
+    ...(forum ? { thread_name: title, applied_tags: tags } : {}),
+    ...(destination.webhookUsername ? { username: destination.webhookUsername } : {}),
+    ...(destination.webhookAvatarUrl ? { avatar_url: destination.webhookAvatarUrl } : {}),
+  } : forum ? { name: title, applied_tags: tags, message } : message;
+
+  const init: RequestInit = { method: 'POST' };
+  if (files.length) {
+    const form = new FormData();
+    form.set('payload_json', JSON.stringify(payload));
+    files.forEach((file, index) => {
+      form.append('files[' + index + ']', new Blob([new Uint8Array(file.bytes)], { type: file.mime }), file.filename);
+    });
+    init.body = form;
+  } else {
+    init.headers = { 'content-type': 'application/json' };
+    init.body = JSON.stringify(payload);
+  }
+
+  const body = webhook
+    ? await transport.postWebhook(transport.webhookUrl() + '?wait=true' +
+      ('components' in message ? '&with_components=true' : ''), init)
+    : await transport.postBot('/channels/' + destination.remoteChannelId + (forum ? '/threads' : '/messages'), init);
+  const id = forum && !webhook ? body.message?.id : body.id;
+  const channelId = forum ? (webhook ? body.channel_id : body.id) : destination.remoteChannelId;
+  if (typeof id !== 'string' || !id || typeof channelId !== 'string' || !channelId ||
+      (forum && channelId === destination.remoteChannelId)) {
+    throw Error('Announcement delivery could not be verified. Check Discord before sending another announcement.');
+  }
+  return {
+    id, channelId, threadId: forum ? channelId : undefined, remoteSnapshot: body.message || body,
+    url: destination.remoteGuildId ? 'https://discord.com/channels/' + destination.remoteGuildId + '/' + channelId + '/' + id : undefined,
+  };
+}

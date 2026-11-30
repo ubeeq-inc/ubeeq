@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindDiscordPublicationDestination, dispatchDiscordPublicationBatch } from '../dist/index.js';
+import { bindDiscordPublicationDestination, dispatchDiscordAnnouncement, dispatchDiscordPublicationBatch } from '../dist/index.js';
 
 test('first forum batch posts the reviewed message to a thread and checks the returned IDs', async () => {
   const parent = '100000000000000001';
@@ -40,4 +40,23 @@ test('destination binding selects forum layout and validates existing thread IDs
   assert.throws(() => bindDiscordPublicationDestination({ tags: [] }, destination, {
     layout: 'new_thread',
   }, {}), /requires the configured Discord bot/);
+});
+
+test('forum announcements send multipart attachments and verify the created thread', async () => {
+  const destination = { channelType: 15, remoteChannelId: 'parent', remoteGuildId: 'guild' };
+  const result = await dispatchDiscordAnnouncement(destination, {
+    title: 'Announcement', tags: ['tag'], message: { content: 'Reviewed' },
+    files: [{ bytes: new Uint8Array([1]), mime: 'image/png', filename: 'image.png' }],
+  }, {
+    postBot: async (path, init) => {
+      assert.equal(path, '/channels/parent/threads');
+      assert.deepEqual(JSON.parse(init.body.get('payload_json')), {
+        name: 'Announcement', applied_tags: ['tag'], message: { content: 'Reviewed' },
+      });
+      assert.equal(init.body.get('files[0]').name, 'image.png');
+      return { id: 'thread', message: { id: 'message' } };
+    },
+  });
+  assert.equal(result.threadId, 'thread');
+  assert.equal(result.url, 'https://discord.com/channels/guild/thread/message');
 });
