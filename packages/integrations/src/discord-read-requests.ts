@@ -74,3 +74,34 @@ export function createDiscordReadRequester(dependencies:Dependencies={}){
  };
 }
 export const discordReadRequest=createDiscordReadRequester();
+
+export class DiscordApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly retryAfterSeconds?: number,
+    public readonly code?: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function requestDiscordApi(
+  baseUrl: string,
+  path: string,
+  init: RequestInit,
+  transport: (url: string, init: RequestInit) => Promise<Response> = discordReadRequest,
+): Promise<Response> {
+  const response = await transport(baseUrl.replace(/\/$/, '') + path, init);
+  if (response.ok) return response;
+
+  const body = await response.json().catch(() => undefined) as {
+    message?: string; retry_after?: number; code?: number;
+  } | null | undefined;
+  throw new DiscordApiError(
+    response.status,
+    body?.message || 'Discord request failed (' + response.status + ')',
+    discordRetryAfterSeconds(response, body ?? {}),
+    body?.code,
+  );
+}
