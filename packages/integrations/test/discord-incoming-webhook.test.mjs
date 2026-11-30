@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDiscordEditRequest, inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
+import { buildDiscordEditRequest, deliverDiscordWebhook, inspectIncomingDiscordWebhook, parseDiscordIncomingWebhookUrl, requestDiscordWebhook } from '../dist/index.js';
 
 const id = '100000000000000001';
 const token = 'a'.repeat(40);
@@ -65,4 +65,20 @@ test('edit requests scope webhook threads and preserve reviewed attachment names
   assert.deepEqual(buildDiscordEditRequest({ channelId: channel, parentChannelId: parent }, 'DELETE', id), {
     path: '/channels/' + channel + '/messages/' + id, init: { method: 'DELETE' },
   });
+});
+
+test('webhook delivery suppresses mentions and requires a verified Discord message ID', async () => {
+  const result = await deliverDiscordWebhook(url, { webhookUsername: 'example' }, '@everyone', undefined, async (target, init) => {
+    assert.equal(target, url.replace('/api/', '/api/v10/') + '?wait=true');
+    assert.equal(init.method, 'POST');
+    assert.deepEqual(JSON.parse(init.body), {
+      content: '@everyone', username: 'example',
+      allowed_mentions: { parse: [], users: [], roles: [], replied_user: false },
+    });
+    return { id };
+  });
+  assert.deepEqual(result, { id });
+  await assert.rejects(deliverDiscordWebhook(url, {}, 'example', undefined, async () => ({
+    id: 'unverified',
+  })), /delivery could not be verified/);
 });

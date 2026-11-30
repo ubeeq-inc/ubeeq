@@ -159,3 +159,20 @@ export function buildDiscordEditRequest(
   };
   return { path, init };
 }
+
+export async function deliverDiscordWebhook(
+  webhook: string,
+  destination: { webhookUsername?: string; webhookAvatarUrl?: string },
+  content: string,
+  embed: { title: string; description?: string; url?: string; imageUrl?: string } | undefined,
+  request: (url: string, init: RequestInit) => Promise<{ id?: unknown } | undefined>,
+) {
+  const { url } = parseDiscordIncomingWebhookUrl(webhook);
+  const body = await request(`${url}?wait=true`, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({
+    content:content.slice(0,2000), ...(destination.webhookUsername ? { username:destination.webhookUsername } : {}), ...(destination.webhookAvatarUrl ? { avatar_url:destination.webhookAvatarUrl } : {}),
+    ...(embed ? { embeds:[{ title:embed.title.slice(0,256), description:embed.description?.slice(0,4096), url:embed.url, ...(embed.imageUrl ? { image:{ url:embed.imageUrl } } : {}) }] } : {}),
+    allowed_mentions:{ parse:[], users:[], roles:[], replied_user:false }
+  }) });
+  if (typeof body?.id !== 'string' || !/^\d{15,22}$/.test(body.id)) throw new Error('Discord webhook delivery could not be verified.');
+  return { id: body.id };
+}
