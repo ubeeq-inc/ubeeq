@@ -1,3 +1,5 @@
+import { executeReviewedDiscordEdit } from './discord-edit-writes.js';
+import type { snapshotDiscordEditCheckpoint } from './discord-edit-reservation.js';
 import { discordMessageSnapshot } from './discord-snapshots.js';
 
 type EditPublication<File> = {
@@ -63,4 +65,33 @@ export async function saveDiscordEditReceipt<Row extends { updatedAt: string }>(
   }
   await host.persist();
   return delivery;
+}
+
+type WriteParameters<File> = Parameters<typeof executeReviewedDiscordEdit<File>>;
+type WriteOperation = Parameters<typeof snapshotDiscordEditCheckpoint>[1];
+type ReceiptParameters<File, Publication extends EditPublication<File>, Announcement> =
+  Parameters<typeof buildDiscordEditReceipt<File, Publication, Announcement>>;
+
+export async function applyReviewedDiscordEdit<
+  File, Publication extends EditPublication<File>, Announcement,
+  Row extends ReceiptParameters<File, Publication, Announcement>[0], Result,
+>(
+  context: WriteParameters<File>[0],
+  prepared: WriteParameters<File>[1] & ReceiptParameters<File, Publication, Announcement>[2],
+  reservation: { readonly saved: Row },
+  operation: WriteOperation,
+  progress: WriteParameters<File>[3],
+  transport: WriteParameters<File>[4],
+  previousPublication: Publication | undefined,
+  fingerprint: WriteParameters<File>[5],
+  confirm: (
+    saved: Row, receipt: ReturnType<typeof buildDiscordEditReceipt<File, Publication, Announcement>>,
+    operation: WriteOperation, messages: readonly { id: string }[],
+  ) => Promise<Result>,
+) {
+  const messages = await executeReviewedDiscordEdit(context, prepared, operation, progress, transport, fingerprint);
+  const saved = reservation.saved;
+  const receipt = buildDiscordEditReceipt<File, Publication, Announcement>(saved, previousPublication, prepared, messages);
+  const completed: WriteOperation = { ...operation, state: 'complete', finishedAt: new Date().toISOString() };
+  return confirm(saved, receipt, completed, messages);
 }

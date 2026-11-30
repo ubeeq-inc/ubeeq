@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDiscordEditReceipt, saveDiscordEditReceipt } from '../dist/index.js';
+import { applyReviewedDiscordEdit, buildDiscordEditReceipt, saveDiscordEditReceipt } from '../dist/index.js';
 
 test('Discord edit receipts preserve kept attachments and index new uploads in message order', () => {
   const previous = {
@@ -27,4 +27,36 @@ test('Discord receipt reports a lost claim before persisting after a remote writ
     claim: async () => false,
     persist: () => assert.fail('A failed claim must not persist'),
   }), /local confirmation needs reconciliation/);
+});
+
+test('Discord edit confirmation uses the latest checkpoint after verified remote writes', async () => {
+  const message = { id: '123456789012345678', channel_id: 'channel', content: 'edited', attachments: [] };
+  let saved = { editRevision: 2 };
+  const operation = { completed: [], remoteMessageIds: [] };
+  const result = await applyReviewedDiscordEdit(
+    { channelId: 'channel', messageIds: [], remoteMessages: [] },
+    { draft: {}, planned: [{ payload: { content: 'edited', embeds: [], attachments: [] }, uploads: [] }], targets: [], pins: [false] },
+    { get saved() { return saved; } }, operation, { creating: false, attempted: false },
+    {
+      authorize: async () => {},
+      checkpoint: async () => { saved = { editRevision: saved.editRevision + 1 }; },
+      request: async method => {
+        assert.equal(method, 'POST');
+        assert.equal(operation.unknownCreate, true);
+        return message;
+      },
+      readMessage: async () => message,
+    },
+    undefined,
+    JSON.stringify,
+    async (checkpoint, receipt, completed) => {
+      assert.equal(checkpoint, saved);
+      assert.equal(receipt.editRevision, 6);
+      assert.equal(receipt.remoteMessageId, message.id);
+      assert.equal(completed.state, 'complete');
+      assert.deepEqual(completed.completed, [`message:${message.id}`]);
+      return 'confirmed';
+    },
+  );
+  assert.equal(result, 'confirmed');
 });
