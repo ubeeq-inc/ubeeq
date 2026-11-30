@@ -45,3 +45,15 @@ export class DiscordWebhookClient {
     return { id: data.id };
   }
 }
+
+/** Canonicalize an incoming channel webhook before using its credential in a request. */
+export function parseDiscordIncomingWebhookUrl(input: string): { url: string; id: string } {
+  const parsed = new URL(input.trim());
+  const match = /^\/api(?:\/v10)?\/webhooks\/(\d{15,22})\/([A-Za-z0-9_-]{30,200})$/.exec(parsed.pathname);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'discord.com' || parsed.port ||
+      parsed.username || parsed.password || parsed.search || parsed.hash || !match) {
+    throw new Error('Use a Discord channel webhook URL copied from Discord.');
+  }
+  const [, id, token] = match;
+  return { url: 'https://discord.com/api/v10/webhooks/' + id + '/' + token, id };
+}
