@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditorDraft, primaryTumblrMedia, tumblrContentMedia, tumblrPostSnapshot } from '../dist/index.js';
+import { buildTumblrEditorDraft, primaryTumblrMedia, tumblrContentMedia, tumblrPostSnapshot, validateTumblrEditorDraft } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -38,4 +38,19 @@ test('Tumblr edit drafts prefer saved render media and use the provider schedule
   assert.deepEqual(draft.selectedAssetIds, ['rendered']);
   assert.deepEqual(primaryTumblrMedia(content).map(item => item.url), ['first', 'video']);
   assert.deepEqual(tumblrContentMedia(content).map(item => item.url), ['first', 'alternate', 'video']);
+});
+
+test('Tumblr editor rejects unavailable media and scheduling outside the queue', () => {
+  const context = {
+    publication: { workId: 'original' },
+    options: [
+      { work: { workId: 'original' }, assets: [{ assetId: 'old', status: 'ready', replacedByAssetId: 'new' }] },
+      { work: { workId: 'chosen' }, assets: [{ assetId: 'new', status: 'ready' }] },
+    ],
+  };
+  const input = { title: 'Title', description: '', state: 'queue', workIds: ['chosen'], selectedAssetIds: ['new'], publishOn: '2999-01-01' };
+  const validators = { editUrl: () => '', editLinks: () => [], editTags: () => [] };
+  assert.equal(validateTumblrEditorDraft(context, input, validators).mode, 'selected_assets');
+  assert.throws(() => validateTumblrEditorDraft(context, { ...input, selectedAssetIds: ['old'] }, validators), /Select available media/);
+  assert.throws(() => validateTumblrEditorDraft(context, { ...input, state: 'draft' }, validators), /future date and the Tumblr queue state/);
 });

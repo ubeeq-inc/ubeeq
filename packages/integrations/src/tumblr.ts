@@ -206,3 +206,36 @@ export function buildTumblrEditorDraft(
     layout: npf.layout,
   };
 }
+
+export function validateTumblrEditorDraft<
+  Work extends { workId: string },
+  Asset extends { assetId: string; status: string; deletedAt?: string; replacedByAssetId?: string },
+>(
+  ctx: { publication: { workId: string }; options: readonly { work: Work; assets: readonly Asset[] }[] },
+  raw: unknown,
+  { editTags, editUrl, editLinks }: {
+    editTags(value: unknown): string[];
+    editUrl(value: unknown): string;
+    editLinks(value: unknown): { label: string; url: string }[];
+  },
+) {
+  const draft = JSON.parse(JSON.stringify(raw || {}));
+  if (Buffer.byteLength(JSON.stringify(draft)) > 250000) throw Error('The edited post is too large.');
+  if (typeof draft.title !== 'string' || draft.title.length > 250 || typeof draft.description !== 'string' || draft.description.length > 10000) throw Error('Use a title of up to 250 characters and a description of up to 10,000 characters.');
+  const tags = editTags(draft.tags), sourceUrl = editUrl(draft.sourceUrl);
+  const secondary = editLinks(draft.secondaryLinks || []);
+  const primary = draft.primary?.url ? editLinks([draft.primary])[0] : undefined;
+  if (!['draft', 'published', 'queue', 'private'].includes(draft.state)) throw Error('Choose a valid Tumblr post state.');
+  if (draft.publishOn && (draft.state !== 'queue' || !Number.isFinite(Date.parse(draft.publishOn)) || Date.parse(draft.publishOn) <= Date.now())) throw Error('A scheduled publication needs a future date and the Tumblr queue state.');
+  if (draft.date && (!Number.isFinite(Date.parse(draft.date)) || Date.parse(draft.date) > Date.now())) throw Error('Use a valid backdate in the past.');
+  if (!['everyone','noone'].includes(draft.reblogs || 'everyone')) throw Error('Choose who can reblog this post.');
+  if (draft.slug && (typeof draft.slug !== 'string' || draft.slug.length > 200 || !/^[\w-]+$/.test(draft.slug))) throw Error('Use a post slug containing letters, numbers, underscores or hyphens.');
+  if (!Array.isArray(draft.workIds) || !draft.workIds.length || draft.workIds.length > 100 || new Set(draft.workIds).size !== draft.workIds.length) throw Error('Choose source Works.');
+  const rows = [...new Set([ctx.publication.workId,...draft.workIds])].map((id: string) => ctx.options.find(row => row.work.workId === id));
+  if (rows.some(row => !row)) throw Error('A source Work is no longer available.');
+  const assets = rows.flatMap(row => row!.assets);
+  if (!Array.isArray(draft.selectedAssetIds) || new Set(draft.selectedAssetIds).size !== draft.selectedAssetIds.length || draft.selectedAssetIds.some((id: string) => !assets.some(asset => asset.assetId === id && asset.status === 'ready' && !asset.deletedAt && !asset.replacedByAssetId))) throw Error('Select available media belonging to the chosen Works.');
+  const work = rows[0]!.work;
+  const mode = draft.selectedAssetIds.length ? 'selected_assets' as const : 'announcement' as const;
+  return { draft, tags, sourceUrl, secondary, primary, rows, assets, work, mode };
+}
