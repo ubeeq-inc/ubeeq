@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanupSharedDiscordForum } from '../dist/index.js';
+import { cleanupSharedDiscordForum, loadDiscordForumCleanupDestination } from '../dist/index.js';
 
 test('forum cleanup stops before deletion when discussion capture fails', async () => {
   const scope = { tenantId: 'tenant', creatorIdentityId: 'creator', communityDestinationId: 'destination',
@@ -29,4 +29,40 @@ test('forum cleanup stops before deletion when discussion capture fails', async 
   });
   assert.equal(outcome.forumReplacement.state, 'delete_failed');
   assert.equal(outcome.forumReplacement.error, 'Backup unavailable');
+});
+
+test('forum cleanup scopes admission and rechecks deletion before the remote write', async () => {
+  const old = {
+    creatorIdentityId: 'creator', communityDeliveryId: 'old', communityDestinationId: 'forum',
+    forumReplacement: { cleanup: 'delete' },
+  };
+  const destination = { creatorIdentityId: 'creator', communityDestinationId: 'forum', channelType: 15,
+    provider: 'discord', deliveryMethod: 'webhook', remoteGuildId: 'guild' };
+  const bot = { ...destination, communityDestinationId: 'bot', deliveryMethod: 'bot', status: 'active' };
+  let checks = 0;
+  const host = {
+    getDestination: async () => destination,
+    listCreatorDestinations: async creator => {
+      assert.equal(creator, 'creator');
+      assert.equal(checks, 1);
+      return [bot];
+    },
+    admit: async (operation, targets) => {
+      assert.equal(operation, 'delete_remote');
+      assert.deepEqual(targets, [
+        { type: 'creator', id: 'creator' },
+        { type: 'publication', id: 'old' },
+        { type: 'integration_connection', id: 'forum' },
+      ]);
+      if (++checks === 2) throw Error('Permission revoked');
+    },
+  };
+  const cleanup = await loadDiscordForumCleanupDestination(old, host);
+  assert.equal(cleanup.management, bot);
+  await assert.rejects(cleanup.requireDeletion(old), /Permission revoked/);
+  await assert.rejects(loadDiscordForumCleanupDestination(old, {
+    ...host,
+    getDestination: async () => ({ ...destination, creatorIdentityId: 'another' }),
+    admit: () => assert.fail('A destination owned by another Creator must be rejected before admission'),
+  }), /destination is unavailable/);
 });

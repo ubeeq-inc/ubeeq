@@ -1,3 +1,5 @@
+import { findDiscordManagementDestination } from './discord-editor-remote.js';
+
 type ForumBackup = {
   objectKey: string; checksum: string; messageCount: number;
   reactionCount: number; capturedAt: string; threadId: string;
@@ -86,4 +88,43 @@ export async function cleanupSharedDiscordForum<Row extends ForumCleanupDelivery
   if(!(await read()).thread_metadata?.archived)throw Error('Archiving the previous post could not be verified.');
   await store.claimCommunityDelivery(old,{...old,editRevision:(old.editRevision??0)+1,forumReplacement:{...old.forumReplacement,state:'archived',error:undefined},updatedAt:new Date().toISOString()});
  }catch(error){await store.claimCommunityDelivery(old,{...old,editRevision:(old.editRevision??0)+1,forumReplacement:{...old.forumReplacement!,state:old.forumReplacement!.cleanup==='delete'?'delete_failed':'archive_failed',error:error instanceof Error?error.message:'The previous post cleanup could not be completed.'},updatedAt:new Date().toISOString()});}
+}
+
+type CleanupDestination = {
+  creatorIdentityId: string;
+  communityDestinationId: string;
+  channelType?: number;
+  provider: string;
+  deliveryMethod?: string;
+  remoteGuildId?: string;
+};
+
+type CleanupAdmissionTarget = { type: 'creator' | 'publication' | 'integration_connection'; id: string };
+
+export async function loadDiscordForumCleanupDestination<Row extends ForumCleanupDelivery, Destination extends CleanupDestination>(
+  old: Row,
+  host: {
+    getDestination(id: string): Promise<Destination | null | undefined>;
+    listCreatorDestinations(creatorId: string): Promise<readonly Destination[]>;
+    admit(operation: 'delete_remote' | 'update_remote', targets: CleanupAdmissionTarget[]): Promise<unknown>;
+  },
+) {
+  const destination = await host.getDestination(old.communityDestinationId);
+  if (!destination || destination.channelType !== 15 || destination.creatorIdentityId !== old.creatorIdentityId) {
+    throw Error('The previous forum destination is unavailable.');
+  }
+
+  const admission = async (row: Row, operation: 'delete_remote' | 'update_remote') => {
+    await host.admit(operation, [
+      { type: 'creator', id: row.creatorIdentityId },
+      { type: 'publication', id: row.communityDeliveryId },
+      { type: 'integration_connection', id: destination.communityDestinationId },
+    ]);
+  };
+  await admission(old, old.forumReplacement?.cleanup === 'delete' ? 'delete_remote' : 'update_remote');
+  const management = destination.deliveryMethod !== 'webhook' ? destination : findDiscordManagementDestination(
+    await host.listCreatorDestinations(old.creatorIdentityId), destination.remoteGuildId,
+  );
+  if (!management) throw Error('Connect a bot with thread management permission to clean up the previous post.');
+  return { destination, management, requireDeletion: (row: Row) => admission(row, 'delete_remote') };
 }
