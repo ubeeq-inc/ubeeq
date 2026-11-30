@@ -125,3 +125,28 @@ export async function loadDiscordForumCleanupDestination<Row extends ForumCleanu
   if (!management) throw Error('Connect a bot with thread management permission to clean up the previous post.');
   return { destination, management, requireDeletion: (row: Row) => admission(row, 'delete_remote') };
 }
+
+export function createDiscordForumCleanupTransport(
+  request: (route: string, init: RequestInit) => Promise<{ json(): Promise<unknown> }>,
+  botToken: string | undefined,
+  deleteAuditReason: string,
+) {
+  const authorization = `Bot ${botToken}`;
+  return {
+    async getThread(id: string) {
+      const response = await request(`/channels/${id}`, { headers: { authorization } });
+      return await response.json() as ForumThread;
+    },
+    patchThread(id: string, patch: { archived: boolean; locked?: boolean }) {
+      return request(`/channels/${id}`, {
+        method: 'PATCH', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(patch),
+      });
+    },
+    async deleteThread(id: string) {
+      const response = await request(`/channels/${id}`, {
+        method: 'DELETE', headers: { authorization, 'x-audit-log-reason': deleteAuditReason },
+      });
+      return await response.json() as { id: string };
+    },
+  };
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanupSharedDiscordForum, loadDiscordForumCleanupDestination } from '../dist/index.js';
+import { cleanupSharedDiscordForum, createDiscordForumCleanupTransport, loadDiscordForumCleanupDestination } from '../dist/index.js';
 
 test('forum cleanup stops before deletion when discussion capture fails', async () => {
   const scope = { tenantId: 'tenant', creatorIdentityId: 'creator', communityDestinationId: 'destination',
@@ -65,4 +65,20 @@ test('forum cleanup scopes admission and rechecks deletion before the remote wri
     getDestination: async () => ({ ...destination, creatorIdentityId: 'another' }),
     admit: () => assert.fail('A destination owned by another Creator must be rejected before admission'),
   }), /destination is unavailable/);
+});
+
+test('Discord cleanup uses bot authentication and adds the supplied audit reason only to deletes', async () => {
+  const calls = [];
+  const transport = createDiscordForumCleanupTransport(async (path, init) => {
+    calls.push([path, init]);
+    return { json: async () => ({ id: 'thread' }) };
+  }, 'test-token', 'Discussion archived');
+  assert.deepEqual(await transport.getThread('thread'), { id: 'thread' });
+  await transport.patchThread('thread', { archived: true });
+  assert.deepEqual(await transport.deleteThread('thread'), { id: 'thread' });
+  assert.deepEqual(calls, [
+    ['/channels/thread', { headers: { authorization: 'Bot test-token' } }],
+    ['/channels/thread', { method: 'PATCH', headers: { authorization: 'Bot test-token', 'content-type': 'application/json' }, body: '{"archived":true}' }],
+    ['/channels/thread', { method: 'DELETE', headers: { authorization: 'Bot test-token', 'x-audit-log-reason': 'Discussion archived' } }],
+  ]);
 });
