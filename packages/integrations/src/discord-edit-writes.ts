@@ -1,3 +1,4 @@
+import { buildDiscordEditRequest } from './discord-publishing.js';
 import { discordMessageSnapshot, discordThreadSnapshot as threadSnapshot } from './discord-snapshots.js';
 
 type Progress = { creating: boolean; attempted: boolean };
@@ -74,4 +75,40 @@ export async function executeReviewedDiscordEdit<File>(
         progress.attempted=false;operation.completed.push('thread:updated');await host.checkpoint();
       }
   return resulting;
+}
+
+type DiscordEditUpload = NonNullable<Parameters<typeof buildDiscordEditRequest>[5]>[number];
+
+export function createDiscordEditTransport<Config, File extends DiscordEditUpload = DiscordEditUpload>(
+  context: {
+    channelId: string;
+    destination: { remoteChannelId: string };
+    sender: Config;
+    webhook?: { url: string };
+    managementConfig?: Config;
+    threadConfig?: Config;
+  },
+  host: {
+    botRequest(config: Config, path: string, init: RequestInit): Promise<{ json(): Promise<any> }>;
+    webhookRequest(path: string, init: RequestInit): Promise<any>;
+  },
+): Pick<Host<File>, 'request' | 'updatePin' | 'readThread' | 'updateThread'> {
+  const { channelId, destination, sender, webhook, managementConfig, threadConfig } = context;
+  return {
+    async request(method, messageId, payload, files = [], uploads = []) {
+      const { path, init } = buildDiscordEditRequest({
+        channelId, parentChannelId: destination.remoteChannelId, webhookUrl: webhook?.url,
+      }, method, messageId, payload, files, uploads);
+      if (webhook) return host.webhookRequest(path, init);
+      const response = await host.botRequest(sender, path, init);
+      return method === 'DELETE' ? undefined : response.json();
+    },
+    updatePin: (id, pinned) => host.botRequest(managementConfig!, `/channels/${channelId}/messages/pins/${id}`, {
+      method: pinned ? 'PUT' : 'DELETE',
+    }),
+    readThread: async () => (await host.botRequest(threadConfig!, `/channels/${channelId}`, {})).json(),
+    updateThread: payload => host.botRequest(threadConfig!, `/channels/${channelId}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    }),
+  };
 }
