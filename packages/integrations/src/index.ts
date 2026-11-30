@@ -392,3 +392,4 @@ export * from './discord-edit-reservation.js';
 export * from './discord-edit-receipt.js';
 export * from './discord-forum-replacement.js';
 export * from './discord-forum-review.js';
+export * from './discord-local-review.js';
