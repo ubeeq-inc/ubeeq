@@ -167,3 +167,42 @@ export function tumblrPostSnapshot(post: any) {
     interactability_reblog: post.interactability_reblog || 'everyone',
   };
 }
+
+export function primaryTumblrMedia(content: readonly any[]) {
+  return content.filter(block => ['image', 'video', 'audio'].includes(block.type))
+    .map(block => block.type === 'image' ? block.media?.[0] : block.media);
+}
+
+export function tumblrContentMedia(content: readonly any[]) {
+  return content.flatMap(block => block.type === 'image' ? block.media || []
+    : ['video', 'audio'].includes(block.type) ? [block.media] : []);
+}
+
+export function buildTumblrEditorDraft(
+  npf: ReturnType<typeof tumblrPostSnapshot>,
+  publication: { workId: string; status: string; requestSnapshot?: Record<string, unknown> },
+) {
+  const saved = publication.requestSnapshot || {};
+  const intent = saved.editIntent as Record<string, any> | undefined;
+  const sourceWorks = saved.sourceWorks as { workId: string }[] | undefined;
+  const savedMedia = (saved.renderMedia || saved.media) as { assetId: string }[] | undefined;
+  return {
+    title: npf.content.find((block: any) => block.type === 'text' && block.subtype === 'heading1')?.text || '',
+    description: npf.content.find((block: any) => block.type === 'text' && !block.subtype)?.text || '',
+    tags: npf.tags,
+    sourceUrl: npf.source_url,
+    primary: { label: '', url: '' },
+    secondaryLinks: [],
+    workIds: sourceWorks?.map(row => row.workId) || [publication.workId],
+    selectedAssetIds: (savedMedia || []).map(row => row.assetId),
+    slug: npf.slug,
+    date: '',
+    reblogs: npf.interactability_reblog,
+    advanced: false,
+    ...intent,
+    state: npf.state || publication.status.replace('queued', 'queue'),
+    publishOn: typeof npf.publish_on === 'number' ? new Date(npf.publish_on * 1000).toISOString() : npf.publish_on || '',
+    content: npf.content,
+    layout: npf.layout,
+  };
+}
