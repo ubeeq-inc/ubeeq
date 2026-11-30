@@ -87,3 +87,29 @@ export async function dispatchDiscordPublicationBatch(
   const remote = !webhook && first ? body.message : body;
   return { threadId, messageId, remoteSnapshot: discordMessageSnapshot(remote) };
 }
+
+type LayoutPublication = {
+  sourceForumDeliveryId?: string;
+  forum?: { destinationId: string; channelId: string; deliveryMethod: 'bot' | 'webhook'; channelType?: number };
+  layout?: 'forum' | 'channel' | 'existing_thread' | 'new_thread';
+  tags: readonly string[];
+  threadId?: string;
+};
+type LayoutDestination = {
+  communityDestinationId: string; remoteChannelId: string; channelType?: number; deliveryMethod?: 'bot' | 'webhook';
+};
+
+export function bindDiscordPublicationDestination(publication: LayoutPublication, destination: LayoutDestination, input: { layout?: LayoutPublication['layout']; threadId?: unknown }, config: { discordBotToken?: string }) {
+  const type=destination.channelType??0;
+  if(publication.sourceForumDeliveryId&&(type===15||(input.layout&&input.layout!=='channel')))throw Error('Choose a text or announcement channel for the four-image preview.');
+  publication.forum={destinationId:destination.communityDestinationId,channelId:destination.remoteChannelId,deliveryMethod:destination.deliveryMethod||'bot',channelType:type};
+  publication.layout=type===15?'forum':input.layout||'channel';
+  if(!['forum','channel','existing_thread','new_thread'].includes(publication.layout!))throw Error('Choose a supported publishing layout.');
+  if(type!==15&&publication.layout==='forum')throw Error('Choose a forum destination for forum posts.');
+  if(type!==15&&publication.tags.length)throw Error('Forum tags only apply to forum destinations.');
+  if(publication.layout==='existing_thread') {
+    if(!validId(input.threadId)||input.threadId===destination.remoteChannelId)throw Error('Enter a valid existing Discord thread ID.');
+    publication.threadId=input.threadId;
+  }
+  if(publication.layout==='new_thread'&&(type!==0||!config.discordBotToken))throw Error('Creating a text-channel thread requires the configured Discord bot. You can publish directly or choose an existing thread.');
+}
