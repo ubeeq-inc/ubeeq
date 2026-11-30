@@ -151,3 +151,19 @@ export class TumblrApiClient {
     return { id: String(data.response.id) };
   }
 }
+
+/** Stable fields used to compare a reviewed Tumblr post with the remote readback. */
+export function tumblrPostSnapshot(post: any) {
+  return {
+    id: String(post.id_string || post.id || ''),
+    content: post.content || [],
+    layout: post.layout || [],
+    tags: post.tags || [],
+    state: post.state === 'queued' ? 'queue' : post.state,
+    publish_on: post.queued_state === 'scheduled' ? post.publish_on || post.scheduled_publish_time : post.publish_on,
+    source_url: post.source_url || '',
+    slug: post.slug || '',
+    date: post.date,
+    interactability_reblog: post.interactability_reblog || 'everyone',
+  };
+}
