@@ -306,3 +306,36 @@ export function tumblrEditContentForUpload<Post extends { content: any[] }>(post
       .every(media => !media.url || !remoteMedia.some(old => old.url === media.url))),
   };
 }
+
+function tumblrComparableEditContent(content: readonly any[]) {
+  return content.map(block => ({
+    type: block.type, text: block.text, title: block.title, url: block.url,
+    description: block.description, subtype: block.subtype, alt_text: block.alt_text,
+    formatting: block.formatting,
+  }));
+}
+
+export function verifyTumblrEditReadback(
+  postId: string,
+  expected: { content: readonly any[]; state: string; tags: readonly string[] },
+  remote: ReturnType<typeof tumblrPostSnapshot>,
+  previousContent: readonly any[],
+  fingerprint: (value: unknown) => string,
+) {
+  const expectedMedia = primaryTumblrMedia(expected.content);
+  const actualMedia = primaryTumblrMedia(remote.content);
+  const oldMedia = primaryTumblrMedia(previousContent);
+  if (expectedMedia.length !== actualMedia.length || expectedMedia.some((media, index) => {
+    const actual = actualMedia[index];
+    if (!actual || (!actual.url && actual.identifier !== media.identifier)) return true;
+    if (media.url && oldMedia.some(old => old?.url === media.url)) return actual.url !== media.url;
+    return media.url && actual.url !== media.url && oldMedia.some(old => old?.url === actual.url);
+  })) {
+    throw Error('Tumblr did not confirm the reviewed media replacement or ordering.');
+  }
+  if (remote.id !== postId || (remote.state && remote.state !== expected.state) ||
+      fingerprint(remote.tags) !== fingerprint(expected.tags) ||
+      fingerprint(tumblrComparableEditContent(remote.content)) !== fingerprint(tumblrComparableEditContent(expected.content))) {
+    throw Error('Tumblr did not confirm the requested post state.');
+  }
+}

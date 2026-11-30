@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditorDraft, prepareTumblrEditContent, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft } from '../dist/index.js';
+import { buildTumblrEditorDraft, prepareTumblrEditContent, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -69,4 +69,14 @@ test('Tumblr edits reuse verified remote media and reject unsupported advanced m
   assert.throws(() => prepareTumblrEditContent({ content: [], layout: [] }, {
     advanced: true, content: [{ type: 'image', media: [{ url: 'unreviewed' }] }], layout: [],
   }, options), /Advanced media must be retained/);
+});
+
+test('Tumblr edit readback accepts new provider media URLs and rejects retained media swaps', () => {
+  const image = url => ({ type: 'image', media: [{ url }] });
+  const previous = [image('retained'), image('replaced')];
+  const expected = { content: [image('retained'), image('upload')], state: 'draft', tags: ['tag'] };
+  const remote = tumblrPostSnapshot({ ...expected, id_string: 'post', content: [image('retained'), image('new-provider-url')] });
+  assert.doesNotThrow(() => verifyTumblrEditReadback('post', expected, remote, previous, JSON.stringify));
+  assert.throws(() => verifyTumblrEditReadback('post', expected, { ...remote, content: previous }, previous, JSON.stringify), /media replacement or ordering/);
+  assert.throws(() => verifyTumblrEditReadback('post', expected, { ...remote, tags: [] }, previous, JSON.stringify), /requested post state/);
 });
