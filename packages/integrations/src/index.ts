@@ -375,3 +375,4 @@ export * from "./discord-oauth.js";
 export * from './discord-guild.js';
 export * from './discord-snapshots.js';
 export * from './discord-editor-remote.js';
+export * from './discord-edit-writes.js';
