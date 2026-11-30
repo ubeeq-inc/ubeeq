@@ -386,3 +386,4 @@ export * from './discord-publication-admission.js';
 export * from './discord-edit-images.js';
 export * from './discord-edit-admission.js';
 export * from './discord-edit-preparation.js';
+export * from './discord-editor-sources.js';
