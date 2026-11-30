@@ -108,3 +108,13 @@ export async function loadDiscordDiscussionBackup<
   }
   return { original, backup: replacement.discussionBackup };
 }
+
+export function createDiscordDiscussionReader(
+  request: (route: string, init: RequestInit) => Promise<{ json(): Promise<unknown> }>,
+  botToken: string | undefined,
+) {
+  return async (route: string) => {
+    const response = await request(route, { headers: { authorization: `Bot ${botToken}` } });
+    return response.json();
+  };
+}

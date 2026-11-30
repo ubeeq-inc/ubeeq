@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadDiscordDiscussionBackup } from '../dist/index.js';
+import { createDiscordDiscussionReader, loadDiscordDiscussionBackup } from '../dist/index.js';
 
 test('Discord discussion lookup requires access and a reciprocal replacement in the same scope', async () => {
   const scope = { tenantId: 'tenant', creatorIdentityId: 'creator', communityDestinationId: 'destination' };
@@ -34,4 +34,13 @@ test('Discord discussion lookup requires access and a reciprocal replacement in 
       ...original, forumReplacement: { ...original.forumReplacement, deliveryId: 'other' },
     },
   }), /No saved discussion/);
+});
+
+test('Discord discussion reads use the selected bot and return the provider JSON', async () => {
+  const reader = createDiscordDiscussionReader(async (route, init) => {
+    assert.equal(route, '/users/@me');
+    assert.deepEqual(init, { headers: { authorization: 'Bot fixture-token' } });
+    return { json: async () => ({ bot: true }) };
+  }, 'fixture-token');
+  assert.deepEqual(await reader('/users/@me'), { bot: true });
 });
