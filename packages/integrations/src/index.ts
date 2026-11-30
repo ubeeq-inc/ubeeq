@@ -393,3 +393,4 @@ export * from './discord-edit-receipt.js';
 export * from './discord-forum-replacement.js';
 export * from './discord-forum-review.js';
 export * from './discord-local-review.js';
+export * from './discord-editor-view.js';
