@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditorDraft, primaryTumblrMedia, tumblrContentMedia, tumblrPostSnapshot, validateTumblrEditorDraft } from '../dist/index.js';
+import { buildTumblrEditorDraft, prepareTumblrEditContent, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -53,4 +53,20 @@ test('Tumblr editor rejects unavailable media and scheduling outside the queue',
   assert.equal(validateTumblrEditorDraft(context, input, validators).mode, 'selected_assets');
   assert.throws(() => validateTumblrEditorDraft(context, { ...input, selectedAssetIds: ['old'] }, validators), /Select available media/);
   assert.throws(() => validateTumblrEditorDraft(context, { ...input, state: 'draft' }, validators), /future date and the Tumblr queue state/);
+});
+
+test('Tumblr edits reuse verified remote media and reject unsupported advanced media', () => {
+  const saved = { identifier: 'fixture', url: 'original', assetId: 'asset', checksumSha256: 'checksum', objectKey: 'key' };
+  const remoteContent = [{ type: 'image', media: [{ url: 'tumblr-copy' }] }];
+  const options = {
+    tags: [], sourceUrl: '', secondary: [], renderMedia: [saved], previousMedia: [saved],
+    remoteContent, selectedContent: [], mediaLimit: 5, editUrl: value => value,
+  };
+  const generated = { content: [{ type: 'image', media: [{ identifier: 'fixture', url: 'original' }] }], layout: [] };
+  const result = prepareTumblrEditContent(generated, { state: 'draft' }, options);
+  assert.equal(result.content[0].media[0].url, 'tumblr-copy');
+  assert.deepEqual(tumblrEditContentForUpload(result, remoteContent).content, []);
+  assert.throws(() => prepareTumblrEditContent({ content: [], layout: [] }, {
+    advanced: true, content: [{ type: 'image', media: [{ url: 'unreviewed' }] }], layout: [],
+  }, options), /Advanced media must be retained/);
 });

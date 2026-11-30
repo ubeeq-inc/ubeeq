@@ -239,3 +239,70 @@ export function validateTumblrEditorDraft<
   const mode = draft.selectedAssetIds.length ? 'selected_assets' as const : 'announcement' as const;
   return { draft, tags, sourceUrl, secondary, primary, rows, assets, work, mode };
 }
+
+type TumblrEditMediaReceipt = {
+  identifier?: string; url?: string; assetId?: string; checksumSha256?: string; objectKey?: string;
+};
+
+export function prepareTumblrEditContent<Post extends { content: any[]; layout: any[] }>(
+  generated: Post,
+  draft: Record<string, any>,
+  {
+    tags, sourceUrl, primary, secondary, renderMedia, previousMedia, remoteContent, selectedContent, mediaLimit, editUrl,
+  }: {
+    tags: string[];
+    sourceUrl: string;
+    primary?: { label: string; url: string };
+    secondary: readonly { label: string; url: string }[];
+    renderMedia: readonly TumblrEditMediaReceipt[];
+    previousMedia: readonly TumblrEditMediaReceipt[];
+    remoteContent: readonly any[];
+    selectedContent: readonly any[];
+    mediaLimit: number;
+    editUrl(value: unknown, optional: boolean): string;
+  },
+) {
+  const remoteMedia = primaryTumblrMedia(remoteContent);
+  if (!draft.advanced) for (const block of generated.content) {
+    if (!('media' in block)) continue;
+    const media = block.type === 'image' ? block.media : [block.media];
+    for (const [index, item] of media.entries()) {
+      const fresh = renderMedia.find(row => row.identifier === item.identifier || row.url === item.url);
+      const oldIndex = fresh ? previousMedia.findIndex(old => old.assetId === fresh.assetId && old.checksumSha256 === fresh.checksumSha256 && old.objectKey === fresh.objectKey && old.url === fresh.url) : -1;
+      const retained = oldIndex >= 0 ? remoteMedia[oldIndex] : undefined;
+      if (retained?.url) {
+        if (block.type === 'image') block.media[index] = retained;
+        else block.media = retained;
+      }
+    }
+  }
+  if (primary) generated.content.push({ type:'link', title:primary.label, url:primary.url });
+  for (const link of secondary) generated.content.push({ type:'text', text:link.label, formatting:[{type:'link',start:0,end:Array.from(link.label).length,url:link.url}] });
+  if (draft.advanced) {
+    if (!Array.isArray(draft.content) || !draft.content.length || draft.content.length > 200 || !Array.isArray(draft.layout)) throw Error('Advanced editing requires content blocks and a layout array.');
+    const permitted = new Set([...tumblrContentMedia(remoteContent), ...tumblrContentMedia(selectedContent)].map((media: any) => media && (media.identifier || media.url)));
+    for (const block of draft.content) {
+      if (!block || !['text','image','video','audio','link'].includes(block.type)) throw Error('Unsupported Tumblr content block.');
+      if (block.type === 'text' && (typeof block.text !== 'string' || block.text.length > 10000)) throw Error('Invalid text block.');
+      if (block.type === 'link') editUrl(block.url, false);
+      if (block.formatting) for (const format of block.formatting) {
+        if (!Number.isSafeInteger(format.start) || !Number.isSafeInteger(format.end) || format.start < 0 || format.end < format.start || format.end > Array.from(block.text || '').length) throw Error('Invalid text formatting range.');
+        if (format.type === 'link') editUrl(format.url, false);
+      }
+    }
+    const media = tumblrContentMedia(draft.content);
+    if (media.length > Math.min(mediaLimit, 30) || media.some((item: any) => !item || !permitted.has(item.identifier || item.url))) throw Error('Advanced media must be retained from this post or selected from owned Work assets.');
+    generated.content = draft.content; generated.layout = draft.layout;
+  } else generated.layout = [{type:'rows',display:generated.content.map((_, index) => ({blocks:[index]}))}];
+  return { ...generated, tags, state: draft.state, source_url:sourceUrl,
+    ...(draft.publishOn ? {publish_on:new Date(draft.publishOn).toISOString()} : {}), slug:draft.slug || '', ...(draft.date ? {date:new Date(draft.date).toISOString()} : {}), interactability_reblog:draft.reblogs || 'everyone' };
+}
+
+export function tumblrEditContentForUpload<Post extends { content: any[] }>(post: Post, remoteContent: readonly any[]): Post {
+  const remoteMedia = tumblrContentMedia(remoteContent);
+  return {
+    ...post,
+    content: post.content.filter(block => tumblrContentMedia([block])
+      .every(media => !media.url || !remoteMedia.some(old => old.url === media.url))),
+  };
+}
