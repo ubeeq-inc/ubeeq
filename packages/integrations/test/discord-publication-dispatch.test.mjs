@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { dispatchDiscordPublicationBatch } from '../dist/index.js';
+
+test('first forum batch posts the reviewed message to a thread and checks the returned IDs', async () => {
+  const parent = '100000000000000001';
+  const thread = '100000000000000002';
+  const id = '100000000000000003';
+  const batch = { text: 'Reviewed message', files: [] };
+  const publication = { title: 'Forum post', tags: [], batches: [batch] };
+  const destination = { channelType: 15, remoteChannelId: parent };
+  const result = await dispatchDiscordPublicationBatch(destination, publication, batch, [], {
+    post: async (path, form) => {
+      assert.equal(path, '/channels/' + parent + '/threads');
+      const payload = JSON.parse(form.get('payload_json'));
+      assert.equal(payload.name, 'Forum post');
+      assert.equal(payload.message.content, 'Reviewed message');
+      assert.deepEqual(payload.message.allowed_mentions.parse, []);
+      return { id: thread, message: { id, content: 'Reviewed message' } };
+    },
+  });
+  assert.equal(result.threadId, thread);
+  assert.equal(result.messageId, id);
+  await assert.rejects(dispatchDiscordPublicationBatch(destination, publication, batch, [], {
+    post: async () => ({ id: parent, message: { id } }),
+  }), /delivery could not be verified/);
+});
