@@ -381,3 +381,4 @@ export * from './discord-edit-planning.js';
 export * from './discord-discussion.js';
 export * from './discord-forum-cleanup.js';
 export * from './discord-publication-dispatch.js';
+export * from './discord-publication-worker.js';
