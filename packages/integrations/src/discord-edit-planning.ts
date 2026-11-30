@@ -94,3 +94,65 @@ export function validateDiscordThreadEdit(
       return { name:input.name.trim(),applied_tags:input.applied_tags,archived:Boolean(input.archived),locked:Boolean(input.locked),auto_archive_duration:input.auto_archive_duration };
     }
 }
+
+type ReviewFile = EditableFile & {
+  mime: string; assetId: string; workId: string; checksum: string;
+  image?: EditableFile['image'] & { checksumSha256?: string; custom?: { sourceFileId: string } };
+};
+type ReviewTarget = { type: 'creator' | 'work' | 'asset'; id: string };
+
+/** Bind the review to the available source revisions and the exact proposed upload identities. */
+export async function prepareDiscordEditReview<File extends ReviewFile>(
+  plan: ReturnType<typeof planDiscordMessageEdits<File>>,
+  input: {
+    creatorId: string; sourceWorkIds: readonly string[]; messageIds: readonly string[];
+    thread: unknown; canEditThread: boolean; destination: Parameters<typeof validateDiscordThreadEdit>[2];
+  },
+  host: {
+    getWork(id: string): Promise<{
+      creatorId: string; revision: number; deletedAt?: string; archivedAt?: string;
+    } | null | undefined>;
+    requireAdmission(targets: ReviewTarget[]): Promise<unknown>;
+    safetyAllows?(targets: ReviewTarget[]): Promise<boolean>;
+  },
+) {
+  const { targets, planned, pins } = plan;
+  const files = planned.flatMap(item => item.uploads);
+  const sourceIds = new Set([...input.sourceWorkIds, ...files.map(file => file.workId).filter(Boolean)]);
+  const sources = await Promise.all([...sourceIds].map(async workId => {
+    const work = await host.getWork(workId);
+    if (!work || work.creatorId !== input.creatorId || work.deletedAt || work.archivedAt) {
+      throw Error('A source Work is unavailable.');
+    }
+    return { workId, revision: work.revision };
+  }));
+  const policyTargets: ReviewTarget[] = [
+    { type: 'creator', id: input.creatorId },
+    ...sources.map(work => ({ type: 'work' as const, id: work.workId })),
+    ...files.flatMap(file => [
+      { type: 'asset' as const, id: file.assetId },
+      ...(file.image?.custom ? [{ type: 'asset' as const, id: file.image.custom.sourceFileId }] : []),
+    ]),
+  ];
+  await host.requireAdmission(policyTargets);
+  if (host.safetyAllows && !await host.safetyAllows(policyTargets)) {
+    throw Error('This content is restricted from external publishing.');
+  }
+  const thread = validateDiscordThreadEdit(input.thread, input.canEditThread, input.destination);
+  return {
+    thread,
+    sources,
+    proposed: {
+      messages: planned.map((item, index) => ({
+        messageId: targets[index], pinned: pins[index], ...item.payload,
+        uploads: item.uploads.map(file => ({
+          assetId: file.assetId, filename: file.image?.filename ?? file.filename,
+          bytes: file.image?.sizeBytes ?? file.size, checksum: file.image?.checksumSha256 ?? file.checksum,
+        })),
+      })),
+      thread,
+      addedMessages: targets.filter(value => !value).length,
+      removedMessages: input.messageIds.filter(value => !targets.includes(value)).length,
+    },
+  };
+}
