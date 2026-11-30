@@ -70,3 +70,49 @@ export function authorizeReviewedDiscordEdit(
       : undefined,
   }, host, fingerprint);
 }
+
+type Delivery = {
+  tenantId: string;
+  provider: string;
+  creatorIdentityId: string;
+  communityDeliveryId: string;
+  communityDestinationId: string;
+  status: string;
+  remoteLifecycle?: { state: string };
+};
+
+type Destination = { creatorIdentityId: string; communityDestinationId: string };
+type EditorTarget = Target & { type: 'creator' | 'publication' | 'integration_connection' };
+
+export async function loadAdmittedDiscordEditorDelivery<Row extends Delivery, Connection extends Destination>(
+  tenantId: string,
+  deliveryId: string,
+  deps: {
+    getDelivery(id: string): Promise<Row | null | undefined>;
+    getDestination(id: string): Promise<Connection | null | undefined>;
+    actorAllowed(creatorId: string): Promise<boolean>;
+    destinationAvailable(destination: Connection): Promise<boolean>;
+    requireAdmission(targets: EditorTarget[]): Promise<unknown>;
+  },
+) {
+  const row = await deps.getDelivery(deliveryId);
+  if (!row || row.tenantId !== tenantId || row.provider !== 'discord' || !await deps.actorAllowed(row.creatorIdentityId)) {
+    throw Object.assign(Error('Discord publication not found.'), { status: 404 });
+  }
+  if (row.remoteLifecycle?.state === 'removing' || row.remoteLifecycle?.state === 'removed') {
+    throw Object.assign(Error('This publication is being removed or has already been removed.'), { status: 409 });
+  }
+  if (row.status !== 'sent') throw Error('Wait for delivery before editing this Discord publication.');
+
+  const destination = await deps.getDestination(row.communityDestinationId);
+  if (!destination || destination.creatorIdentityId !== row.creatorIdentityId || !await deps.destinationAvailable(destination)) {
+    throw Error('The Discord destination is unavailable.');
+  }
+
+  await deps.requireAdmission([
+    { type: 'creator', id: row.creatorIdentityId },
+    { type: 'publication', id: row.communityDeliveryId },
+    { type: 'integration_connection', id: destination.communityDestinationId },
+  ]);
+  return { row, destination };
+}
