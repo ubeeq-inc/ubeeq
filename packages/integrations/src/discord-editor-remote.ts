@@ -113,3 +113,16 @@ export async function loadDiscordEditorRemote<Config>(
   }
   return { channelId, webhook, readMessage, ...messages, managementConfig, threadConfig, thread };
 }
+
+/** Candidates come from the host's Creator-scoped destination list. */
+export function findDiscordManagementDestination<Destination extends {
+  provider: string;
+  deliveryMethod?: string;
+  remoteGuildId?: string;
+  status: string;
+}>(destinations: readonly Destination[], guildId: string | undefined) {
+  return destinations.find(destination =>
+    destination.provider === 'discord' && destination.deliveryMethod !== 'webhook' &&
+    destination.remoteGuildId === guildId && destination.status === 'active',
+  );
+}

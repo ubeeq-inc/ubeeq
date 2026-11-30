@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadDiscordEditorRemote } from '../dist/index.js';
+import { findDiscordManagementDestination, loadDiscordEditorRemote } from '../dist/index.js';
 
 const channel = '100000000000000001';
 const message = '100000000000000002';
@@ -35,4 +35,16 @@ test('Discord editor scopes webhook messages to the thread and rejects a mismatc
       return { id: channel, parent_id: 'other-parent', guild_id: 'guild' };
     },
   }), /The thread no longer belongs/);
+});
+
+test('Discord management selects an active same-guild bot from the Creator destinations', () => {
+  const bot = { provider: 'discord', deliveryMethod: 'bot', remoteGuildId: 'guild', status: 'active' };
+  const wrongDestinations = [
+    { ...bot, provider: 'other' },
+    { ...bot, deliveryMethod: 'webhook' },
+    { ...bot, remoteGuildId: 'other' },
+    { ...bot, status: 'disabled' },
+  ];
+  assert.equal(findDiscordManagementDestination(wrongDestinations, 'guild'), undefined);
+  assert.equal(findDiscordManagementDestination([...wrongDestinations, bot], 'guild'), bot);
 });
