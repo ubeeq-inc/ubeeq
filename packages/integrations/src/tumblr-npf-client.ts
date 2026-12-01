@@ -87,3 +87,51 @@ export class TumblrNpfApiError extends Error {
     this.retryable = status === 429 || status >= 500;
   }
 }
+
+export function refreshedTumblrGrant(
+  current: { refreshToken?: string; scopes: string[] },
+  refreshed: { accessToken: string; refreshToken?: string; expiresIn?: number; scopes: string[] },
+  fallbackScopes = current.scopes,
+) {
+  return {
+    accessToken: refreshed.accessToken,
+    refreshToken: refreshed.refreshToken || current.refreshToken,
+    scopes: refreshed.scopes.length ? refreshed.scopes : fallbackScopes,
+    ...(refreshed.expiresIn ? { expiresAt: new Date(Date.now() + refreshed.expiresIn * 1000).toISOString() } : {}),
+  };
+}
+
+type TumblrSessionGrant = { accessToken: string; refreshToken?: string; expiresAt?: string; scopes: string[] };
+
+export async function resolveTumblrSession<
+  Connector extends { status: string },
+  Client extends Pick<TumblrNpfApiClient, 'refreshAccessToken'>,
+>(
+  host: {
+    loadConnector(): Promise<Connector | null | undefined>;
+    createClient(connector: Connector): Client;
+    readGrant(connector: Connector): TumblrSessionGrant;
+    withRefresh(connector: Connector, refresh: (current: Connector) => Promise<TumblrSessionGrant>): Promise<TumblrSessionGrant>;
+    persistGrant(connector: Connector, grant: TumblrSessionGrant): Promise<void>;
+  },
+) {
+  let connector = await host.loadConnector();
+  if (!connector || connector.status !== 'connected') throw Error('This Tumblr account is disconnected.');
+  let client = host.createClient(connector);
+  let grant = host.readGrant(connector);
+  if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now() + 60_000) {
+    grant = await host.withRefresh(connector, async current => {
+      const value = host.readGrant(current);
+      if (!value.expiresAt || Date.parse(value.expiresAt) > Date.now() + 60_000) return value;
+      if (!value.refreshToken) throw Error('Tumblr authorization expired. Reauthorize this connection.');
+      const refreshed = await host.createClient(current).refreshAccessToken(value.refreshToken);
+      const next = refreshedTumblrGrant(value, refreshed);
+      await host.persistGrant(current, next);
+      return next;
+    });
+    connector = await host.loadConnector();
+    if (!connector || connector.status !== 'connected') throw Error('This Tumblr account is disconnected.');
+    client = host.createClient(connector);
+  }
+  return { connector, grant, client };
+}
