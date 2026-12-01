@@ -491,6 +491,34 @@ export async function reserveTumblrEdit<Row extends { editRevision?: number }>(
   return { operation, saved };
 }
 
+function isDeliveredTumblrPublication<Publication extends { tumblrPostId?: string; status: string }>(
+  publication: Publication,
+): publication is Publication & { tumblrPostId: string } {
+  return Boolean(publication.tumblrPostId) && ['published', 'queued', 'draft', 'private'].includes(publication.status);
+}
+
+export async function listTumblrEditorPublications<
+  Work extends { workId: string },
+  Publication extends { creatorId: string; connectorId: string; destinationId: string; tumblrPostId?: string; status: string },
+>(
+  input: { creatorId: string; connectorId?: unknown; destinationId?: unknown },
+  host: {
+    actorAllowed(creatorId: string): Promise<boolean>;
+    listWorks(creatorId: string): Promise<readonly Work[]>;
+    listPublications(workId: string): Promise<readonly Publication[]>;
+  },
+) {
+  const { creatorId, connectorId, destinationId } = input;
+  if (!await host.actorAllowed(creatorId)) return undefined;
+  const works = await host.listWorks(creatorId);
+  const rows = (await Promise.all(works.map(work => host.listPublications(work.workId)))).flat();
+  const publications = rows.filter(row => row.creatorId === creatorId &&
+    (!connectorId || row.connectorId === connectorId) && (!destinationId || row.destinationId === destinationId) &&
+    isDeliveredTumblrPublication(row),
+  );
+  return { works, publications };
+}
+
 export async function loadTumblrEditorContext<
   Publication extends {
     workId: string; creatorId: string; destinationId: string; connectorId: string;
@@ -522,7 +550,7 @@ export async function loadTumblrEditorContext<
   if (['removing', 'removed'].includes(publication.remoteLifecycle?.state || '')) {
     throw Object.assign(Error('This publication is being removed or has already been removed.'), { status: 409 });
   }
-  if (!publication.tumblrPostId || !['published', 'queued', 'draft', 'private'].includes(publication.status)) {
+  if (!isDeliveredTumblrPublication(publication)) {
     throw Error('Wait for delivery before editing this Tumblr post.');
   }
   const destination = await host.getDestination(publication.destinationId);

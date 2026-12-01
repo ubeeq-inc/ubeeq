@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, loadTumblrEditorContext, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, listTumblrEditorPublications, loadTumblrEditorContext, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -186,4 +186,19 @@ test('Tumblr editor context checks Creator access and provider identity before l
       client: { getPost: () => assert.fail('Read-only sessions must not load the editor') },
     }),
   }), /permission to edit posts/);
+});
+
+test('Tumblr listings require Creator access and filter by connection, destination and delivery state', async () => {
+  const row = { creatorId: 'creator', connectorId: 'connector', destinationId: 'destination', tumblrPostId: 'post', status: 'draft' };
+  const input = { creatorId: 'creator', connectorId: 'connector', destinationId: 'destination' };
+  const host = {
+    actorAllowed: async () => true,
+    listWorks: async () => [{ workId: 'work' }],
+    listPublications: async () => [row, { ...row, creatorId: 'other' }, { ...row, connectorId: 'other' },
+      { ...row, destinationId: 'other' }, { ...row, status: 'failed' }, { ...row, tumblrPostId: '' }],
+  };
+  assert.deepEqual((await listTumblrEditorPublications(input, host)).publications, [row]);
+  assert.equal(await listTumblrEditorPublications(input, {
+    ...host, actorAllowed: async () => false, listWorks: () => assert.fail('Access must precede listing'),
+  }), undefined);
 });
