@@ -20,3 +20,17 @@ test('canonical Tumblr rendering orders ready assets and keeps NPF metadata', ()
   assert.throws(() => renderCanonicalWorkToTumblrV1({ ...input, maxMediaBlocks: 1 }), error =>
     error instanceof TumblrValidationError && error.code === 'media_limit');
 });
+
+test('Tumblr route media applies destination defaults before preparing assets', async () => {
+  const { prepareTumblrWorkRouteMedia } = await import('../dist/index.js');
+  const result = await prepareTumblrWorkRouteMedia({
+    work: { title: 'Title', description: 'Description', tags: ['work'] },
+    assets: [], mode: 'announcement', state: 'draft', maxMediaBlocks: 1,
+  }, { includeTitle: false }, { includeDescription: true, appendDefaultTags: ['default'] }, async (post, selected) => {
+    assert.deepEqual(post.content, [{ type: 'text', text: 'Description' }]);
+    assert.deepEqual(post.tags, ['work', 'default']);
+    assert.equal(selected, undefined);
+    return ['prepared'];
+  });
+  assert.deepEqual(result.publishingImages, ['prepared']);
+});
