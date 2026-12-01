@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, listTumblrEditorPublications, loadTumblrEditorContext, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, listTumblrEditorPublications, loadTumblrEditorContext, executeReviewedTumblrEdit, prepareTumblrEditCandidate, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -201,4 +201,29 @@ test('Tumblr listings require Creator access and filter by connection, destinati
   assert.equal(await listTumblrEditorPublications(input, {
     ...host, actorAllowed: async () => false, listWorks: () => assert.fail('Access must precede listing'),
   }), undefined);
+});
+
+test('Tumblr edit candidate checks policy before media work and admits the final snapshot', async () => {
+  const publication = { requestSnapshot: { sourceCollectionId: 'old', destinationMetadataRevision: 'old' } };
+  const post = { content: [{ type: 'image', media: [{ url: 'retained' }] }] };
+  const input = { userId: 'actor', mode: 'selected_assets', sources: [{ workId: 'work', revision: 3 }], renderMedia: [] };
+  const draft = { title: 'edit', description: '', selectedAssetIds: ['asset'] };
+  const host = {
+    policyAllows: () => true,
+    prepareImages: async candidate => { assert.deepEqual(candidate.content, []); return ['image receipt']; },
+    snapshotMedia: () => [],
+    getEffectiveMetadata: async () => ({ title: 'edit', destinationMetadataRevision: 'current' }),
+    admit: async candidate => {
+      assert.equal(candidate.requestSnapshot.sourceCollectionId, undefined);
+      assert.equal(candidate.requestSnapshot.destinationMetadataRevision, 'current');
+      assert.deepEqual(candidate.requestSnapshot.publishingImages, ['image receipt']);
+      return true;
+    },
+  };
+  const prepared = await prepareTumblrEditCandidate(publication, draft, post, post.content, input, host);
+  assert.equal(prepared.npf, post);
+  assert.deepEqual(prepared.sourceWorkIds, ['work']);
+  await assert.rejects(prepareTumblrEditCandidate(publication, draft, post, [], input, {
+    ...host, policyAllows: () => false, prepareImages: () => assert.fail('Policy must precede media preparation'),
+  }), /content policy/);
 });

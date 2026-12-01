@@ -569,3 +569,57 @@ export async function loadTumblrEditorContext<
   const options = await Promise.all(works.map(async work => ({ work, assets: await host.listAssets(work.workId) })));
   return { publication, destination, ...session, remote, options };
 }
+
+export async function prepareTumblrEditCandidate<
+  Publication extends { requestSnapshot?: Record<string, unknown> },
+  Post extends { content: any[] },
+  Media extends readonly unknown[],
+>(
+  publication: Publication,
+  draft: Record<string, any>,
+  npf: Post,
+  remoteContent: readonly any[],
+  input: {
+    userId: string;
+    mode: 'selected_assets' | 'announcement';
+    sources: readonly { workId: string; revision: number }[];
+    renderMedia: Media;
+  },
+  host: {
+    policyAllows(declarations: any): boolean;
+    prepareImages(post: Post): Promise<unknown>;
+    snapshotMedia(post: Post): Media;
+    getEffectiveMetadata(): Promise<{ title: string; description?: string; destinationMetadataRevision?: string } | undefined>;
+    admit(candidate: Publication & { mode: 'selected_assets' | 'announcement'; selectedAssetIds: string[] }): Promise<boolean>;
+  },
+) {
+  const declarations = draft.declarations || publication.requestSnapshot?.declarations || {};
+  if (!host.policyAllows(declarations)) throw Error('This edit is not permitted by the Tumblr content policy.');
+
+  const ownedOnly = tumblrEditContentForUpload(npf, remoteContent);
+  const publishingImages = await host.prepareImages(ownedOnly);
+  const manifest = host.snapshotMedia(ownedOnly);
+  const effective = await host.getEffectiveMetadata();
+  const metadataRevision = effective && draft.title === effective.title && draft.description === (effective.description || '')
+    ? effective.destinationMetadataRevision : publication.requestSnapshot?.destinationMetadataRevision;
+  const candidate = {
+    ...publication,
+    mode: input.mode,
+    selectedAssetIds: draft.selectedAssetIds as string[],
+    requestSnapshot: {
+      ...publication.requestSnapshot,
+      destinationMetadataRevision: metadataRevision,
+      sourceCollectionId: undefined,
+      requestedByUserId: input.userId,
+      sourceWorks: input.sources,
+      declarations,
+      npf: ownedOnly,
+      publishingImages,
+      media: manifest,
+      renderMedia: input.renderMedia,
+      editIntent: draft,
+    },
+  };
+  if (!await host.admit(candidate)) throw Error('Current permissions, source Works or media do not permit this edit.');
+  return { draft, npf, candidate, manifest, sourceWorkIds: input.sources.map(source => source.workId) };
+}
