@@ -353,6 +353,7 @@ export * from './local-connector-tables.js';
 export * from './instagram.js';
 export * from './instagram-provider.js';
 export * from './tumblr.js';
+export * from './tumblr-npf.js';
 export * from './patreon.js';
 export * from './patreon-policy.js';
 export * from './patreon-downloads.js';
