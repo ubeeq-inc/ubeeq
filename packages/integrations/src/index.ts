@@ -357,6 +357,7 @@ export * from './tumblr-npf.js';
 export * from './tumblr-npf-client.js';
 export * from './tumblr-publication-worker.js';
 export * from './tumblr-publication-input.js';
+export * from './tumblr-media-snapshot.js';
 export * from './tumblr-oauth-state.js';
 export * from './patreon.js';
 export * from './patreon-policy.js';
