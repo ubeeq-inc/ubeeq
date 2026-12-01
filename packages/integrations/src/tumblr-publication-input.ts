@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { renderCanonicalWorkToTumblrV1 } from './tumblr-npf.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { renderCanonicalWorkToTumblrV1, type TumblrNpfPost } from './tumblr-npf.js';
 import type { TumblrBlogDestination, TumblrPostState, TumblrPublicationMode } from './tumblr.js';
 
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
@@ -127,4 +127,50 @@ export function updateTumblrBlogPreferences<Destination extends TumblrWorkspaceB
     ...(typeof input?.workspaceEnabled === 'boolean' ? { workspaceEnabled: input.workspaceEnabled } : {}),
     ...(defaults ? { defaults } : {}),
   };
+}
+
+export const tumblrImageFingerprint = (work: { revision: number }, npf: TumblrNpfPost, images: readonly unknown[]) => createHash('sha256').update(JSON.stringify({ revision: work.revision, npf, images })).digest('hex');
+
+export function requireTumblrImageReview(
+  work: { revision: number }, npf: ReturnType<typeof renderCanonicalWorkToTumblrV1>,
+  images: Array<{ rendition?: unknown; preparedVersion?: unknown; custom?: unknown }>,
+  fingerprint: unknown
+): void {
+  if (images.some(image => image.rendition || image.preparedVersion || image.custom) && !fingerprint) {
+    throw Error('Preview the publishing images before submitting this post.');
+  }
+  if (fingerprint && fingerprint !== tumblrImageFingerprint(work, npf, images)) {
+    throw Error('The prepared image changed. Preview this publication again.');
+  }
+}
+
+export function buildPendingTumblrWorkPublication(
+  input: { tenantId: string; creatorId: string; workId: string; connectorId: string; destinationId: string; mode: TumblrPublicationMode; selectedAssetIds?: string[] },
+  requestSnapshot: Record<string, unknown>
+) {
+  const { selectedAssetIds, ...identity } = input;
+  return {
+    id: randomUUID(), ...identity, ...(selectedAssetIds ? { selectedAssetIds } : {}),
+    status: 'pending' as const, requestSnapshot, updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function enqueueTumblrWorkPublication<Publication extends { id: string }>(
+  publication: Publication,
+  enqueue: (id: string) => Promise<unknown>,
+  saveFailure: (failed: Publication & { status: 'failed'; responseSnapshot: { errorType: string; message: string } }) => Promise<unknown>
+): Promise<boolean> {
+  try {
+    await enqueue(publication.id);
+    return true;
+  } catch (error) {
+    await saveFailure({
+      ...publication, status: 'failed',
+      responseSnapshot: {
+        errorType: 'platform',
+        message: error instanceof Error ? error.message : 'Tumblr queue is unavailable.',
+      },
+    });
+    return false;
+  }
 }

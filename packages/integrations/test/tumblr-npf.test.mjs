@@ -50,3 +50,25 @@ test('Tumblr blog refresh keeps the existing destination and publishing preferen
   assert.equal(updated.defaults.includeTags, false);
   assert.equal(projectTumblrBlogDestination({ name: 'another' }, connector, 'tenant', [], 'refresh').workspaceEnabled, false);
 });
+
+test('Tumblr submission binds image review to the prepared revision and records enqueue failure', async () => {
+  const { buildPendingTumblrWorkPublication, enqueueTumblrWorkPublication, requireTumblrImageReview, tumblrImageFingerprint } =
+    await import('../dist/index.js');
+  const npf = { content: [], layout: [], tags: [], state: 'draft' };
+  const images = [{ preparedVersion: 'v1' }];
+  const revision = { revision: 1 };
+  assert.throws(() => requireTumblrImageReview(revision, npf, images, undefined), /Preview/);
+  const reviewed = tumblrImageFingerprint(revision, npf, images);
+  requireTumblrImageReview(revision, npf, images, reviewed);
+  assert.throws(() => requireTumblrImageReview({ revision: 2 }, npf, images, reviewed), /changed/);
+
+  const pending = buildPendingTumblrWorkPublication({
+    tenantId: 'tenant', creatorId: 'creator', workId: 'work', connectorId: 'connection', destinationId: 'blog', mode: 'announcement',
+  }, { npf });
+  assert.equal(pending.status, 'pending');
+  assert.equal(await enqueueTumblrWorkPublication(pending, async () => { throw Error('queue busy'); }, async failed => {
+    assert.equal(failed.id, pending.id);
+    assert.equal(failed.status, 'failed');
+    assert.deepEqual(failed.responseSnapshot, { errorType: 'platform', message: 'queue busy' });
+  }), false);
+});
