@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { resolveUserAgent, type HttpClientOptions } from './connector-credentials.js';
 
 export type TumblrIntegrationOwnership = 'managed' | 'creator_owned';
@@ -453,4 +454,39 @@ export function describeTumblrEditFailure<Row extends { editRevision: number }, 
     status: uncertain ? 502 as const : 409 as const,
     message: uncertain ? 'The Tumblr edit could not be fully verified. Reload the remote post and review before retrying.' : errorMessage,
   };
+}
+
+export function reviewTumblrEdit<Remote, Proposed>(
+  publication: unknown,
+  requestSnapshot: { sourceWorks?: unknown; renderMedia?: unknown; publishingImages?: unknown } | undefined,
+  remote: Remote,
+  proposed: Proposed,
+  draft: unknown,
+  hash: (value: unknown) => string,
+) {
+  const local = {
+    publication,
+    sources: requestSnapshot?.sourceWorks,
+    media: requestSnapshot?.renderMedia,
+    publishingImages: requestSnapshot?.publishingImages,
+  };
+  const remoteHash = hash(remote);
+  return { remote, proposed, remoteHash, fingerprint: hash({ local, remoteHash, proposed, draft }) };
+}
+
+export async function reserveTumblrEdit<Row extends { editRevision?: number; updatedAt: string }>(
+  row: Row,
+  draft: Record<string, unknown>,
+  replace: (previous: Row, next: Row) => Promise<boolean>,
+) {
+  const timestamp = new Date().toISOString();
+  const operation = {
+    id: randomUUID(), state: 'applying' as const, startedAt: timestamp, completed: [] as string[], draft,
+  };
+  const saved = {
+    ...row, editRevision: (row.editRevision || 0) + 1,
+    editOperation: structuredClone(operation), updatedAt: timestamp,
+  };
+  if (!await replace(row, saved)) return undefined;
+  return { operation, saved };
 }

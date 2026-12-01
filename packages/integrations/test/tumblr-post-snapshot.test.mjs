@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -139,4 +139,20 @@ test('Tumblr edit receipts preserve prior response evidence and distinguish unce
   assert.equal(uncertain.status, 502);
   assert.equal(uncertain.next.editOperation.state, 'uncertain');
   assert.equal(uncertain.next.editOperation.message, 'timeout');
+});
+
+test('Tumblr reviews bind rendered media and reservations require a successful conditional save', async () => {
+  const row = { editRevision: 3, updatedAt: 'previous' };
+  const draft = { title: 'new' };
+  const review = media => reviewTumblrEdit(row, { renderMedia: [media] }, {}, {}, draft, JSON.stringify);
+  assert.notEqual(review('first').fingerprint, review('second').fingerprint);
+  assert.equal(await reserveTumblrEdit(row, draft, async () => false), undefined);
+  const reservation = await reserveTumblrEdit(row, draft, async (before, next) => {
+    assert.equal(before, row);
+    assert.equal(next.editRevision, 4);
+    assert.equal(next.editOperation.state, 'applying');
+    return true;
+  });
+  assert.deepEqual(reservation.saved.editOperation, reservation.operation);
+  assert.notEqual(reservation.saved.editOperation, reservation.operation);
 });
