@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, loadTumblrEditorContext, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, reserveTumblrEdit, reviewTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -155,4 +155,35 @@ test('Tumblr reviews bind rendered media and reservations require a successful c
   });
   assert.deepEqual(reservation.saved.editOperation, reservation.operation);
   assert.notEqual(reservation.saved.editOperation, reservation.operation);
+});
+
+test('Tumblr editor context checks Creator access and provider identity before loading assets', async () => {
+  const publication = { workId: 'work', creatorId: 'creator', destinationId: 'destination', connectorId: 'connector',
+    tumblrPostId: 'post', status: 'draft' };
+  const reference = { publicationId: 'publication', workId: 'work' };
+  const host = {
+    getPublication: async () => publication,
+    actorAllowed: async id => id === 'creator',
+    getDestination: async () => ({ creatorId: 'creator', connectorId: 'connector', identifier: 'blog' }),
+    getSession: async () => ({
+      connector: { creatorId: 'creator' }, grant: { scopes: ['write'], accessToken: 'fixture' },
+      client: { getPost: async () => ({ id_string: 'post' }) },
+    }),
+    listWorks: async () => [{ workId: 'work', status: 'active' }, { workId: 'old', status: 'archived' }],
+    listAssets: async id => { assert.equal(id, 'work'); return ['asset']; },
+  };
+  const context = await loadTumblrEditorContext(reference, host);
+  assert.equal(context.remote.id, 'post');
+  assert.deepEqual(context.options.map(option => option.assets), [['asset']]);
+  await assert.rejects(loadTumblrEditorContext(reference, {
+    ...host, actorAllowed: async () => false,
+    getDestination: () => assert.fail('Denied callers must not load destination credentials'),
+  }), { status: 404 });
+  await assert.rejects(loadTumblrEditorContext(reference, {
+    ...host,
+    getSession: async () => ({
+      connector: { creatorId: 'creator' }, grant: { scopes: ['read'], accessToken: 'fixture' },
+      client: { getPost: () => assert.fail('Read-only sessions must not load the editor') },
+    }),
+  }), /permission to edit posts/);
 });

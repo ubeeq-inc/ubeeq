@@ -490,3 +490,54 @@ export async function reserveTumblrEdit<Row extends { editRevision?: number }>(
   if (!await replace(row, saved)) return undefined;
   return { operation, saved };
 }
+
+export async function loadTumblrEditorContext<
+  Publication extends {
+    workId: string; creatorId: string; destinationId: string; connectorId: string;
+    tumblrPostId?: string; status: string; remoteLifecycle?: { state: string };
+  },
+  Destination extends { creatorId: string; connectorId: string; identifier: string },
+  Session extends {
+    connector: { creatorId: string };
+    grant: { scopes: readonly string[]; accessToken: string };
+    client: { getPost(blog: string, postId: string, token: string): Promise<unknown> };
+  },
+  Work extends { workId: string; status: string; deletedAt?: string; archivedAt?: string },
+  Asset,
+>(
+  reference: { publicationId: string; workId: string },
+  host: {
+    getPublication(id: string): Promise<Publication | null | undefined>;
+    actorAllowed(creatorId: string): Promise<boolean>;
+    getDestination(id: string): Promise<Destination | null | undefined>;
+    getSession(connectorId: string): Promise<Session>;
+    listWorks(creatorId: string): Promise<readonly Work[]>;
+    listAssets(workId: string): Promise<Asset[]>;
+  },
+) {
+  const publication = await host.getPublication(reference.publicationId);
+  if (!publication || publication.workId !== reference.workId || !await host.actorAllowed(publication.creatorId)) {
+    throw Object.assign(Error('Tumblr publication not found.'), { status: 404 });
+  }
+  if (['removing', 'removed'].includes(publication.remoteLifecycle?.state || '')) {
+    throw Object.assign(Error('This publication is being removed or has already been removed.'), { status: 409 });
+  }
+  if (!publication.tumblrPostId || !['published', 'queued', 'draft', 'private'].includes(publication.status)) {
+    throw Error('Wait for delivery before editing this Tumblr post.');
+  }
+  const destination = await host.getDestination(publication.destinationId);
+  if (!destination || destination.creatorId !== publication.creatorId || destination.connectorId !== publication.connectorId) {
+    throw Error('The Tumblr destination is unavailable.');
+  }
+  const session = await host.getSession(publication.connectorId);
+  if (session.connector.creatorId !== publication.creatorId) throw Error('The Tumblr account does not belong to this Creator Identity.');
+  if (!session.grant.scopes.includes('write')) throw Error('Reauthorize this Tumblr connection with permission to edit posts.');
+
+  const remote = tumblrPostSnapshot(await session.client.getPost(destination.identifier, publication.tumblrPostId, session.grant.accessToken));
+  if (remote.id !== publication.tumblrPostId) throw Error('Tumblr returned a different post.');
+  const works = (await host.listWorks(publication.creatorId)).filter(work =>
+    !work.deletedAt && !work.archivedAt && !['deleted', 'archived'].includes(work.status),
+  );
+  const options = await Promise.all(works.map(async work => ({ work, assets: await host.listAssets(work.workId) })));
+  return { publication, destination, ...session, remote, options };
+}
