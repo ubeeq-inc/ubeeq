@@ -135,3 +135,28 @@ export async function resolveTumblrSession<
   }
   return { connector, grant, client };
 }
+
+export async function resolveTumblrPublishingGrant<Connector>(
+  connector: Connector,
+  host: {
+    readGrant(connector: Connector): TumblrSessionGrant;
+    withRefresh(connector: Connector, refresh: (current: Connector) => Promise<TumblrSessionGrant>): Promise<TumblrSessionGrant>;
+    rotate(token: string): ReturnType<TumblrNpfApiClient['refreshAccessToken']>;
+    persistGrant(connector: Connector, grant: TumblrSessionGrant): Promise<void>;
+  },
+) {
+  const isUsable = (grant: TumblrSessionGrant) =>
+    !grant.expiresAt || Date.parse(grant.expiresAt) > Date.now() + 60_000;
+  const grant = host.readGrant(connector);
+  if (isUsable(grant)) return grant;
+
+  return host.withRefresh(connector, async current => {
+    const currentGrant = host.readGrant(current);
+    if (isUsable(currentGrant)) return currentGrant;
+    if (!currentGrant.refreshToken) throw new TumblrNpfApiError('Tumblr authorization has expired and cannot be refreshed.', 401);
+    const refreshed = await host.rotate(currentGrant.refreshToken);
+    const next = { expiresAt: undefined, ...refreshedTumblrGrant(currentGrant, refreshed, grant.scopes) };
+    await host.persistGrant(current, next);
+    return next;
+  });
+}

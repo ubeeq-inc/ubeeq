@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveTumblrSession, TumblrNpfApiClient, TumblrNpfApiError } from '../dist/index.js';
+import { resolveTumblrPublishingGrant, resolveTumblrSession, TumblrNpfApiClient, TumblrNpfApiError } from '../dist/index.js';
 
 test('Tumblr NPF updates preserve post IDs and propagate retry instructions', async () => {
   const client = new TumblrNpfApiClient({ clientId: 'fixture', clientSecret: 'fixture', redirectUri: 'https://example.test' },
@@ -34,4 +34,30 @@ test('Tumblr session rechecks the grant under the host refresh lock', async () =
   });
   assert.equal(result.connector, rotated);
   assert.equal(result.grant.accessToken, 'current');
+});
+
+test('Tumblr publishing uses the current grant under the lock and persists a rotation before returning it', async () => {
+  const expired = { accessToken: 'old', scopes: ['write'], expiresAt: '2000-01-01' };
+  const reloaded = { ...expired, refreshToken: 'current-token' };
+  let stored;
+  const host = {
+    readGrant: connector => connector,
+    withRefresh: (_connector, refresh) => refresh(reloaded),
+    rotate: async token => {
+      assert.equal(token, 'current-token');
+      return { accessToken: 'rotated', scopes: [] };
+    },
+    persistGrant: async (connector, grant) => {
+      assert.equal(connector, reloaded);
+      stored = grant;
+    },
+  };
+  assert.equal(await resolveTumblrPublishingGrant(expired, host), stored);
+  assert.equal(stored.refreshToken, 'current-token');
+  assert.deepEqual(stored.scopes, ['write']);
+  assert.equal(await resolveTumblrPublishingGrant(expired, {
+    ...host,
+    withRefresh: (_connector, refresh) => refresh(stored),
+    rotate: () => assert.fail('An already-rotated grant must be reused'),
+  }), stored);
 });
