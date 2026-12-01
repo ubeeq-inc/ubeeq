@@ -85,6 +85,18 @@ pub mod pretix;
 pub mod teachable;
 pub mod whop;
 
+// Batch 8 — Games, Decentralized Social, Communities & Websites
+pub mod discourse;
+pub mod farcaster;
+pub mod foundry_vtt;
+pub mod itch_io;
+pub mod lemmy;
+pub mod misskey;
+pub mod modrinth;
+pub mod nostr;
+pub mod steam;
+pub mod webflow;
+
 pub use common::{
     ConnectionModel, CredentialCustody, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
     IntegrationCapability, IntegrationDefinition, IntegrationError, IntegrationErrorKind,
