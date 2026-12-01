@@ -34,3 +34,19 @@ test('Tumblr route media applies destination defaults before preparing assets', 
   });
   assert.deepEqual(result.publishingImages, ['prepared']);
 });
+
+test('Tumblr blog refresh keeps the existing destination and publishing preferences after a rename', async () => {
+  const { projectTumblrBlogDestination, updateTumblrBlogPreferences } = await import('../dist/index.js');
+  const connector = { id: 'connector', creatorId: 'creator' };
+  const previous = { id: 'existing', tumblrBlogId: 'provider-blog', identifier: 'old', workspaceEnabled: true,
+    defaults: { postState: 'draft', appendDefaultTags: ['saved'] } };
+  const refreshed = projectTumblrBlogDestination({ uuid: 'provider-blog', name: ' new ' }, connector, 'tenant', [previous], 'refresh');
+  assert.equal(refreshed.id, 'existing');
+  assert.equal(refreshed.identifier, 'new');
+  assert.equal(refreshed.workspaceEnabled, true);
+  const updated = updateTumblrBlogPreferences(refreshed, { defaults: { postState: 'invalid', includeTags: false } });
+  assert.equal(updated.defaults.postState, 'draft');
+  assert.deepEqual(updated.defaults.appendDefaultTags, ['saved']);
+  assert.equal(updated.defaults.includeTags, false);
+  assert.equal(projectTumblrBlogDestination({ name: 'another' }, connector, 'tenant', [], 'refresh').workspaceEnabled, false);
+});

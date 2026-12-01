@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { renderCanonicalWorkToTumblrV1 } from './tumblr-npf.js';
-import type { TumblrPostState, TumblrPublicationMode } from './tumblr.js';
+import type { TumblrBlogDestination, TumblrPostState, TumblrPublicationMode } from './tumblr.js';
 
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 export const parseTumblrIdentity = (payload: Record<string, unknown>) => {
@@ -63,5 +64,67 @@ export function tumblrAuthorizationGrant(
     ...(refreshToken ? { refreshToken } : {}),
     ...(tokens.expiresIn ? { expiresAt: new Date(Date.now() + tokens.expiresIn * 1000).toISOString() } : {}),
     scopes: tokens.scopes.length || !previous ? tokens.scopes : previous.scopes,
+  };
+}
+
+interface TumblrWorkspaceBlog extends TumblrBlogDestination {
+  tumblrBlogId?: string;
+  workspaceEnabled?: boolean;
+  defaults?: {
+    publicationMode?: TumblrPublicationMode;
+    postState?: TumblrPostState;
+    includeSourceLink?: boolean;
+    includeWorkTitle?: boolean;
+    includeDescription?: boolean;
+    includeTags?: boolean;
+    appendDefaultTags?: string[];
+  };
+}
+
+export function projectTumblrBlogDestination(
+  blog: Record<string, unknown>,
+  connector: { id: string; creatorId: string },
+  tenantId: string,
+  existing: readonly TumblrWorkspaceBlog[],
+  discovery: 'authorization' | 'refresh'
+): TumblrWorkspaceBlog | undefined {
+  const blogId = text(blog.uuid);
+  const name = text(blog.name);
+  const identifier = name || blogId;
+  if (!identifier) return undefined;
+  const previous = existing.find(row => (blogId && row.tumblrBlogId === blogId) || row.identifier === identifier);
+  return {
+    ...previous, id: previous?.id || randomUUID(), tenantId,
+    connectorId: connector.id, creatorId: connector.creatorId,
+    tumblrBlogId: blogId || undefined, identifier, name: name || undefined,
+    title: text(blog.title) || undefined, url: text(blog.url) || undefined,
+    ...(discovery === 'authorization'
+      ? { enabled: previous?.enabled ?? true }
+      : { workspaceEnabled: previous ? previous.workspaceEnabled : false }),
+  };
+}
+
+export function updateTumblrBlogPreferences<Destination extends TumblrWorkspaceBlog>(
+  destination: Destination,
+  input: { workspaceEnabled?: unknown; defaults?: Record<string, unknown> } | undefined
+) {
+  const previous = destination.defaults;
+  const patch = input?.defaults;
+  const defaults = patch && typeof patch === 'object' ? {
+    publicationMode: ['full', 'selected_assets', 'announcement'].includes(patch.publicationMode as string)
+      ? patch.publicationMode as TumblrPublicationMode : previous?.publicationMode,
+    postState: ['published', 'draft', 'queue', 'private'].includes(patch.postState as string)
+      ? patch.postState as TumblrPostState : previous?.postState,
+    includeSourceLink: typeof patch.includeSourceLink === 'boolean' ? patch.includeSourceLink : previous?.includeSourceLink,
+    includeWorkTitle: typeof patch.includeWorkTitle === 'boolean' ? patch.includeWorkTitle : previous?.includeWorkTitle,
+    includeDescription: typeof patch.includeDescription === 'boolean' ? patch.includeDescription : previous?.includeDescription,
+    includeTags: typeof patch.includeTags === 'boolean' ? patch.includeTags : previous?.includeTags,
+    appendDefaultTags: Array.isArray(patch.appendDefaultTags)
+      ? patch.appendDefaultTags.map(text).filter(Boolean).slice(0, 30) : previous?.appendDefaultTags,
+  } : previous;
+  return {
+    ...destination,
+    ...(typeof input?.workspaceEnabled === 'boolean' ? { workspaceEnabled: input.workspaceEnabled } : {}),
+    ...(defaults ? { defaults } : {}),
   };
 }
