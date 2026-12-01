@@ -25,6 +25,18 @@ pub mod printify;
 pub mod shopify;
 pub mod woocommerce;
 
+// Batch 3 — Writing, Blogging & Newsletters
+pub mod beehiiv;
+pub mod buttondown;
+pub mod dev_community;
+pub mod hashnode;
+pub mod kit;
+pub mod mailchimp;
+pub mod mailerlite;
+pub mod micro_blog;
+pub mod notion;
+pub mod writefreely;
+
 pub use common::{
     ConnectionModel, CredentialCustody, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
     IntegrationCapability, IntegrationDefinition, IntegrationError, IntegrationErrorKind,
