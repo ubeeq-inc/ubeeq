@@ -160,3 +160,41 @@ export async function resolveTumblrPublishingGrant<Connector>(
     return next;
   });
 }
+
+export function classifyTumblrDeliveryFailure(
+  error: unknown,
+  apiError: Pick<TumblrNpfApiError, 'status' | 'retryable' | 'errorType'> | undefined,
+  createAttempted: boolean,
+  conservativeDelivery?: boolean,
+) {
+  const uncertain = Boolean(conservativeDelivery !== false && createAttempted && (!apiError || apiError.status >= 500));
+  const retryable = !uncertain && (apiError?.retryable || error instanceof TypeError);
+  const errorType = uncertain ? 'delivery_uncertain' : apiError?.errorType || (error instanceof TypeError ? 'network' : 'unknown');
+  return { uncertain, retryable, errorType };
+}
+
+export function tumblrPublishRetryDelay(baseSeconds: number, attempt: number, retryAfterSeconds?: number) {
+  return Math.min(3600, retryAfterSeconds || baseSeconds * (2 ** Math.max(0, attempt - 1)));
+}
+
+function remoteResult(payload: Record<string, unknown>) {
+  const id = typeof payload.id_string === 'string' ? payload.id_string : typeof payload.id === 'string' || typeof payload.id === 'number' ? String(payload.id) : '';
+  if (!id) throw new Error('Tumblr did not return a post ID.');
+  const url = typeof payload.post_url === 'string' ? payload.post_url : typeof payload.url === 'string' ? payload.url : undefined;
+  return { id, url };
+}
+
+export function tumblrDeliveryRecord(payload: Record<string, unknown>, state: TumblrNpfPost['state']) {
+  const result = remoteResult(payload);
+  const now = new Date().toISOString();
+  const status = state === 'queue' ? 'queued' : state === 'draft' ? 'draft' : state === 'private' ? 'private' : 'published';
+  return {
+    status: status as 'queued' | 'draft' | 'private' | 'published',
+    tumblrPostId: result.id,
+    tumblrPostUrl: result.url,
+    tumblrReviewUrl: status === 'draft' ? `https://www.tumblr.com/edit/${encodeURIComponent(result.id)}` : undefined,
+    responseSnapshot: { postId: result.id, postUrl: result.url },
+    publishedAt: status === 'published' ? now : undefined,
+    updatedAt: now,
+  };
+}

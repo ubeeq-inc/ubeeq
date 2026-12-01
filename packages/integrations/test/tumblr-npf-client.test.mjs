@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveTumblrPublishingGrant, resolveTumblrSession, TumblrNpfApiClient, TumblrNpfApiError } from '../dist/index.js';
+import { classifyTumblrDeliveryFailure, tumblrDeliveryRecord, tumblrPublishRetryDelay, resolveTumblrPublishingGrant, resolveTumblrSession, TumblrNpfApiClient, TumblrNpfApiError } from '../dist/index.js';
 
 test('Tumblr NPF updates preserve post IDs and propagate retry instructions', async () => {
   const client = new TumblrNpfApiClient({ clientId: 'fixture', clientSecret: 'fixture', redirectUri: 'https://example.test' },
@@ -60,4 +60,20 @@ test('Tumblr publishing uses the current grant under the lock and persists a rot
     withRefresh: (_connector, refresh) => refresh(stored),
     rotate: () => assert.fail('An already-rotated grant must be reused'),
   }), stored);
+});
+
+test('Tumblr delivery keeps ambiguous creates out of retries and preserves exact receipt IDs', () => {
+  const lostResponse = new TypeError('network');
+  assert.deepEqual(classifyTumblrDeliveryFailure(lostResponse, undefined, true), {
+    uncertain: true, retryable: false, errorType: 'delivery_uncertain',
+  });
+  const rateLimited = new TumblrNpfApiError('rate limited', 429, 30);
+  assert.deepEqual(classifyTumblrDeliveryFailure(rateLimited, rateLimited, true), {
+    uncertain: false, retryable: true, errorType: 'rate_limit',
+  });
+  assert.equal(tumblrPublishRetryDelay(10, 3, rateLimited.retryAfterSeconds), 30);
+  assert.equal(tumblrPublishRetryDelay(10, 3), 40);
+  const receipt = tumblrDeliveryRecord({ id_string: '9007199254740993', id: 9007199254740992 }, 'draft');
+  assert.equal(receipt.tumblrPostId, '9007199254740993');
+  assert.equal(receipt.tumblrReviewUrl, 'https://www.tumblr.com/edit/9007199254740993');
 });
