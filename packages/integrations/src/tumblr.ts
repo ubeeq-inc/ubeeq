@@ -623,3 +623,52 @@ export async function prepareTumblrEditCandidate<
   if (!await host.admit(candidate)) throw Error('Current permissions, source Works or media do not permit this edit.');
   return { draft, npf, candidate, manifest, sourceWorkIds: input.sources.map(source => source.workId) };
 }
+
+export type TumblrDestinationEligibility = 'allowed_managed' | 'creator_owned_required' | 'platform_ineligible';
+
+export interface TumblrContentDeclarations {
+  matureThemes?: boolean;
+  nudity?: boolean;
+  sexuallyExplicit?: boolean;
+  graphicViolence?: boolean;
+  disturbingImagery?: boolean;
+  politicalContent?: boolean;
+  aiGenerated?: boolean;
+  aiAssisted?: boolean;
+  sensitiveTopic?: boolean;
+}
+
+export interface TumblrPolicyRule {
+  id: string;
+  source: 'tumblr_api' | 'managed_connector';
+  declaration: keyof TumblrContentDeclarations;
+  effect: Exclude<TumblrDestinationEligibility, 'allowed_managed'>;
+  message: string;
+}
+
+export interface TumblrEligibilityDecision {
+  eligibility: TumblrDestinationEligibility;
+  allowed: boolean;
+  reasons: Array<{ ruleId: string; source: TumblrPolicyRule['source']; message: string }>;
+}
+
+/** Policy is supplied by deployment configuration instead of freezing Tumblr rules in code. */
+export const evaluateTumblrEligibility = (
+  declarations: TumblrContentDeclarations,
+  ownership: TumblrIntegrationOwnership,
+  rules: TumblrPolicyRule[]
+): TumblrEligibilityDecision => {
+  const matching = rules.filter((rule) => declarations[rule.declaration] === true);
+  const platformRules = matching.filter((rule) => rule.effect === 'platform_ineligible');
+  const managedRules = matching.filter((rule) => rule.effect === 'creator_owned_required');
+  const eligibility: TumblrDestinationEligibility = platformRules.length
+    ? 'platform_ineligible'
+    : managedRules.length
+      ? 'creator_owned_required'
+      : 'allowed_managed';
+  return {
+    eligibility,
+    allowed: eligibility === 'allowed_managed' || (eligibility === 'creator_owned_required' && ownership === 'creator_owned'),
+    reasons: (platformRules.length ? platformRules : managedRules).map(({ id, source, message }) => ({ ruleId: id, source, message }))
+  };
+};
