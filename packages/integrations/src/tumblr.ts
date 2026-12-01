@@ -474,7 +474,7 @@ export function reviewTumblrEdit<Remote, Proposed>(
   return { remote, proposed, remoteHash, fingerprint: hash({ local, remoteHash, proposed, draft }) };
 }
 
-export async function reserveTumblrEdit<Row extends { editRevision?: number; updatedAt: string }>(
+export async function reserveTumblrEdit<Row extends { editRevision?: number }>(
   row: Row,
   draft: Record<string, unknown>,
   replace: (previous: Row, next: Row) => Promise<boolean>,
