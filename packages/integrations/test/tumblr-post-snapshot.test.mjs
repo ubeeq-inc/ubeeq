@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditorDraft, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditReceipt, buildTumblrEditorDraft, describeTumblrEditFailure, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -119,4 +119,24 @@ test('Tumblr reconciliation protects active edits and records observed state con
     assert.deepEqual(after.responseSnapshot, { evidence: 'retain', remote });
     return true;
   }), { reconciled: true });
+});
+
+test('Tumblr edit receipts preserve prior response evidence and distinguish uncertain writes', () => {
+  const saved = { editRevision: 2, status: 'draft' };
+  const operation = { id: 'edit', completed: [] };
+  const remote = tumblrPostSnapshot({ id_string: 'post', state: 'queued' });
+  const post = { state: 'queue', content: [] };
+  const next = buildTumblrEditReceipt(saved, {
+    workId: 'work', mode: 'announcement', requestSnapshot: { evidence: 'request' },
+  }, operation, post, remote, { evidence: 'response' });
+  assert.equal(next.status, 'queued');
+  assert.equal(next.editRevision, 3);
+  assert.deepEqual(next.editOperation.completed, ['post']);
+  assert.deepEqual(next.requestSnapshot, { evidence: 'request', npf: post });
+  assert.deepEqual(next.responseSnapshot, { evidence: 'response', remote });
+  assert.equal(describeTumblrEditFailure(saved, operation, 'blocked', false).next.editOperation.state, 'failed');
+  const uncertain = describeTumblrEditFailure(saved, operation, 'timeout', true);
+  assert.equal(uncertain.status, 502);
+  assert.equal(uncertain.next.editOperation.state, 'uncertain');
+  assert.equal(uncertain.next.editOperation.message, 'timeout');
 });

@@ -402,3 +402,55 @@ export async function reconcileTumblrEdit<Row extends {
   if (!await replace(row, next)) return { status: 409, message: 'The publication changed. Reload it again.' } as const;
   return { reconciled: true } as const;
 }
+
+export function buildTumblrEditReceipt<
+  Row extends { editRevision: number },
+  Candidate extends {
+    workId: string; mode: string; selectedAssetIds?: string[]; requestSnapshot?: Record<string, unknown>;
+  },
+  Operation extends object,
+  State extends string,
+>(
+  saved: Row,
+  candidate: Candidate,
+  operation: Operation,
+  post: { state: State },
+  remote: ReturnType<typeof tumblrPostSnapshot>,
+  previousResponse?: Record<string, unknown>,
+) {
+  const timestamp = new Date().toISOString();
+  return {
+    ...saved,
+    workId: candidate.workId,
+    mode: candidate.mode as Candidate['mode'],
+    selectedAssetIds: candidate.selectedAssetIds,
+    status: post.state === 'queue' ? 'queued' as const : post.state,
+    requestSnapshot: { ...candidate.requestSnapshot, npf: post },
+    responseSnapshot: { ...previousResponse, remote },
+    editRevision: saved.editRevision + 1,
+    editOperation: { ...operation, state: 'complete' as const, finishedAt: timestamp, completed: [remote.id] },
+    updatedAt: timestamp,
+  };
+}
+
+export function describeTumblrEditFailure<Row extends { editRevision: number }, Operation extends object>(
+  saved: Row,
+  operation: Operation,
+  errorMessage: string,
+  uncertain: boolean,
+) {
+  const timestamp = new Date().toISOString();
+  return {
+    next: {
+      ...saved,
+      editRevision: saved.editRevision + 1,
+      editOperation: {
+        ...operation, state: uncertain ? 'uncertain' as const : 'failed' as const,
+        finishedAt: timestamp, message: errorMessage,
+      },
+      updatedAt: timestamp,
+    },
+    status: uncertain ? 502 as const : 409 as const,
+    message: uncertain ? 'The Tumblr edit could not be fully verified. Reload the remote post and review before retrying.' : errorMessage,
+  };
+}
