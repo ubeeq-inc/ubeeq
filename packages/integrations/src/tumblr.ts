@@ -369,3 +369,36 @@ export async function executeReviewedTumblrEdit<Post extends {
   verifyTumblrEditReadback(input.postId, input.expected, remote, input.previousContent, fingerprint);
   return remote;
 }
+
+export async function reconcileTumblrEdit<Row extends {
+  updatedAt?: string;
+  editRevision?: number;
+  editOperation?: { state: string; startedAt: string };
+  responseSnapshot?: Record<string, unknown>;
+}>(
+  row: Row,
+  remote: ReturnType<typeof tumblrPostSnapshot>,
+  confirmed: unknown,
+  replace: (previous: Row, next: Row) => Promise<boolean>,
+) {
+  if (confirmed !== true) return { status: 400, message: 'Confirm that the current remote post was checked.' } as const;
+  const operation = row.editOperation;
+  const now = new Date();
+  if (operation?.state === 'applying' && now.getTime() - Date.parse(row.updatedAt || operation.startedAt) < 10 * 60 * 1000) {
+    return { status: 409, message: 'The edit may still be running. Wait ten minutes before reconciling an interrupted edit.' } as const;
+  }
+  if (!operation) return { reconciled: true } as const;
+  const timestamp = now.toISOString();
+  const next = {
+    ...row,
+    editRevision: (row.editRevision || 0) + 1,
+    editOperation: {
+      ...operation, state: 'failed' as const, finishedAt: timestamp,
+      message: 'Current remote content reloaded. Review the next edit before applying.',
+    },
+    responseSnapshot: { ...row.responseSnapshot, remote },
+    updatedAt: timestamp,
+  };
+  if (!await replace(row, next)) return { status: 409, message: 'The publication changed. Reload it again.' } as const;
+  return { reconciled: true } as const;
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildTumblrEditorDraft, executeReviewedTumblrEdit, prepareTumblrEditContent, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
+import { buildTumblrEditorDraft, executeReviewedTumblrEdit, prepareTumblrEditContent, reconcileTumblrEdit, primaryTumblrMedia, tumblrContentMedia, tumblrEditContentForUpload, tumblrPostSnapshot, validateTumblrEditorDraft, verifyTumblrEditReadback } from '../dist/index.js';
 
 test('Tumblr snapshots preserve the string identifier and normalize scheduled posts for review', () => {
   assert.deepEqual(tumblrPostSnapshot({
@@ -104,4 +104,19 @@ test('Tumblr edit execution checks the baseline before writing and marks ambiguo
   assert.deepEqual(steps.splice(0), ['admit', 'read']);
   assert.equal((await executeReviewedTumblrEdit(input, host, JSON.stringify)).state, 'published');
   assert.deepEqual(steps, ['admit', 'read', 'attempt', 'write', 'read']);
+});
+
+test('Tumblr reconciliation protects active edits and records observed state conditionally', async () => {
+  const remote = tumblrPostSnapshot({ id_string: 'post' });
+  const active = { editOperation: { state: 'applying', startedAt: new Date().toISOString() } };
+  assert.equal((await reconcileTumblrEdit(active, remote, true, () => assert.fail('Active edit'))).status, 409);
+  const stale = { editRevision: 3, editOperation: { state: 'applying', startedAt: '2000-01-01' }, responseSnapshot: { evidence: 'retain' } };
+  assert.equal((await reconcileTumblrEdit(stale, remote, true, async () => false)).status, 409);
+  assert.deepEqual(await reconcileTumblrEdit(stale, remote, true, async (before, after) => {
+    assert.equal(before, stale);
+    assert.equal(after.editRevision, 4);
+    assert.equal(after.editOperation.state, 'failed');
+    assert.deepEqual(after.responseSnapshot, { evidence: 'retain', remote });
+    return true;
+  }), { reconciled: true });
 });
