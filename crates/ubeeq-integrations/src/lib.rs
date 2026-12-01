@@ -109,6 +109,13 @@ pub mod square;
 pub mod squarespace;
 pub mod wise;
 
+// Batch 10 — Age Verification, Civitai & Commercial-Only Neutral Ports (CCBill, Segpay, Paxum, Thorn, PhotoDNA, StopNCII)
+pub mod civitai;
+pub mod commercial_ports;
+pub mod persona;
+pub mod veriff;
+pub mod yoti;
+
 pub use common::{
     ConnectionModel, CredentialCustody, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
     IntegrationCapability, IntegrationDefinition, IntegrationError, IntegrationErrorKind,
