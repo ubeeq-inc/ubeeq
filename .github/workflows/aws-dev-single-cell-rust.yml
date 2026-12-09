@@ -100,3 +100,17 @@ jobs:
             jq -e '.ok == true' >/dev/null
           curl --fail --silent --show-error --max-time 30 "$web/workspace" --output "$RUNNER_TEMP/ubeeq-workspace.html"
           grep -F '<main id="workspace">' "$RUNNER_TEMP/ubeeq-workspace.html" >/dev/null
+          resources=$(aws cloudformation list-stack-resources --stack-name "$STACK_NAME" --query 'StackResourceSummaries' --output json)
+          for fn in $(jq -r '.[] | select(.ResourceType == "AWS::Lambda::Function") | .PhysicalResourceId' <<< "$resources"); do
+            aws lambda get-function-configuration --function-name "$fn" |
+              jq -e '.Runtime == "provided.al2023" and .Handler == "bootstrap" and .Architectures == ["x86_64"]' >/dev/null
+          done
+          worker_fn=$(jq -er '.[] | select(.ResourceType == "AWS::Lambda::Function" and (.LogicalResourceId | startswith("ReferenceWorker"))) | .PhysicalResourceId' <<< "$resources")
+          rule_name=$(jq -er '.[] | select(.ResourceType == "AWS::Events::Rule" and (.LogicalResourceId | startswith("RecoverySchedule"))) | .PhysicalResourceId' <<< "$resources")
+          rule_arn=$(aws events describe-rule --name "$rule_name" --query 'Arn' --output text)
+          worker_event=$(jq -cn --arg rule "$rule_arn" '{source:"aws.events","detail-type":"Scheduled Event",resources:[$rule]}')
+          worker_reply="$RUNNER_TEMP/ubeeq-worker-reply.json"
+          aws lambda invoke --function-name "$worker_fn" --cli-binary-format raw-in-base64-out \
+            --payload "$worker_event" "$worker_reply" --output json |
+            jq -e '.StatusCode == 200 and (.FunctionError | not)' >/dev/null
+          jq -e '.batchItemFailures == []' "$worker_reply" >/dev/null
