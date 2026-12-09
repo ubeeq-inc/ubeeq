@@ -32,6 +32,7 @@ on:
       - package-lock.json
       - tsconfig*.json
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -47,6 +48,7 @@ jobs:
   rust-web:
     uses: ./.github/workflows/rust-reference-web.yml
   live-validation:
+    if: github.ref == 'refs/heads/main' && vars.DEV_DEPLOYMENTS_ENABLED == 'true'
     needs: [rust-control-and-cell, rust-web]
     timeout-minutes: 90
     # This environment contains non-production values only:
