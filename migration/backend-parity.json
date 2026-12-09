@@ -27,13 +27,14 @@
     "migrationControlApi",
     "web",
     "createCustomerIssuedScopeHandler",
-    "createReferenceHandler"
+    "createReferenceHandler",
+    "recoverInstagramPublication"
   ],
   "fingerprintFiles": [
     "package.json",
     "package-lock.json"
   ],
-  "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+  "dependencyFingerprint": "33a3114558bdc2fb5057f7a9b244a8cb8bacde31ff19b7c25b5420aaa2b02dc6",
   "nodeRemovalAuthorized": false,
   "entries": [
     {
@@ -48,7 +49,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+        "dependencyFingerprint": "33a3114558bdc2fb5057f7a9b244a8cb8bacde31ff19b7c25b5420aaa2b02dc6",
         "command": "node scripts/verify-customer-scope-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-rust-parity.mjs",
@@ -257,6 +258,90 @@
         "A Rust target or unit-test count alone does not establish behavioral parity.",
         "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
       ]
+    },
+    {
+      "id": "packages/integrations/src/instagram-recovery.ts#recoverInstagramPublication",
+      "nodePath": "packages/integrations/src/instagram-recovery.ts",
+      "nodeExport": "recoverInstagramPublication",
+      "nodeSha256": "2f64ffa7601db1bd22f96994de9bd60da68bef279ec25c59973295e7aa4700d8",
+      "status": "local-parity",
+      "rust": {
+        "manifest": "rust/integrations/instagram-recovery/Cargo.toml",
+        "source": "rust/integrations/instagram-recovery/src/lib.rs"
+      },
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "33a3114558bdc2fb5057f7a9b244a8cb8bacde31ff19b7c25b5420aaa2b02dc6",
+        "command": "node scripts/verify-instagram-recovery-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-instagram-recovery-rust-parity.mjs",
+          "sha256": "46132ec0113933e2e36ec80f68e8d7e18d8e04aefecdd3baf45596617e89c064"
+        },
+        "fixtures": [
+          {
+            "path": "migration/instagram-recovery-parity.json",
+            "sha256": "2aa16c7f221562bbab1ef9f4cfb4614ec3c8560c5051ab8ab2259f284922936c"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "rust/integrations/instagram-recovery/src/lib.rs",
+            "sha256": "0ec0411c8fed99cbfc8bf70d72e15dd35aa4d239123557524c088836afe2bbc1"
+          },
+          {
+            "path": "rust/integrations/instagram-recovery/src/bin/parity-fixtures.rs",
+            "sha256": "ffe7d10235e6748b00df12bc13a72e746a1b1a48f205cf01122b176fc183f2fb"
+          },
+          {
+            "path": "rust/integrations/instagram-recovery/Cargo.toml",
+            "sha256": "5ce0a700882361641715d3fbfb657a8f2275f165c8ede0528b3e0e7e27d298a7"
+          },
+          {
+            "path": "rust/integrations/instagram-recovery/Cargo.lock",
+            "sha256": "dda9d28a9f28cc5b3b85fe82f00a4f49796e6320741e6243ef7c8c267bd31b59"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "owned-image-adoption",
+              "owned-second-page",
+              "owned-carousel"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "confirmation-required",
+              "invalid-placement",
+              "remote-id-conflict"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "scope-denied",
+              "revoked-before-commit"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "live-replay",
+              "live-other-id"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "list-failure",
+              "get-failure",
+              "unbounded-pages"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "ambiguous-commit-no-retry"
+            ]
+          }
+        }
+      }
     }
   ],
   "retainedEntryBaseline": [
@@ -269,6 +354,7 @@
     "apps/reference-api/src/lambda.ts#web",
     "apps/reference-api/src/lambda.ts#worker",
     "apps/web-reference/src/server.mjs#createReferenceHandler",
-    "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler"
+    "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler",
+    "packages/integrations/src/instagram-recovery.ts#recoverInstagramPublication"
   ]
 }

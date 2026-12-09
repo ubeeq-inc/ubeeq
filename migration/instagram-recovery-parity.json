@@ -1059,5 +1059,14 @@
       ],
       "expectedOk": true
     }
-  ]
+  ],
+  "node": {
+    "source": "packages/integrations/src/instagram-recovery.ts",
+    "export": "recoverInstagramPublication"
+  },
+  "rust": {
+    "manifest": "rust/integrations/instagram-recovery/Cargo.toml",
+    "productionSource": "rust/integrations/instagram-recovery/src/lib.rs",
+    "bin": "parity-fixtures"
+  }
 }
