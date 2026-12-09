@@ -72,3 +72,15 @@ pub mod mixcloud;
 pub mod podbean;
 pub mod spotify_creators;
 pub mod transistor;
+
+// Batch 7: Commerce Expansion, Courses & Events
+pub mod big_cartel;
+pub mod circle;
+pub mod eventbrite;
+pub mod fourthwall;
+pub mod github_sponsors;
+pub mod lulu;
+pub mod open_collective;
+pub mod pretix;
+pub mod teachable;
+pub mod whop;
