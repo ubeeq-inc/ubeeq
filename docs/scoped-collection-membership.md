@@ -15,3 +15,9 @@ Product access policy and shared branded selection UX belong in private librarie
 module knows only collection and member identifiers. Downstream adapter wiring and
 Rust endpoint parity must be reviewed before enabling the feature. No compatibility
 pin changes are made from this public PR. The unconditional read/replace implementation must not be enabled.
+
+A Rust library counterpart now lives at `rust/contracts/collection-membership`. The parity command
+executes the production TypeScript and Rust functions against the same JSON
+fixtures, comparing returned values, errors and every host-port call. This verifies
+library semantics only. Durable Local/DynamoDB adapters and application HTTP/worker
+wiring remain unqualified; do not enable or delete backend endpoints on this basis.

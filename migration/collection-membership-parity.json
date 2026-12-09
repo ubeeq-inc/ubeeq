@@ -1,0 +1,549 @@
+{
+  "cases": [
+    {
+      "id": "add-members",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "no-removal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing",
+            "new"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "replayed-receipt",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": true,
+      "receipts": [
+        {
+          "status": "replayed",
+          "revision": 0
+        }
+      ]
+    },
+    {
+      "id": "concurrent-add-preserved",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        },
+        {
+          "revision": 2,
+          "memberIds": [
+            "existing",
+            "other"
+          ]
+        }
+      ],
+      "expectedOk": true,
+      "receipts": [
+        {
+          "status": "conflict"
+        },
+        {
+          "status": "committed",
+          "revision": 3
+        }
+      ]
+    },
+    {
+      "id": "conflicts-exhausted",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "receipts": [
+        {
+          "status": "conflict"
+        },
+        {
+          "status": "conflict"
+        },
+        {
+          "status": "conflict"
+        }
+      ]
+    },
+    {
+      "id": "scope-denied",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "failAuthorizeAt": 1
+    },
+    {
+      "id": "revoked-after-conflict",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "failAuthorizeAt": 2,
+      "receipts": [
+        {
+          "status": "conflict"
+        }
+      ]
+    },
+    {
+      "id": "ambiguous-commit-no-retry",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "commitError": true
+    },
+    {
+      "id": "read-failure",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "readError": true
+    },
+    {
+      "id": "unsafe-revision",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 9007199254740991,
+          "memberIds": []
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "negative-revision",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": -1,
+          "memberIds": []
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "fractional-revision",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1.5,
+          "memberIds": []
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "float-integer-revision",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1.0,
+          "memberIds": []
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "bad-receipt",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "receipts": [
+        {
+          "status": "committed",
+          "revision": 99
+        }
+      ]
+    },
+    {
+      "id": "unsafe-receipt",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "receipts": [
+        {
+          "status": "replayed",
+          "revision": 9007199254740992
+        }
+      ]
+    },
+    {
+      "id": "missing-scope",
+      "input": {
+        "scope": {},
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "duplicate-additions",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new",
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "untrimmed-actor",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": " actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "unicode-actor-too-long",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "existing"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "malformed-existing-members",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "collectionId": "collection",
+        "operationId": "operation",
+        "addMemberIds": [
+          "new"
+        ]
+      },
+      "snapshots": [
+        {
+          "revision": 1,
+          "memberIds": [
+            "same",
+            "same"
+          ]
+        }
+      ],
+      "expectedOk": false
+    }
+  ]
+}
