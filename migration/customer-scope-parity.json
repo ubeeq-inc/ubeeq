@@ -1,0 +1,685 @@
+{
+  "node": {
+    "source": "adapters/aws/src/customer-issued-scope.ts",
+    "export": "createCustomerIssuedScopeHandler"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/customer-scope-claims/rust/src/scope.rs",
+    "bin": "parity-fixtures"
+  },
+  "cases": [
+    {
+      "id": "customer-success",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": true
+    },
+    {
+      "id": "creator-v3",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "3",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "creator_operator"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": true
+    },
+    {
+      "id": "unscoped-pass-through",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject"
+          }
+        },
+        "response": {
+          "untouched": true
+        }
+      },
+      "expectedOk": true
+    },
+    {
+      "id": "delegate-preservation",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": true,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {
+          "claimsAndScopeOverrideDetails": {
+            "idTokenGeneration": {
+              "claimsToAddOrOverride": {
+                "x": "kept"
+              }
+            },
+            "groupOverrideDetails": {
+              "groupsToOverride": [
+                "existing"
+              ]
+            },
+            "accessTokenGeneration": {
+              "scopesToAdd": [
+                "existing"
+              ],
+              "claimsToAddOrOverride": {
+                "existing": "kept"
+              }
+            }
+          },
+          "other": "kept"
+        }
+      }
+    },
+    {
+      "id": "replay",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": true,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {
+          "claimsAndScopeOverrideDetails": {
+            "accessTokenGeneration": {
+              "claimsToAddOrOverride": {
+                "custom:account_scope": "customer_account"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "foreign-pool",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "other",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "foreign-client",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "other"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "wrong-version",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "1",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "missing-subject",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "unknown-scope",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "admin"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "invalid-attributes",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": []
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "invalid-response",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": []
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "delegate-pool",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "other",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      }
+    },
+    {
+      "id": "delegate-subject",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "other",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      }
+    },
+    {
+      "id": "override-conflict",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {
+          "claimsAndScopeOverrideDetails": {
+            "accessTokenGeneration": {
+              "claimsToAddOrOverride": {
+                "custom:account_scope": "creator_operator"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "suppression-conflict",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {
+          "claimsAndScopeOverrideDetails": {
+            "accessTokenGeneration": {
+              "claimsToSuppress": [
+                "custom:account_scope"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "malformed-suppression",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {
+          "claimsAndScopeOverrideDetails": {
+            "accessTokenGeneration": {
+              "claimsToSuppress": [
+                false
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "null-overrides",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegated": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {
+          "claimsAndScopeOverrideDetails": null
+        }
+      }
+    },
+    {
+      "id": "delegate-failure",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false,
+      "delegateError": true
+    },
+    {
+      "id": "duplicate-client-config",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client",
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": "subject",
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    },
+    {
+      "id": "numeric-subject-rejected",
+      "configuration": {
+        "userPoolId": "pool",
+        "clientIds": [
+          "client"
+        ]
+      },
+      "event": {
+        "version": "2",
+        "userPoolId": "pool",
+        "callerContext": {
+          "clientId": "client"
+        },
+        "request": {
+          "userAttributes": {
+            "sub": 123,
+            "custom:account_scope": "customer_account"
+          }
+        },
+        "response": {}
+      },
+      "expectedOk": false
+    }
+  ]
+}

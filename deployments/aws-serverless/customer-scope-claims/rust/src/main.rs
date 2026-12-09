@@ -1,4 +1,4 @@
-mod scope;
+use ubeeq_customer_scope_claims::scope;
 
 use std::{env, io, sync::Arc};
 
