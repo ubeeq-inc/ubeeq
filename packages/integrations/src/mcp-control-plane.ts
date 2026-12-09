@@ -40,8 +40,24 @@ export const requiredMcpPermission: Record<McpControlToolName, McpControlPermiss
 
 export interface McpControlPrincipal {
   subjectId: string;
+  scope: { tenantId: string; creatorId: string; cellId: string };
   permissions: readonly McpControlPermission[];
 }
+
+
+const identifier = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 512 && value === value.trim();
+const requireMode = (mode: unknown): void => {
+  if (mode !== "automatic" && mode !== "manual") throw new Error("Invalid flow mode.");
+};
+export const validateMcpPrincipal = (principal: McpControlPrincipal): void => {
+  if (!principal || !identifier(principal.subjectId) || !principal.scope ||
+      ![principal.scope.tenantId, principal.scope.creatorId, principal.scope.cellId].every(identifier)) {
+    throw new Error("MCP principal requires authenticated subject, tenant, Creator, and cell scope.");
+  }
+  if (!Array.isArray(principal.permissions) || principal.permissions.some(permission => !(MCP_CONTROL_PERMISSIONS as readonly unknown[]).includes(permission))) {
+    throw new Error("Invalid MCP permissions.");
+  }
+};
 
 export class McpControlAuthorizationError extends Error {
   constructor(readonly tool: McpControlToolName, readonly permission: McpControlPermission) {
@@ -51,6 +67,8 @@ export class McpControlAuthorizationError extends Error {
 }
 
 export const authorizeMcpControlTool = (principal: McpControlPrincipal, tool: McpControlToolName): void => {
+  validateMcpPrincipal(principal);
+  if (!Object.prototype.hasOwnProperty.call(requiredMcpPermission, tool)) throw new Error("Unknown MCP control tool.");
   const required = requiredMcpPermission[tool];
   if (!principal.permissions.includes(required)) throw new McpControlAuthorizationError(tool, required);
 };
@@ -84,6 +102,7 @@ export const integrationCapabilityView = (definition: IntegrationDefinition): In
 });
 
 const requireEndpoint = (endpoint: FlowEndpoint): void => {
+  if (!identifier(endpoint)) throw new Error("Invalid flow endpoint.");
   if (endpoint === "ubeeq") return;
   if (!endpoint.startsWith("integration:") || !endpoint.slice("integration:".length).trim()) {
     throw new Error(`Invalid flow endpoint: ${endpoint}`);
@@ -95,20 +114,27 @@ const requireEndpoint = (endpoint: FlowEndpoint): void => {
  * Platform capability validation remains caller-owned because it depends on connected accounts.
  */
 export const validateWorkFlowPolicy = (policy: WorkFlowPolicy): WorkFlowPolicy => {
-  if (!policy.workId.trim()) throw new Error("Work flow policy requires a work ID.");
-  if (!Number.isInteger(policy.revision) || policy.revision < 0) throw new Error("Work flow policy revision must be a non-negative integer.");
+  if (!policy || !identifier(policy.workId)) throw new Error("Work flow policy requires a work ID.");
+  if (!Array.isArray(policy.fields) || policy.fields.length > 128) throw new Error("Invalid Work flow fields.");
+  if (!Number.isSafeInteger(policy.revision) || policy.revision < 0) throw new Error("Work flow policy revision must be a non-negative integer.");
 
   const fields = new Set<string>();
   for (const rule of policy.fields) {
-    const field = rule.field.trim();
+    if (!rule || !identifier(rule.field) || !Array.isArray(rule.downstream) || rule.downstream.length > 128) throw new Error("Invalid Work flow rule.");
+    const field = rule.field;
     if (!field) throw new Error("Work flow rules require a field name.");
     if (fields.has(field)) throw new Error(`Duplicate work flow field: ${field}`);
     fields.add(field);
 
-    if (rule.upstream) requireEndpoint(rule.upstream.endpoint);
+    if (rule.upstream !== undefined) {
+      if (!rule.upstream || typeof rule.upstream !== "object") throw new Error("Invalid upstream route.");
+      requireEndpoint(rule.upstream.endpoint); requireMode(rule.upstream.mode);
+    }
     const downstream = new Set<string>();
     for (const target of rule.downstream) {
+      if (!target) throw new Error("Invalid downstream route.");
       requireEndpoint(target.endpoint);
+      requireMode(target.mode);
       if (target.endpoint === "ubeeq") throw new Error(`Ubeeq cannot be a downstream destination for ${field}.`);
       if (rule.upstream?.endpoint === target.endpoint) throw new Error(`Flow endpoint ${target.endpoint} cannot be both upstream and downstream for ${field}.`);
       if (downstream.has(target.endpoint)) throw new Error(`Duplicate downstream endpoint ${target.endpoint} for ${field}.`);
@@ -142,6 +168,8 @@ export const previewWorkFlowPolicyMutation = (
   mutations: readonly WorkFlowPolicyMutation[]
 ): WorkFlowPolicyPreview => {
   const validated = validateWorkFlowPolicy(current);
+  if (!Array.isArray(mutations) || mutations.length > 128) throw new Error("Invalid flow mutations.");
+  if (validated.revision === Number.MAX_SAFE_INTEGER) throw new Error("Work flow revision exhausted.");
   const rules = new Map(validated.fields.map((rule) => [rule.field, cloneRule(rule)]));
   const changedFields = new Set<string>();
 
@@ -154,11 +182,16 @@ export const previewWorkFlowPolicyMutation = (
   };
 
   for (const mutation of mutations) {
+    if (!mutation || !["set_upstream", "set_downstream", "remove_downstream"].includes(mutation.type)) throw new Error("Unknown flow mutation type.");
+    if (!identifier(mutation.field)) throw new Error("Invalid flow mutation field.");
+    if (mutation.type === "set_downstream") requireMode(mutation.mode);
+    if (mutation.type === "set_upstream" && mutation.mode !== undefined) requireMode(mutation.mode);
+    if (mutation.type !== "set_upstream" || mutation.endpoint !== undefined) requireEndpoint(mutation.endpoint!);
     const rule = getRule(mutation.field);
     changedFields.add(rule.field);
 
     if (mutation.type === "set_upstream") {
-      rule.upstream = mutation.endpoint ? { endpoint: mutation.endpoint, mode: mutation.mode ?? "automatic" } : undefined;
+      rule.upstream = mutation.endpoint !== undefined ? { endpoint: mutation.endpoint, mode: mutation.mode ?? "automatic" } : undefined;
       continue;
     }
 
@@ -193,9 +226,10 @@ export interface McpMutationEnvelope<T> {
 }
 
 export const validateMcpMutationEnvelope = <T>(envelope: McpMutationEnvelope<T>): McpMutationEnvelope<T> => {
-  if (!envelope.principal.subjectId.trim()) throw new Error("MCP mutation principal requires a subject ID.");
-  if (!envelope.idempotencyKey.trim()) throw new Error("MCP mutation requires an idempotency key.");
-  if (!Number.isInteger(envelope.expectedRevision) || envelope.expectedRevision < 0) throw new Error("MCP mutation expected revision must be a non-negative integer.");
+  if (!envelope) throw new Error("Invalid MCP mutation envelope.");
+  validateMcpPrincipal(envelope.principal);
+  if (!identifier(envelope.idempotencyKey)) throw new Error("MCP mutation requires an idempotency key.");
+  if (!Number.isSafeInteger(envelope.expectedRevision) || envelope.expectedRevision < 0) throw new Error("MCP mutation expected revision must be a non-negative integer.");
   return structuredClone(envelope);
 };
 

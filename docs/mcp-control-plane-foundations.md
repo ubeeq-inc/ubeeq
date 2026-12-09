@@ -59,3 +59,15 @@ The initial branch implements the policy contracts, authorization vocabulary, de
 Remote platform deletion must not implicitly delete a Ubeeq Work. Remote observations and imported updates should remain revisioned so a creator can recover from unwanted edits, account compromise, moderation changes, or loss of remote account control.
 
 Platform capability checks should be performed before a flow policy is applied. Unsupported upstream/downstream routes should be rejected or presented as unavailable rather than silently ignored.
+
+## Unpublished contract revision
+
+Principals now carry explicit tenant, Creator and cell scope, bound by the host to
+an authenticated session. Permission strings or caller-supplied scope are not
+identity proof. The host must recheck resource ownership, current permissions and
+scope at the durable commit boundary and record the accepted mutation's audit and
+idempotency evidence. No deployed consumer or compatibility pin is changed here.
+
+JSON validators reject unknown mutation discriminants, invalid modes, malformed
+routes and unsafe revision integers. A transport adapter and Rust endpoint parity
+remain outstanding. This PR remains a draft and does not expose a live MCP server.
