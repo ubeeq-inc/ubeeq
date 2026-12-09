@@ -18,3 +18,9 @@ npm run deploy --workspace @ubeeq/deployment-aws-serverless-production-promotion
 ```
 
 Approve only after reviewing the pipeline’s source revision and plan. Rejecting or leaving approval pending cannot mutate production cells.
+
+Promotion remains draft and unqualified. Deploy now rejects any synthesized stack
+that differs from the reviewed Plan, including role, asset and parameter changes,
+and consumes the checked CDK assembly without re-synthesizing it. The initial and
+final control-plane bindings must both be represented in a reviewed plan before
+this pipeline can qualify; an incomplete plan fails closed. No promotion is authorized.
