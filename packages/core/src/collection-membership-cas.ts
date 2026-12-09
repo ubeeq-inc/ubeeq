@@ -5,16 +5,20 @@ export interface CollectionMembershipSnapshot {revision:number;memberIds:readonl
 export interface CollectionMembershipCommit extends CollectionMembershipTarget {
  operationId:string;
  expectedRevision:number;
+ /** Original intent for a stable durable idempotency fingerprint across CAS retries. */
+ addMemberIds:readonly string[];
  memberIds:readonly string[];
 }
+export type CollectionMembershipCommitResult={status:'conflict'}|{status:'committed'|'replayed';revision:number};
 export interface CollectionMembershipPort {
  /** Reject before reading; recheck current authorization in compareAndSwap as well. */
  authorize(target:CollectionMembershipTarget):Promise<void>;
  read(target:CollectionMembershipTarget):Promise<CollectionMembershipSnapshot>;
  /** Atomically check revision, scope and current authorization; persist membership,
-  * revision, operation idempotency and audit evidence together. False means only
-  * an explicit revision conflict. Ambiguous commits must throw and be reconciled. */
- compareAndSwap(commit:CollectionMembershipCommit):Promise<boolean>;
+  * revision, operation idempotency and audit evidence together. The conflict result means only
+  * an explicit revision conflict. Replays return their stored authoritative revision
+  * and must reject a changed original intent for the same operation ID. Ambiguous commits must throw and be reconciled. */
+ compareAndSwap(commit:CollectionMembershipCommit):Promise<CollectionMembershipCommitResult>;
 }
 const id=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=512&&value===value.trim();
 const ids=(values:readonly string[])=>Array.isArray(values)&&values.length<=10000&&values.every(id)&&new Set(values).size===values.length;
@@ -29,10 +33,12 @@ export async function addScopedCollectionMembers(port:CollectionMembershipPort,i
   const snapshot=await port.read(structuredClone(target));
   if(!Number.isSafeInteger(snapshot.revision)||snapshot.revision<0||snapshot.revision===Number.MAX_SAFE_INTEGER||!ids(snapshot.memberIds))throw Error('Invalid collection membership snapshot.');
   const added=command.addMemberIds.filter(member=>!snapshot.memberIds.includes(member));
-  if(!added.length)return {revision:snapshot.revision,changed:false};
   const memberIds=[...snapshot.memberIds,...added];
   if(memberIds.length>10000)throw Error('Collection membership limit exceeded.');
-  if(await port.compareAndSwap({...structuredClone(target),operationId:command.operationId,expectedRevision:snapshot.revision,memberIds}))return {revision:snapshot.revision+1,changed:true};
+  const result=await port.compareAndSwap({...structuredClone(target),operationId:command.operationId,expectedRevision:snapshot.revision,addMemberIds:[...command.addMemberIds],memberIds});
+  if(result.status==='conflict')continue;
+  if(!['committed','replayed'].includes(result.status)||!Number.isSafeInteger(result.revision)||result.revision<0||result.status==='committed'&&result.revision!==snapshot.revision+1)throw Error('Invalid collection membership receipt.');
+  return {revision:result.revision,changed:result.status==='committed'&&added.length>0};
  }
  throw Error('Collection membership changed repeatedly; reload and retry.');
 }
