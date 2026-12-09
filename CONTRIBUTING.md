@@ -19,6 +19,8 @@ nvm use 22
 npm ci
 ```
 
+For a Rust crate change, use the toolchain selected by its workflow and run the applicable locked tests, lints, Runtime API fixtures, and AL2023 packaging checks. Node remains required for frontend builds and compatibility tooling. A successful local build does not qualify an AWS deployment.
+
 The reference applications use local SQLite, filesystem storage, local sessions, and a local durable queue. Normal development and tests must not require cloud credentials or live provider access.
 
 ## Making a change
