@@ -60,3 +60,15 @@ pub mod prodigi;
 pub mod tiktok;
 pub mod twitch;
 pub mod wistia;
+
+// Batch 6: Audio, Music & Podcasts
+pub mod audius;
+pub mod buzzsprout;
+pub mod castopod;
+pub mod freesound;
+pub mod funkwhale;
+pub mod mirlo;
+pub mod mixcloud;
+pub mod podbean;
+pub mod spotify_creators;
+pub mod transistor;
