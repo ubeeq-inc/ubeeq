@@ -1,0 +1,274 @@
+{
+  "schemaVersion": 1,
+  "sourceRoots": [
+    "apps/reference-api/src",
+    "apps/web-reference/src/server.mjs",
+    "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs",
+    "adapters",
+    "packages/core/src",
+    "packages/api/src",
+    "packages/auth/src",
+    "packages/storage/src",
+    "packages/integrations/src",
+    "packages/jobs/src",
+    "packages/processing/src",
+    "packages/persistence/src",
+    "packages/portability/src",
+    "packages/runtime/src",
+    "packages/billing/src",
+    "packages/commerce/src",
+    "packages/commerce-runtime/src",
+    "packages/federation/src"
+  ],
+  "additionalEntryNames": [
+    "worker",
+    "migrationCell",
+    "migrationControlWorker",
+    "migrationControlApi",
+    "web",
+    "createCustomerIssuedScopeHandler",
+    "createReferenceHandler"
+  ],
+  "fingerprintFiles": [
+    "package.json",
+    "package-lock.json"
+  ],
+  "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+  "nodeRemovalAuthorized": false,
+  "entries": [
+    {
+      "id": "adapters/aws/src/customer-issued-scope.ts#createCustomerIssuedScopeHandler",
+      "nodePath": "adapters/aws/src/customer-issued-scope.ts",
+      "nodeExport": "createCustomerIssuedScopeHandler",
+      "nodeSha256": "b7ed16859bdcc7075d41a8c8d83873e1414fc3aecdfff9f25c481fc8b2d86c5c",
+      "rust": {
+        "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+        "source": "deployments/aws-serverless/customer-scope-claims/rust/src/scope.rs"
+      },
+      "status": "local-parity",
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+        "command": "node scripts/verify-customer-scope-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-customer-scope-rust-parity.mjs",
+          "sha256": "83eb56c52ce801a1d09f9316c8144b46fe1572d9c0bdbe6360840ca463ea94a2"
+        },
+        "fixtures": [
+          {
+            "path": "migration/customer-scope-parity.json",
+            "sha256": "b29316fef335ae7f7eb58bb8d8a3770350ae21a1f895be4a01a5b179055f07e6"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "deployments/aws-serverless/customer-scope-claims/rust/src/main.rs",
+            "sha256": "4673dbaaba687a3a69b385cd361517aac28e4c5f8e6e770f56d11dbff59783d9"
+          },
+          {
+            "path": "deployments/aws-serverless/customer-scope-claims/rust/src/lib.rs",
+            "sha256": "7d7e418e6533e8efee7f66e82de76e9e1180b32636ab79c8b458e0d2bbfd2a22"
+          },
+          {
+            "path": "deployments/aws-serverless/customer-scope-claims/rust/src/bin/parity-fixtures.rs",
+            "sha256": "423dd70a2230566bf1ce7a3faade7573b437a20c13e640a4a9af0cbb1f94ded7"
+          },
+          {
+            "path": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+            "sha256": "157714333a1971f1ae479398118e01c1390103e3536a8b9c9408e09d9fd59b0c"
+          },
+          {
+            "path": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.lock",
+            "sha256": "f907f5b52ec81443758be82be2c5240ddb33913bfdd114977be6de43bccf87a7"
+          },
+          {
+            "path": "deployments/aws-serverless/customer-scope-claims/rust/src/scope.rs",
+            "sha256": "bb3980449f5b7cd87b2761e6cfa6f54225e2b03096125bf9b89eda72b2d8e035"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "customer-success",
+              "creator-v3",
+              "delegate-preservation"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "invalid-attributes",
+              "invalid-response",
+              "numeric-subject-rejected"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "foreign-pool",
+              "foreign-client",
+              "delegate-subject"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "replay"
+            ]
+          },
+          "partial-failure": {
+            "notApplicable": "One pre-token event is accepted or rejected atomically; there is no worker batch."
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "delegate-failure"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "adapters/aws/src/index.ts#createCustomerIssuedScopeHandler",
+      "nodePath": "adapters/aws/src/index.ts",
+      "nodeExport": "createCustomerIssuedScopeHandler",
+      "nodeSha256": "dc1b447a8fc8df70eb595f91a37e0d2f4a1c1fe4fc37d240d828a5e24cac6c1e",
+      "rust": {
+        "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+        "source": "deployments/aws-serverless/customer-scope-claims/rust/src/scope.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "The package re-export must be qualified through its compiled public entry before retirement."
+      ]
+    },
+    {
+      "id": "apps/reference-api/src/lambda.ts#handler",
+      "nodePath": "apps/reference-api/src/lambda.ts",
+      "nodeExport": "handler",
+      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "rust": {
+        "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/migration-control-rust/src/reference_api.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "apps/reference-api/src/lambda.ts#migrationCell",
+      "nodePath": "apps/reference-api/src/lambda.ts",
+      "nodeExport": "migrationCell",
+      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "rust": {
+        "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/migration-control-rust/src/cell.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "apps/reference-api/src/lambda.ts#migrationControlApi",
+      "nodePath": "apps/reference-api/src/lambda.ts",
+      "nodeExport": "migrationControlApi",
+      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "rust": {
+        "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/migration-control-rust/src/main.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "apps/reference-api/src/lambda.ts#migrationControlWorker",
+      "nodePath": "apps/reference-api/src/lambda.ts",
+      "nodeExport": "migrationControlWorker",
+      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "rust": {
+        "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/migration-control-rust/src/worker.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "apps/reference-api/src/lambda.ts#web",
+      "nodePath": "apps/reference-api/src/lambda.ts",
+      "nodeExport": "web",
+      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "rust": {
+        "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/reference-web-rust/src/main.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "apps/reference-api/src/lambda.ts#worker",
+      "nodePath": "apps/reference-api/src/lambda.ts",
+      "nodeExport": "worker",
+      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "rust": {
+        "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/migration-control-rust/src/reference_worker.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "apps/web-reference/src/server.mjs#createReferenceHandler",
+      "nodePath": "apps/web-reference/src/server.mjs",
+      "nodeExport": "createReferenceHandler",
+      "nodeSha256": "f3512821514b9dcaa547f8c30d22e00b577fd042b4b95fc0cc5ad74322df43f5",
+      "rust": {
+        "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
+        "source": "deployments/aws-serverless/reference-web-rust/src/main.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    },
+    {
+      "id": "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler",
+      "nodePath": "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs",
+      "nodeExport": "handler",
+      "nodeSha256": "b9e2c0b0c1d26a3cc7908986b9088a27a094b1f822753d4c52ef40408927158a",
+      "rust": {
+        "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+        "source": "deployments/aws-serverless/customer-scope-claims/rust/src/main.rs"
+      },
+      "status": "blocked",
+      "blockers": [
+        "A Rust target or unit-test count alone does not establish behavioral parity.",
+        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
+      ]
+    }
+  ],
+  "retainedEntryBaseline": [
+    "adapters/aws/src/customer-issued-scope.ts#createCustomerIssuedScopeHandler",
+    "adapters/aws/src/index.ts#createCustomerIssuedScopeHandler",
+    "apps/reference-api/src/lambda.ts#handler",
+    "apps/reference-api/src/lambda.ts#migrationCell",
+    "apps/reference-api/src/lambda.ts#migrationControlApi",
+    "apps/reference-api/src/lambda.ts#migrationControlWorker",
+    "apps/reference-api/src/lambda.ts#web",
+    "apps/reference-api/src/lambda.ts#worker",
+    "apps/web-reference/src/server.mjs#createReferenceHandler",
+    "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler"
+  ]
+}

@@ -3,12 +3,22 @@ name: Rust customer scope claims
 on:
   pull_request:
     paths:
+      - scripts/verify-customer-scope-rust-parity.mjs
+      - migration/backend-parity.json
+      - migration/customer-scope-parity.json
+      - migration/parity-tooling/**
+      - adapters/aws/src/customer-issued-scope.ts
       - .github/workflows/rust-customer-scope-claims.yml
       - deploy/customer-account-runtime.template.json
       - deployments/aws-serverless/customer-scope-claims/**
   push:
     branches: [main]
     paths:
+      - scripts/verify-customer-scope-rust-parity.mjs
+      - migration/backend-parity.json
+      - migration/customer-scope-parity.json
+      - migration/parity-tooling/**
+      - adapters/aws/src/customer-issued-scope.ts
       - .github/workflows/rust-customer-scope-claims.yml
       - deploy/customer-account-runtime.template.json
       - deployments/aws-serverless/customer-scope-claims/**
@@ -38,9 +48,15 @@ jobs:
           sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.100.0
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify Node and Rust behavior on the same fixtures
+        working-directory: .
+        run: npm ci --prefix migration/parity-tooling && node scripts/verify-customer-scope-rust-parity.mjs
       - name: Build the Linux Lambda ZIP
         run: |
-          cargo build --locked --release
+          cargo build --locked --release --bin bootstrap
           test -x target/release/bootstrap
           zip -j customer-scope-claims-rust.zip target/release/bootstrap
       - uses: actions/upload-artifact@v4
