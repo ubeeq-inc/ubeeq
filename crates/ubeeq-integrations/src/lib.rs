@@ -48,3 +48,15 @@ pub mod shootproof;
 pub mod sketchfab;
 pub mod thingiverse;
 pub mod unsplash;
+
+// Batch 5: Video, Live Streaming & Media Infra
+pub mod backblaze_b2;
+pub mod cloudflare_stream;
+pub mod dailymotion;
+pub mod kick;
+pub mod mux;
+pub mod owncast;
+pub mod prodigi;
+pub mod tiktok;
+pub mod twitch;
+pub mod wistia;
