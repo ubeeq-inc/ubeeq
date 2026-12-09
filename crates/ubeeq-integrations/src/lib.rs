@@ -96,3 +96,15 @@ pub mod modrinth;
 pub mod nostr;
 pub mod steam;
 pub mod webflow;
+
+// Batch 9: Payments, MoR, Payouts, Domains & Email
+pub mod amazon_ses;
+pub mod btcpay;
+pub mod paddle;
+pub mod polar;
+pub mod porkbun;
+pub mod postal;
+pub mod postmark;
+pub mod square;
+pub mod squarespace;
+pub mod wise;
