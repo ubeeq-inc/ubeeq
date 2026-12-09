@@ -1,0 +1,22 @@
+name: Deploy Ubeeq AWS development profile
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Reviewed Rust development topology
+        type: choice
+        options: [single-cell, regional-multi-cell]
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  single-cell:
+    if: github.ref == 'refs/heads/main' && vars.DEV_DEPLOYMENTS_ENABLED == 'true' && inputs.profile == 'single-cell'
+    uses: ./.github/workflows/aws-dev-single-cell-rust.yml
+  regional-multi-cell:
+    if: github.ref == 'refs/heads/main' && vars.DEV_DEPLOYMENTS_ENABLED == 'true' && inputs.profile == 'regional-multi-cell'
+    uses: ./.github/workflows/aws-dev-multi-cell-live.yml

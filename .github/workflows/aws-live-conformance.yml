@@ -32,6 +32,7 @@ jobs:
   rust-web:
     uses: ./.github/workflows/rust-reference-web.yml
   conformance:
+    if: github.ref == 'refs/heads/main' && vars.DEV_DEPLOYMENTS_ENABLED == 'true'
     needs: [rust-cell, rust-web]
     environment: aws-serverless-single-cell-live
     runs-on: ubuntu-latest

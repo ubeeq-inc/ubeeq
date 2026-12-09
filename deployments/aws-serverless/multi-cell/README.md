@@ -26,3 +26,17 @@ It also creates a migration operations dashboard and alarms for visible command 
 See [`../../../docs/aws-multi-cell-operator-runbook.md`](../../../docs/aws-multi-cell-operator-runbook.md) for registration, region selection, backup/recovery disclosure, migration/rollback, and production-readiness procedures.
 
 The package native suite synthesizes the real stack and checks retained recovery state, IAM-only control access, queue/worker timing, operational alarms and exact configured migration-resource grants. Provider behavior is separately exercised by the opt-in two-cell development workflow. That workflow uses issued upload headers, stable publication retries, owned fixture teardown and serialized access to its fixed development cells.
+
+## Deploying reference profiles to AWS development
+
+The manual **Deploy Ubeeq AWS development profile** workflow selects the existing
+single-cell or regional multi-cell Rust workflow. Both paths build AL2023 archives
+from the reviewed source, verify bootstrap architecture and checksums, and use the
+existing protected environments and concurrency groups. The wrapper introduces no
+independent Node Lambda deployment path or new AWS identity.
+
+`DEV_DEPLOYMENTS_ENABLED=false` holds the wrapper and every AWS qualification job
+before credential setup. The live workflows are disabled operationally during the
+hold. After local improvements and explicit release approval, review environment
+configuration, re-enable the chosen workflow, release the flag, and dispatch on
+`main`. Source review and packaging CI do not authorize deployment.

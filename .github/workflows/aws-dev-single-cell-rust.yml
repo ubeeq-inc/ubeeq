@@ -2,6 +2,7 @@ name: AWS Dev single-cell Rust qualification
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -16,7 +17,7 @@ jobs:
   rust-web:
     uses: ./.github/workflows/rust-reference-web.yml
   qualify:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.DEV_DEPLOYMENTS_ENABLED == 'true'
     needs: [rust-cell, rust-web]
     runs-on: ubuntu-latest
     timeout-minutes: 60
