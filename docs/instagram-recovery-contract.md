@@ -12,3 +12,9 @@ Rust endpoint parity and provider qualification are outstanding. It must remain 
 and disabled until those companion changes are reviewed. Product UI, consent wording,
 credential custody and deployment policy belong downstream. No private compatibility
 pins are changed by this public package addition.
+
+A Rust library counterpart now lives at `rust/integrations/instagram-recovery`. The parity command
+executes the production TypeScript and Rust functions against the same JSON
+fixtures, comparing returned values, errors and every host-port call. This verifies
+library semantics only. Durable Local/DynamoDB adapters and application HTTP/worker
+wiring remain unqualified; do not enable or delete backend endpoints on this basis.
