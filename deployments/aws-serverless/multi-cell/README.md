@@ -29,19 +29,14 @@ The package native suite synthesizes the real stack and checks retained recovery
 
 ## Deploying reference profiles to AWS development
 
-Use the manual **Deploy Ubeeq AWS development profile** workflow from `main`.
-The standalone choice deploys `UbeeqStandaloneDev` in `us-east-2`. The regional
-choice updates the existing Ohio and Frankfurt development cells and their Ohio
-control plane. It shares the concurrency group used by live validation.
+The manual **Deploy Ubeeq AWS development profile** workflow selects the existing
+single-cell or regional multi-cell Rust workflow. Both paths build AL2023 archives
+from the reviewed source, verify bootstrap architecture and checksums, and use the
+existing protected environments and concurrency groups. The wrapper introduces no
+independent Node Lambda deployment path or new AWS identity.
 
-Configure the protected `ubeeq-aws-dev-deploy` GitHub environment with
-`UBEEQ_DEV_AWS_ACCOUNT_ID` and `UBEEQ_DEV_DEPLOY_ROLE_ARN`. Grant the OIDC role
-access to the development CDK bootstrap roles, the selected stacks, and their
-outputs. Bootstrap each selected region separately before dispatching.
-
-For standalone, set `UBEEQ_DEV_SINGLE_BASE_URL` to the reviewed HTTPS API base
-URL. For regional, set `UBEEQ_DEV_SOURCE_BASE_URL`,
-`UBEEQ_DEV_DESTINATION_BASE_URL`, `UBEEQ_DEV_SOURCE_CELL_ID`,
-`UBEEQ_DEV_DESTINATION_CELL_ID`, and `UBEEQ_DEV_MIGRATION_OPERATOR_ARN` to the
-existing target identities. The workflow checks the account before deploying
-and verifies the resulting API health endpoints.
+`DEV_DEPLOYMENTS_ENABLED=false` holds the wrapper and every AWS qualification job
+before credential setup. The live workflows are disabled operationally during the
+hold. After local improvements and explicit release approval, review environment
+configuration, re-enable the chosen workflow, release the flag, and dispatch on
+`main`. Source review and packaging CI do not authorize deployment.
