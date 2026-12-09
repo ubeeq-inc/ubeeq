@@ -1,19 +1,51 @@
 {
+  "license": "MIT",
   "name": "@ubeeq/ui",
   "version": "0.1.0",
   "private": false,
-  "publishConfig": { "access": "public" },
-  "files": ["dist"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./react": { "types": "./dist/react.d.ts", "default": "./dist/react.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
     "./package.json": "./package.json"
   },
-  "peerDependencies": { "react": ">=18 <20" },
-  "peerDependenciesMeta": { "react": { "optional": true } },
-  "devDependencies": { "react": "18.3.1", "react-dom": "18.3.1", "@types/react": "18.3.31" },
-  "dependencies": { "@ubeeq/core": "0.1.0", "parse5": "^7.3.0" },
-  "scripts": { "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json", "test": "npm run build && node --test test/*.test.mjs" }
+  "peerDependencies": {
+    "react": ">=18 <20",
+    "react-dom": ">=18 <20"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "dependencies": {
+    "@ubeeq/core": "0.1.0",
+    "parse5": "^7.3.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
+    "test": "npm run build && node --test test/*.test.mjs"
+  }
 }

@@ -1,15 +1,25 @@
 {
+  "license": "MIT",
   "name": "@ubeeq/integrations",
   "version": "0.1.0",
   "private": false,
-  "publishConfig": { "access": "public" },
-  "files": ["dist"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
   "main": "dist/index.js",
   "exports": {
     ".": {
       "import": "./dist/esm/index.js",
       "require": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./bunny-upload": {
+      "import": "./dist/esm/bunny-upload.js",
+      "require": "./dist/bunny-upload.js",
+      "types": "./dist/bunny-upload.d.ts"
     },
     "./mcp-control-plane": {
       "import": "./dist/esm/mcp-control-plane.js",
@@ -18,9 +28,19 @@
     }
   },
   "types": "dist/index.d.ts",
-  "dependencies": { "@ubeeq/storage": "0.1.0" },
+  "dependencies": {
+    "@ubeeq/core": "0.1.0",
+    "@ubeeq/storage": "0.1.0",
+    "@ubeeq/extension-sdk": "^0.1.0",
+    "blake3-wasm": "^2.1.5",
+    "ssh2": "^1.17.0",
+    "@ubeeq/commerce": "^0.1.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.esm.json && node scripts/write-esm-package.mjs",
     "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/ssh2": "^1.15.6"
   }
 }

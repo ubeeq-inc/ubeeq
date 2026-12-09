@@ -1,14 +1,25 @@
 {
+  "license": "MIT",
   "name": "ubeeq",
   "private": true,
   "version": "0.1.0",
   "engines": {
     "node": ">=22.5.0"
   },
-  "workspaces": ["packages/*", "adapters/*", "deployments/*/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "adapters/*",
+    "deployments/*/*",
+    "apps/*"
+  ],
   "scripts": {
-    "build": "npm run check:public-boundary && npm run check:adapter-contracts && npm run build --workspace @ubeeq/core && npm run build --workspace @ubeeq/auth && npm run build --workspace @ubeeq/extension-sdk && npm run build --workspace @ubeeq/ui && npm run build --workspace @ubeeq/storage && npm run build --workspace @ubeeq/integrations && npm run build --workspace @ubeeq/moderation && npm run build --workspace @ubeeq/jobs && npm run build --workspace @ubeeq/processing && npm run build --workspace @ubeeq/media-sharp && npm run build --workspace @ubeeq/media-ffmpeg && npm run build --workspace @ubeeq/connector-reference && npm run build --workspace @ubeeq/persistence && npm run build --workspace @ubeeq/portability && npm run build --workspace @ubeeq/billing && npm run build --workspace @ubeeq/federation && npm run build --workspace @ubeeq/deployment-platform && npm run build --workspace @ubeeq/deployment-machine-compact && npm run build --workspace @ubeeq/api && npm run build --workspace @ubeeq/adapter-local && npm run build --workspace @ubeeq/adapter-machine && npm run build --workspace @ubeeq/adapter-aws && npm run build --workspace @ubeeq/deployment-aws-serverless-single-cell && npm run build --workspace @ubeeq/deployment-aws-serverless-multi-cell && npm run build --workspace @ubeeq/deployment-aws-serverless-production-promotion && npm run build --workspace @ubeeq/reference-api",
+    "test:managed-collection-metadata": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/collection-metadata-store.dynamodb.mjs",
+    "test:managed-processed-outputs": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/processed-outputs.dynamodb.mjs",
+    "test:managed-creator-intake": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/creator-intake.dynamodb.mjs",
+    "test:managed-creator-collections": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/creator-collections.dynamodb.mjs",
+    "build": "npm run check:public-boundary && npm run check:package-boundaries && npm run check:adapter-contracts && npm run build --workspace @ubeeq/core && npm run build --workspace @ubeeq/audience && npm run build --workspace @ubeeq/extension-sdk && npm run build --workspace @ubeeq/auth && npm run build --workspace @ubeeq/ui && npm run build --workspace @ubeeq/studio-ui && npm run build --workspace @ubeeq/storage && npm run build --workspace @ubeeq/commerce && npm run build --workspace @ubeeq/integrations && npm run build --workspace @ubeeq/moderation && npm run build --workspace @ubeeq/jobs && npm run build --workspace @ubeeq/processing && npm run build --workspace @ubeeq/media-sharp && npm run build --workspace @ubeeq/media-ffmpeg && npm run build --workspace @ubeeq/connector-reference && npm run build --workspace @ubeeq/persistence && npm run build --workspace @ubeeq/portability && npm run build --workspace @ubeeq/billing && npm run build --workspace @ubeeq/federation && npm run build --workspace @ubeeq/deployment-platform && npm run build --workspace @ubeeq/deployment-machine-compact && npm run build --workspace @ubeeq/api && npm run build --workspace @ubeeq/adapter-local && npm run build --workspace @ubeeq/adapter-machine && npm run build --workspace @ubeeq/adapter-aws && npm run build --workspace @ubeeq/deployment-aws-serverless-single-cell && npm run build --workspace @ubeeq/deployment-aws-serverless-multi-cell && npm run build --workspace @ubeeq/deployment-aws-serverless-production-promotion && npm run build --workspace @ubeeq/commerce-runtime && npm run build --workspace @ubeeq/runtime --workspace @ubeeq/reference-api && npm run build --workspace @ubeeq/web-reference",
     "check:public-boundary": "node scripts/check-public-boundary.mjs",
+    "check:licenses": "node scripts/check-licenses.mjs",
     "check:adapter-contracts": "node scripts/check-adapter-contracts.mjs",
     "check:publish-workflow": "node scripts/check-publish-workflow.mjs",
     "predev:api": "node scripts/require-local-node-runtime.mjs",
@@ -22,14 +33,27 @@
     "build:aws-serverless-single-cell": "npm run package:lambda --workspace @ubeeq/reference-api && npm run build --workspace @ubeeq/deployment-aws-serverless-single-cell",
     "synth:aws-serverless-single-cell": "npm run synth --workspace @ubeeq/deployment-aws-serverless-single-cell",
     "synth:aws-serverless-multi-cell": "npm run synth --workspace @ubeeq/deployment-aws-serverless-multi-cell",
-    "pack:verify": "npm run build && npm run check:publish-workflow && npm pack --dry-run --workspace @ubeeq/core && npm pack --dry-run --workspace @ubeeq/auth && npm pack --dry-run --workspace @ubeeq/extension-sdk && npm pack --dry-run --workspace @ubeeq/ui && npm pack --dry-run --workspace @ubeeq/integrations && npm pack --dry-run --workspace @ubeeq/connector-reference && npm pack --dry-run --workspace @ubeeq/moderation && npm pack --dry-run --workspace @ubeeq/processing && npm pack --dry-run --workspace @ubeeq/media-sharp && npm pack --dry-run --workspace @ubeeq/media-ffmpeg && npm pack --dry-run --workspace @ubeeq/storage && npm pack --dry-run --workspace @ubeeq/jobs && npm pack --dry-run --workspace @ubeeq/persistence && npm pack --dry-run --workspace @ubeeq/portability && npm pack --dry-run --workspace @ubeeq/adapter-local && npm pack --dry-run --workspace @ubeeq/adapter-machine && npm pack --dry-run --workspace @ubeeq/adapter-aws && npm pack --dry-run --workspace @ubeeq/billing && npm pack --dry-run --workspace @ubeeq/federation && npm pack --dry-run --workspace @ubeeq/deployment-platform && npm pack --dry-run --workspace @ubeeq/deployment-machine-compact && npm pack --dry-run --workspace @ubeeq/api",
-    "test": "npm run --workspaces --if-present test && npm run test:landing && npm run test:compose-example",
+    "pack:verify": "npm run build && npm run check:publish-workflow && npm pack --dry-run --workspace @ubeeq/core && npm pack --dry-run --workspace @ubeeq/audience && npm pack --dry-run --workspace @ubeeq/auth && npm pack --dry-run --workspace @ubeeq/extension-sdk && npm pack --dry-run --workspace @ubeeq/ui && npm pack --dry-run --workspace @ubeeq/studio-ui && npm pack --dry-run --workspace @ubeeq/integrations && npm pack --dry-run --workspace @ubeeq/connector-reference && npm pack --dry-run --workspace @ubeeq/moderation && npm pack --dry-run --workspace @ubeeq/processing && npm pack --dry-run --workspace @ubeeq/media-sharp && npm pack --dry-run --workspace @ubeeq/media-ffmpeg && npm pack --dry-run --workspace @ubeeq/storage && npm pack --dry-run --workspace @ubeeq/jobs && npm pack --dry-run --workspace @ubeeq/persistence && npm pack --dry-run --workspace @ubeeq/portability && npm pack --dry-run --workspace @ubeeq/adapter-local && npm pack --dry-run --workspace @ubeeq/adapter-machine && npm pack --dry-run --workspace @ubeeq/adapter-aws && npm pack --dry-run --workspace @ubeeq/billing && npm pack --dry-run --workspace @ubeeq/federation && npm pack --dry-run --workspace @ubeeq/deployment-platform && npm pack --dry-run --workspace @ubeeq/deployment-machine-compact && npm pack --dry-run --workspace @ubeeq/api && npm pack --dry-run --workspace @ubeeq/commerce && npm pack --dry-run --workspace @ubeeq/commerce-runtime && npm pack --dry-run --workspace @ubeeq/runtime",
+    "test": "npm run --workspaces --if-present test && npm run test:landing && npm run test:compose-example && npm run test:release-inventory",
     "test:landing": "node scripts/validate-landing.mjs",
     "test:crop-orientation": "npm run build --workspace @ubeeq/ui && node scripts/verify-crop-orientation.mjs",
     "test:compose-example": "node scripts/validate-compose-example.mjs",
     "test:machine-compact": "node scripts/smoke-machine-compact.mjs",
     "test:machine-scalable": "node scripts/smoke-machine-scalable.mjs",
-    "test:kubernetes-scalable": "node scripts/validate-kubernetes-scalable.mjs"
+    "test:kubernetes-scalable": "node scripts/validate-kubernetes-scalable.mjs",
+    "test:commerce-browser": "node scripts/smoke-commerce-browser.mjs",
+    "test:website-preview-browser": "node scripts/smoke-website-preview-browser.mjs",
+    "benchmark:website-preview": "node scripts/benchmark-website-preview.mjs",
+    "check:package-boundaries": "node scripts/check-package-boundaries.mjs",
+    "test:managed-websites": "npm run test:managed-websites --workspace @ubeeq/adapter-aws",
+    "test:managed-retained-sources": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/retained-sources.dynamodb.mjs",
+    "test:managed-retained-repository": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/retained-repository.dynamodb.mjs",
+    "test:managed-snapshots": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/repository-snapshots.dynamodb.mjs adapters/aws/test/global-snapshot-v2.dynamodb.mjs adapters/aws/test/owned-snapshot-lifetime.dynamodb.mjs",
+    "test:managed-source-uploads": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/source-file-uploads.dynamodb.mjs adapters/aws/test/repository-read-scopes.dynamodb.mjs adapters/aws/test/owned-completed.dynamodb.mjs",
+    "test:managed-source-http": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/retained-source-http.dynamodb.mjs",
+    "test:managed-job-acceptance": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/accepting-job-lease.dynamodb.mjs",
+    "release:prepare": "npm run pack:verify && node scripts/prepare-public-release.mjs",
+    "test:release-inventory": "node --test scripts/test/public-package-inventory.test.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

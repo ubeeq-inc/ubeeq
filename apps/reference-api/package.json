@@ -1,11 +1,12 @@
 {
+  "license": "MIT",
   "name": "@ubeeq/reference-api",
   "private": true,
   "version": "0.1.0",
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "package:lambda": "npm run build && node ../../scripts/package-reference-api-lambda.mjs",
+    "package:lambda": "npm run build && npm run build --workspace @ubeeq/web-reference && node ../../scripts/package-reference-api-lambda.mjs",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "start:machine": "node dist/machine-server.js",
@@ -19,11 +20,19 @@
     "@ubeeq/adapter-machine": "^0.1.0",
     "@ubeeq/auth": "^0.1.0",
     "@ubeeq/api": "^0.1.0",
+    "@ubeeq/extension-sdk": "^0.1.0",
     "@ubeeq/deployment-platform": "^0.1.0",
     "@ubeeq/moderation": "^0.1.0",
     "@ubeeq/federation": "^0.1.0",
     "@ubeeq/portability": "^0.1.0",
     "@ubeeq/processing": "^0.1.0",
-    "@ubeeq/persistence": "^0.1.0"
+    "@ubeeq/persistence": "^0.1.0",
+    "@ubeeq/core": "^0.1.0",
+    "@ubeeq/media-sharp": "^0.1.0",
+    "@ubeeq/commerce": "^0.1.0",
+    "@ubeeq/ui": "^0.1.0",
+    "@ubeeq/commerce-runtime": "^0.1.0",
+    "@ubeeq/runtime": "^0.1.0",
+    "@ubeeq/storage": "^0.1.0"
   }
 }

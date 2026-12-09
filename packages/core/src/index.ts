@@ -8,6 +8,8 @@ export * from "./creator-asset-regeneration.js";
 export * from "./content-asset-references.js";
 export * from "./content-media.js";
 export * from "./creator-members.js";
+export * from "./organizations.js";
+export * from "./workspaces.js";
 export type EntityId = string & { readonly __entityId: unique symbol };
 
 /** The single authoritative regional cell for creator-owned mutable data. */
@@ -142,7 +144,7 @@ export const contentAvailabilityFor = (
 };
 
 export type CreatorStatus = "active" | "inactive";
-export type CollectionType = "collection" | "gallery" | "series" | "playlist";
+export type CollectionType = "collection" | "gallery" | "series" | "playlist" | "volume";
 export type CollectionStatus = "draft" | "published" | "archived" | "deleted";
 export type PublicationVisibility = "private" | "unlisted" | "public";
 export type PublicationStatus = "draft" | "scheduled" | "queued" | "publishing" | "live" | "updating" | "failed" | "missing" | "removed" | "unknown";
@@ -163,6 +165,8 @@ export interface Creator extends CellOwned {
 }
 
 export interface Collection extends CellOwned {
+  volumeIds?: readonly EntityId[];
+  purchaseSettings?: {premium:boolean};
   id: EntityId;
   instanceId: EntityId;
   creatorId: EntityId;
@@ -181,6 +185,7 @@ export interface Collection extends CellOwned {
 }
 
 export interface CollectionWork {
+  representationId?: string;
   collectionId: EntityId;
   workId: EntityId;
   position: number;
@@ -198,6 +203,13 @@ export interface PublicationReconciliationField {
 }
 
 export interface Publication extends CellOwned {
+  imageSelection?: import('./publication-image.js').PublicationImageSelection;
+  unresolvedImageContext?: { sourceCollectionId: string };
+  configurationRevision?: number;
+  copy?: import("./publication-copy.js").PublicationCopyIdentity;
+  activeOperationId?: EntityId;
+  /** CAS revision for copy-aware operations; legacy records have no revision. */
+  revision?: number;
   id: EntityId;
   instanceId: EntityId;
   creatorId: EntityId;
@@ -229,6 +241,8 @@ export interface Publication extends CellOwned {
 }
 
 export interface PublicationIntent extends CellOwned {
+  publicationId?: EntityId;
+  slotId?: string;
   id: EntityId;
   instanceId: EntityId;
   creatorId: EntityId;
@@ -264,7 +278,13 @@ export type ContentBlockType =
   | "grouping"
   | "carousel"
   | "pdf_preview"
-  | "html_fragment";
+  | "html_fragment"
+  | "gallery_preview"
+  | "premium_promotion"
+  | "selected_portfolio"
+  | "gallery_list"
+  | "update_list"
+  | "page_link";
 
 /** A portable, structured content tree. Rendering and sanitization are adapter responsibilities. */
 export interface ContentBlock {
@@ -323,3 +343,33 @@ export * from './release-timing';
 export { FavoriteService, FavoriteError, type FavoriteTarget, type FavoriteRecord, type FavoritePort } from './favorites.js';
 export * from './creator-source-files.js';
 export * from './shared-viewing.js';
+
+export * from "./publication-copy.js";
+export * from './publication-image.js';
+export * from './publication-delivery.js';
+
+export * from "./historical-announcements.js";
+
+export * from "./websites.js";
+export * from './website-preview-limits.js';
+export * from "./website-design.js";
+export * from './website-hosting.js';
+export * from './collection-destinations.js';
+export * from './collection-publications.js';
+
+export * from "./website-redirect-history.js";
+export * from "./announcement-orchestration.js";
+export * from "./collection-release-readiness.js";
+export * from "./collection-releases.js";
+export * from "./collection-announcement-preferences.js";
+export * from "./announcement-plan-scheduler.js";
+export * from "./announcement-plans.js";
+
+export * from './announcement-layout.js';
+export * from './content-workflows.js';
+
+export * as collectionMetadata from './collection-metadata.js';
+
+export * as collectionMetadataService from './collection-metadata-service.js';
+
+export * as collectionMetadataCommands from './collection-metadata-commands.js';

@@ -1,14 +1,22 @@
 {
+  "license": "MIT",
   "name": "@ubeeq/persistence",
   "version": "0.1.0",
   "private": false,
-  "publishConfig": { "access": "public" },
-  "files": ["dist"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:contract": "npm run test"
+  },
+  "dependencies": {
+    "@ubeeq/core": "^0.1.0"
   }
 }

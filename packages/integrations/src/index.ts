@@ -1,11 +1,22 @@
 /** Product-neutral remote integration capabilities. */
+export * from './paypal-client.js';
+export * from './paypal-connections.js';
+export * from './paypal-commerce.js';
+export * from './discord-commerce.js';
+export * from "./ubeeq-compatible.js";
+export * from './youtube-upload.js';
 export * from "./recovery.js";
 export * from './provider-errors.js';
+export * from './website-hosting-http.js';
+export * from './website-hosting-netlify.js';
+export * from './website-hosting-cloudflare.js';
+export * from './website-hosting-sftp.js';
 export * from './soundcloud-normalization.js';
 export * from './soundcloud-transport.js';
 export * from './multipart-stream.js';
 export * from './bounded-response-text.js';
 export * from './deviantart-labels.js';
+export * from './deviantart-galleries.js';
 export * from "./account-health.js";
 export * from "./publication-preflight.js";
 export * from "./announcement-publication.js";
@@ -15,15 +26,17 @@ export * from './oauth-replay.js';
 export * from './wordpress-renderer.js';
 export * from './wordpress-contracts.js';
 export * from './ghost-content.js';
+export * from './professional-publishing.js';
 export const INTEGRATION_CAPABILITIES = [
   "connect", "catalogue_import", "source_migration", "publish", "remote_update",
-  "remote_delete", "engagement_read", "engagement_write", "webhook_receive", "reconcile"
+  "remote_delete", "engagement_read", "engagement_write", "webhook_receive", "reconcile", "announcement_import"
 ] as const;
 export type IntegrationCapability = (typeof INTEGRATION_CAPABILITIES)[number];
 
 export type IntegrationOperation =
   | "connect"
   | "import"
+  | "import_announcements"
   | "migrate_source"
   | "publish"
   | "update_remote"
@@ -42,7 +55,7 @@ export interface IntegrationDefinition {
 }
 
 const requiredCapability: Record<IntegrationOperation, IntegrationCapability> = {
-  connect: "connect", import: "catalogue_import", migrate_source: "source_migration", publish: "publish",
+  connect: "connect", import: "catalogue_import", import_announcements: "announcement_import", migrate_source: "source_migration", publish: "publish",
   update_remote: "remote_update", delete_remote: "remote_delete", read_engagement: "engagement_read",
   write_engagement: "engagement_write", receive_webhook: "webhook_receive", reconcile: "reconcile"
 };
@@ -304,7 +317,7 @@ export { VimeoUploadClient, type VimeoUploadTicket } from './vimeo-upload-client
 export { transferVimeoUpload, type VimeoUploadSource, type VimeoUploadTransferPort } from './vimeo-upload-transfer.js';
 export { FlickrClient, type FlickrOAuthCredentials, type FlickrInventoryPage, type FlickrRequestLimits } from './flickr-client.js';
 export { normalizeFlickrPhoto, normalizeFlickrProviderPhoto, flickrTextContent, type FlickrManifestPhoto } from './flickr-metadata.js';
-export { SmugMugHttpGateway, type SmugMugCredentialVault, type SmugMugHttpGatewayOptions, type SmugMugOAuthCredential } from './smugmug-gateway.js';
+export { SmugMugHttpGateway, type SmugMugCredentialVault, type SmugMugHttpGatewayOptions, type SmugMugOAuthCredential, type SmugMugAuthorizedAccount, type SmugMugImageMetadata } from './smugmug-gateway.js';
 export type { SmugMugCapabilities, SmugMugRemoteCollection, SmugMugRemoteImage, SmugMugInventoryPage, SmugMugGateway } from './smugmug-contracts.js';
 export * from './smugmug-migration.js';
 export * from './public-derivative-publication.js';
@@ -322,3 +335,37 @@ export * from './direct-messaging-delivery.js';
 export * from './activity-workflows.js';
 export * from './activity-commands.js';
 export * from './activity-health.js';
+export * from './reddit.js';
+export * from './reddit-publication.js';
+
+export * from "./bunny.js";
+
+export * from "./import-capabilities.js";
+
+export * from "./historical-posts.js";
+export * from './website-hosting-connections.js';
+
+export * from './website-hosting-hostinger.js';
+export * from './collection-release-completion.js';
+
+export * from './connector-credentials.js';
+export * from './local-connector-tables.js';
+export * from './instagram.js';
+export * from './instagram-provider.js';
+export * from './tumblr.js';
+export * from './patreon.js';
+export * from './patreon-policy.js';
+export * from './patreon-downloads.js';
+export * from './fanvue.js';
+export * from './bluesky.js';
+export * from './bluesky-announcement.js';
+export * from './facebook.js';
+export * from './linkedin.js';
+export * from './wordpress-client.js';
+export * from './ghost-client.js';
+export * from './discord-publishing.js';
+export * from './persistentMessagingWorker.js';
+export * from './externalSyncEngine.js';
+export * from './integrationPreflight.js';
+export * from './integrationReconciliation.js';
+

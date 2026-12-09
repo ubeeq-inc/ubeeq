@@ -2,6 +2,10 @@ export { CreatorClient, type CreatorCoverImageControls, type CreatorCropSourcePr
 export * from './crop-preview.js';
 export * from './image-orientation.js';
 export * from './block-content.js';
+export * from './website-renderer.js';
+export * from './website-workspace.js';
+export * from './website-client.js';
+export type {WebsitePreviewManifest,WebsitePreviewFiles} from './website-preview-files.js';
 export * from './asset-editor-options.js';
 export interface LocalizedText { defaultLocale: string; translations: Readonly<Record<string, string>>; }
 export interface AccessibleAction { id: string; label: LocalizedText; description?: LocalizedText; }
@@ -82,3 +86,7 @@ export const validateAccessibleAction = (action: AccessibleAction): AccessibleAc
 export { createPrivateMediaPlayback } from './private-media-playback.js';
 export { createSourceFileBrowser, type SourceFileBrowserOptions } from './source-file-browser.js';
 export { createProfileLinkEditor, type ProfileLinkValue } from './profile-link-editor.js';
+
+export * from './website-gallery.js';
+
+export * from './media-embed.js';
