@@ -36,3 +36,15 @@ pub mod mailerlite;
 pub mod micro_blog;
 pub mod notion;
 pub mod writefreely;
+
+// Batch 4: Visual Art, Photography, Design & 3D
+pub mod arena;
+pub mod dribbble;
+pub mod figma_community;
+pub mod inkbunny;
+pub mod picarto;
+pub mod pinterest;
+pub mod shootproof;
+pub mod sketchfab;
+pub mod thingiverse;
+pub mod unsplash;
