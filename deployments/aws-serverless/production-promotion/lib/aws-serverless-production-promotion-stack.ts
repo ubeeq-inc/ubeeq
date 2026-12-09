@@ -104,7 +104,7 @@ export class AwsServerlessProductionPromotionStack extends Stack {
             'source scripts/load-aws-serverless-rust-lambdas.sh && ubeeq_load_rust_lambdas "$CODEBUILD_SRC_DIR_Plan/rust"',
             "npm ci",
             "npm run build",
-            "node scripts/deploy-aws-serverless-regional-cells.mjs",
+            'UBEEQ_REVIEWED_PLAN_DIR="$CODEBUILD_SRC_DIR_Plan" node scripts/deploy-aws-serverless-regional-cells.mjs',
           ] },
         },
       }),

@@ -1,5 +1,8 @@
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {verifyReviewedCdkTemplate} from './verify-reviewed-cdk-template.mjs';
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const required = (name) => {
@@ -48,6 +51,20 @@ for (const name of [
   }
 }
 const run = (workspace, env) => {
+  const reviewedPlan=process.env.UBEEQ_REVIEWED_PLAN_DIR;
+  if(reviewedPlan) {
+    if(runtime!=="rust")throw Error("Reviewed promotion requires Rust archives.");
+    const stage=env.STACK_NAME===process.env.UBEEQ_SOURCE_STACK?"source-cell":env.STACK_NAME===process.env.UBEEQ_DESTINATION_STACK?"destination-cell":"control";
+    const assembly=mkdtempSync(join(tmpdir(),"ubeeq-reviewed-assembly-"));
+    const synthesisEnv={...process.env,...rustAssets,...env};
+    try {
+      execFileSync("npm",["exec","--workspace",workspace,"--","cdk","synth","--quiet","--output",assembly],{stdio:"inherit",env:synthesisEnv});
+      verifyReviewedCdkTemplate(join(reviewedPlan,stage),assembly);
+      // Deploy this exact checked assembly; never invoke the source app again.
+      execFileSync("npm",["exec","--workspace",workspace,"--","cdk","deploy","--app",assembly,"--all","--require-approval","never"],{stdio:"inherit",env:synthesisEnv});
+    } finally {rmSync(assembly,{recursive:true,force:true});}
+    return;
+  }
   const command = runtime === "rust"
     ? ["exec", "--workspace", workspace, "--", "cdk", "deploy", "--require-approval", "never"]
     : ["run", "deploy", "--workspace", workspace, "--", "--require-approval", "never"];
