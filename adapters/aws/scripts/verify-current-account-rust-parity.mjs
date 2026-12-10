@@ -5,8 +5,16 @@ import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
-import { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
-import { CognitoIdentity } from "../dist/index.js";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const nodeRoot = resolve(process.env.CURRENT_ACCOUNT_NODE_ROOT ?? ".");
+const { CognitoIdentityProviderClient } = createRequire(
+  resolve(nodeRoot, "package.json"),
+)("@aws-sdk/client-cognito-identity-provider");
+const { CognitoIdentity } = await import(
+  pathToFileURL(resolve(nodeRoot, "adapters/aws/dist/index.js")).href
+);
 
 const hash = (b) => createHash("sha256").update(b).digest("hex");
 const rustManifest = resolve(
@@ -739,7 +747,16 @@ try {
       ),
       sdkVersion: sdk.version,
     },
-    sourceSha256: Object.fromEntries(
+    nodeSourceSha256: Object.fromEntries(
+      [
+        "package-lock.json",
+        "adapters/aws/src/index.ts",
+        "adapters/aws/src/cognito-subject.ts",
+        "adapters/aws/src/customer-identities.ts",
+        "adapters/aws/src/client-port.ts",
+      ].map((path) => [path, hash(readFileSync(resolve(nodeRoot, path)))]),
+    ),
+    toolSourceSha256: Object.fromEntries(
       [
         "package-lock.json",
         "adapters/aws/src/index.ts",

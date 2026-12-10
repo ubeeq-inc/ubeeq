@@ -46,3 +46,9 @@ qualify the complete composed authority and configured lifecycle. The reviewed
 Cognito SDK version is compatible with the existing shared AWS dependency cohort;
 this repository changes no downstream pins or Node exports. No application
 readiness, deployment or backend-retirement permission is established here.
+
+The trusted qualification runner can set `CURRENT_ACCOUNT_RUST_MANIFEST` and
+`CURRENT_ACCOUNT_NODE_ROOT` to exercise a consumer's actual lock and retained
+Node checkout. Receipts identify the executed library, manifest/lock and Node
+source hashes separately from the public comparison tool. Consumer receipts
+belong in the consumer's repository; these options do not affect the adapter.
