@@ -28,11 +28,16 @@ pub fn identifier(id: &str) -> Result<()> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     {
-        return Err(invalid(
-            "A valid creator-tool resource identifier is required.",
-        ));
+        return Err(invalid_identifier());
     }
     Ok(())
+}
+fn invalid_identifier() -> Error {
+    Error {
+        code: Some("INVALID_TOOL_DOCUMENT".into()),
+        status: Some(400),
+        message: "A valid creator-tool resource identifier is required.".into(),
+    }
 }
 fn positive_integer(v: &Value) -> bool {
     v.as_f64()
@@ -219,9 +224,7 @@ pub async fn read<S: Store, B: Storage>(store: &S, storage: &B, job: &Value) -> 
         order: Vec::new(),
     };
     for source in expected {
-        let id = source["id"]
-            .as_str()
-            .ok_or_else(|| invalid("A valid creator-tool resource identifier is required."))?;
+        let id = source["id"].as_str().ok_or_else(invalid_identifier)?;
         let current = store
             .current(creator, id, job["operation"] == "image.transform")
             .await?;
@@ -266,6 +269,12 @@ pub fn integrity() -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn identifiers_keep_the_original_document_error_contract() {
+        let error = identifier("invalid/id").unwrap_err();
+        assert_eq!(error.code.as_deref(), Some("INVALID_TOOL_DOCUMENT"));
+        assert_eq!(error.status, Some(400));
+    }
     fn scope() -> Scope<'static> {
         Scope {
             instance: "instance",
