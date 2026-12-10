@@ -105,6 +105,16 @@ impl<'a, S: Store, Q: Quota, A: Artifacts, P: ProcessingPolicy> Recovery<'a, S, 
         let Some(row) = tx.read(Namespace::Jobs, creator, id).await? else {
             return tx.commit().await;
         };
+        // A lost acknowledgement response is not a new failure after the
+        // durable closure and its exact settlement have already been accepted.
+        if row.value["reservationClosed"] == true
+            && let Some(outbox) = tx.read(Namespace::Settlements, creator, id).await?
+            && outbox.value["state"] == "settled"
+            && outbox.value["input"]["creatorId"] == creator
+            && outbox.value["input"]["idempotencyKey"] == id
+        {
+            return tx.commit().await;
+        }
         if row.value["recoveryErrorCode"] == code {
             return tx.commit().await;
         }

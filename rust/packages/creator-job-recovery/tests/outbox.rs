@@ -15,7 +15,7 @@ use ubeeq_creator_job_recovery::{
 };
 type Key = (Namespace, String, String);
 #[derive(Default)]
-struct Records(RefCell<BTreeMap<Key, Row>>);
+struct Records(RefCell<BTreeMap<Key, Row>>, RefCell<bool>);
 struct Tx<'a> {
     store: &'a Records,
     writes: Vec<(Key, Row)>,
@@ -77,7 +77,16 @@ impl Transaction for Tx<'_> {
         .await
     }
     async fn commit(self) -> Result<()> {
+        let lost_ack = *self.store.1.borrow()
+            && self
+                .writes
+                .iter()
+                .any(|(k, row)| k.0 == Namespace::Settlements && row.value["state"] == "settled");
         self.store.0.borrow_mut().extend(self.writes);
+        if lost_ack {
+            *self.store.1.borrow_mut() = false;
+            return Err(Error::external("accepted acknowledgement reply lost"));
+        }
         Ok(())
     }
 }
@@ -118,13 +127,16 @@ impl ProcessingPolicy for Policy {
     }
 }
 fn records() -> Records {
-    Records(RefCell::new(BTreeMap::from([(
-        (Namespace::Jobs, "creator".into(), "job".into()),
-        Row {
-            revision: 4,
-            value: json!({"id":"job","creatorId":"creator","actorId":"actor","state":"failed","reservationAttempted":true,"reservation":{"operation":"render","processingCreditsDelta":2},"unknown":{"retain":[1,2,3]}}),
-        },
-    )])))
+    Records(
+        RefCell::new(BTreeMap::from([(
+            (Namespace::Jobs, "creator".into(), "job".into()),
+            Row {
+                revision: 4,
+                value: json!({"id":"job","creatorId":"creator","actorId":"actor","state":"failed","reservationAttempted":true,"reservation":{"operation":"render","processingCreditsDelta":2},"unknown":{"retain":[1,2,3]}}),
+            },
+        )])),
+        RefCell::new(false),
+    )
 }
 struct WakeThread(std::thread::Thread);
 impl Wake for WakeThread {
@@ -251,5 +263,42 @@ fn unknown_settlement_response_preserves_pending_outbox_for_replay() {
             records.list(Namespace::Settlements).await.unwrap()[0].value["state"],
             "settled"
         );
+    });
+}
+
+#[test]
+fn accepted_ack_with_lost_response_cannot_mint_an_unrecoverable_error_marker() {
+    run(async {
+        let records = records();
+        *records.1.borrow_mut() = true;
+        let usage = Usage {
+            fail: false,
+            delivered: RefCell::new(vec![]),
+        };
+        let recovery = Recovery::new(&records, &usage, NoOutput, Policy(false));
+        recovery
+            .drain(Options {
+                best_effort: true,
+                ..Options::default()
+            })
+            .await
+            .unwrap();
+        recovery.drain(Options::default()).await.unwrap();
+        assert_eq!(
+            records.list(Namespace::Settlements).await.unwrap()[0].value["state"],
+            "settled"
+        );
+        assert_eq!(
+            records
+                .read(Namespace::Jobs, "creator", "job")
+                .await
+                .unwrap()
+                .unwrap()
+                .value
+                .get("recoveryErrorCode"),
+            None
+        );
+        assert!(records.list(Namespace::Audit).await.unwrap().is_empty());
+        assert_eq!(usage.delivered.borrow().len(), 1);
     });
 }

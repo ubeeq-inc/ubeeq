@@ -16,7 +16,9 @@ an error; the engine preserves the hold and does not close the job or create a
 settlement. Policy decisions are not artifact, quota, actor or publication authority.
 
 The engine retains complete records, pending intents, exact input fingerprints,
-revision conflicts and deferred/completed audit actions. `Options` can select a
+revision conflicts and deferred/completed audit actions. Before recording a
+recovery failure, it re-reads the closed job and exact settled outbox in the same
+transaction: a lost acknowledgement reply cannot create a new stale error marker. `Options` can select a
 Creator/job and enable best-effort repair with persistent failure markers. The
 store must make job/outbox/audit transactions durable and atomic under current
 ownership conditions, provide complete authoritative inventories and retain
