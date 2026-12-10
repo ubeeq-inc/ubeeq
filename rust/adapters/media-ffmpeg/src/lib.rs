@@ -1,6 +1,7 @@
 //! FFmpeg process helpers for local MP4, QuickTime, and Matroska media.
 
 pub mod processing;
+pub mod reviewed_tools;
 pub mod tools;
 
 use serde_json::Value;
