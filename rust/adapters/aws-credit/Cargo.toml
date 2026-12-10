@@ -11,5 +11,6 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
 regex = "1"
 
-[dev-dependencies]
+time = { version = "0.3", features = ["large-dates"] }
+
 tokio = { version = "1", features = ["macros", "rt"] }

@@ -231,3 +231,232 @@ fn unsupported_profiles_cannot_create_unreadable_financial_receipts() {
         );
     }
 }
+
+#[tokio::test]
+async fn service_transaction_conflict_does_not_broaden_credit_conditional_replay() {
+    let (client, _requests, server) = endpoint(vec![(
+        400,
+        json!({"__type":"TransactionConflictException","message":"concurrent write"}),
+    )]);
+    let ledger = AwsLedger::new(client, "credits", TestPolicy).unwrap();
+    let error = ledger
+        .execute(vec![
+            json!({"Put":{"TableName":"credits","Item":{"PK":"creator","SK":"write"}}}),
+        ])
+        .await
+        .unwrap_err();
+    assert!(!error.conflict);
+    assert_eq!(
+        error.service_code.as_deref(),
+        Some("TransactionConflictException")
+    );
+    server.join().unwrap();
+}
+
+struct QuotaPolicy {
+    current: Value,
+    mutate: Option<(Client, Value)>,
+}
+impl ubeeq_aws_credit::quota::Policy for QuotaPolicy {
+    fn compare(&self, a: &str, b: &str) -> Ordering {
+        a.cmp(b)
+    }
+    fn removal_lot_blockers(&self, _: &Value, _: &str) -> Result<Vec<Value>> {
+        Ok(vec![])
+    }
+    async fn resolve(&self, _: &str, _: Option<&str>) -> Result<Value> {
+        if let Some((client, control)) = &self.mutate {
+            client
+                .put_item()
+                .table_name("quota-usage")
+                .set_item(Some(
+                    serde_json::from_value::<std::collections::HashMap<String, Value>>(wire(
+                        control,
+                    ))
+                    .unwrap()
+                    .into_iter()
+                    .map(|(k, v)| {
+                        fn av(v: Value) -> aws_sdk_dynamodb::types::AttributeValue {
+                            use aws_sdk_dynamodb::types::AttributeValue as A;
+                            if let Some(s) = v["S"].as_str() {
+                                A::S(s.into())
+                            } else if let Some(s) = v["N"].as_str() {
+                                A::N(s.into())
+                            } else if let Some(a) = v["L"].as_array() {
+                                A::L(a.iter().cloned().map(av).collect())
+                            } else {
+                                panic!("unexpected test attribute")
+                            }
+                        }
+                        (k, av(v))
+                    })
+                    .collect(),
+                ))
+                .send()
+                .await
+                .unwrap();
+        }
+        Ok(self.current.clone())
+    }
+}
+fn quota_policy() -> Value {
+    json!({"scope":scope(),"admissionAllowed":true,"deliveryPeriod":{"key":"2026-12","start":"2026-12-01T00:00:00.000Z","end":"2027-01-01T00:00:00.000Z"},"storageLimitBytes":100,"deliveryLimitBytes":100,"guards":[{"ConditionCheck":{"TableName":"owners","Key":{"PK":"creator","SK":"CURRENT"},"ConditionExpression":"#version = :version","ExpressionAttributeNames":{"#version":"version"},"ExpressionAttributeValues":{":version":1}}}]})
+}
+fn quota(
+    client: Client,
+    policy: QuotaPolicy,
+) -> ubeeq_aws_credit::quota::Quota<TestPolicy, QuotaPolicy, impl Fn() -> String> {
+    ubeeq_aws_credit::quota::Quota::new(
+        client,
+        ubeeq_aws_credit::quota::Configuration {
+            credits_table: "quota-credit".into(),
+            usage_table: "quota-usage".into(),
+            instance: "instance".into(),
+            region: "us-east-2".into(),
+        },
+        TestPolicy,
+        policy,
+        || "2026-12-10T12:00:00.000Z".into(),
+    )
+    .unwrap()
+}
+fn removal_input() -> Value {
+    json!({"creatorId":"creator","creatorCreatedAt":"2026-12-01T00:00:00.000Z","creatorBirthFingerprint":"a".repeat(64),"ownerUserId":"owner","home":{"instanceId":"instance","cellId":"cell","region":"us-east-2"},"operationId":"removal","token":"server-owned-removal-token"})
+}
+#[tokio::test]
+async fn financial_routing_retains_control_revision_observed_before_policy() {
+    use ubeeq_credit_reservations::canonical::hash;
+    let control = json!({"PK":format!("QUOTA-CREATOR#{}",hash(&json!(["instance","creator"]))),"SK":"ADMISSION","entityType":"MANAGED_CREATOR_QUOTA_CONTROL","schemaVersion":1,"instanceId":"instance","creatorId":"creator","dataHomeRegion":"us-east-2","version":3,"generation":0,"state":"OPEN","history":[],"createdAt":"2026-12-10T12:00:00.000Z","updatedAt":"2026-12-10T12:00:00.000Z"});
+    let (client, requests, server) = endpoint(vec![
+        (200, json!({"Item":wire(&control)})),
+        (200, json!({})),
+    ]);
+    let mut newer = control.clone();
+    newer["version"] = json!(4);
+    let q = quota(
+        client.clone(),
+        QuotaPolicy {
+            current: quota_policy(),
+            mutate: Some((client, newer)),
+        },
+    );
+    let routing = q.financial_routing("creator").await.unwrap();
+    assert_eq!(routing["scope"], scope());
+    assert_eq!(routing["guards"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        routing["guards"][1]["ConditionCheck"]["ExpressionAttributeValues"][":version"],
+        3
+    );
+    let old = requests.recv().unwrap();
+    assert_eq!(old["ConsistentRead"], true);
+    let new = requests.recv().unwrap();
+    assert_eq!(new["Item"]["version"]["N"], "4");
+    server.join().unwrap();
+}
+#[tokio::test]
+async fn financial_binding_and_removal_capture_are_owned_by_one_actual_adapter() {
+    let mut replies = vec![(200, json!({})); 6];
+    replies.push((200, json!({})));
+    let (client, requests, server) = endpoint(replies);
+    let q = quota(
+        client.clone(),
+        QuotaPolicy {
+            current: quota_policy(),
+            mutate: None,
+        },
+    );
+    let foreign = quota(
+        client,
+        QuotaPolicy {
+            current: quota_policy(),
+            mutate: None,
+        },
+    );
+    q.require_financial_ledger(&q.financial_binding()).unwrap();
+    assert_eq!(
+        foreign
+            .require_financial_ledger(&q.financial_binding())
+            .err()
+            .unwrap()
+            .message,
+        "Credit delivery and quota must use the same fixed regional financial ledger."
+    );
+    let prepared = q.prepare_creator_removal(&removal_input()).await.unwrap();
+    assert!(prepared.capture().blockers().is_empty());
+    assert_eq!(prepared.capture().snapshot()["quotaRecords"], json!([]));
+    assert_eq!(
+        foreign
+            .pin_creator_removal(&prepared)
+            .await
+            .err()
+            .unwrap()
+            .message,
+        "The exact privately captured original financial inventory is required"
+    );
+    let calls = requests.try_iter().collect::<Vec<_>>();
+    assert_eq!(calls.len(), 7);
+    assert_eq!(calls[6]["TransactItems"].as_array().unwrap().len(), 2);
+    assert!(
+        calls[6]["TransactItems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.get("ConditionCheck").is_some())
+    );
+    server.join().unwrap();
+}
+#[tokio::test]
+async fn unknown_inventory_guard_response_cannot_mint_removal_capture() {
+    let mut replies = vec![(200, json!({})); 6];
+    replies.push((
+        500,
+        json!({"__type":"InternalServerError","message":"unknown guard reply"}),
+    ));
+    let (client, requests, server) = endpoint(replies);
+    let q = quota(
+        client,
+        QuotaPolicy {
+            current: quota_policy(),
+            mutate: None,
+        },
+    );
+    let error = q
+        .prepare_creator_removal(&removal_input())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.service_code.as_deref(), Some("InternalServerError"));
+    assert!(!error.conflict);
+    assert_eq!(requests.try_iter().count(), 7);
+    server.join().unwrap();
+}
+
+#[tokio::test]
+async fn failed_quota_observations_retain_service_class_without_acceptance_evidence() {
+    for code in ["InternalServerError", "TransactionCanceledException"] {
+        let (client, requests, server) = endpoint(vec![(
+            if code == "InternalServerError" {
+                500
+            } else {
+                400
+            },
+            json!({"__type":code,"message":"synthetic failed observation"}),
+        )]);
+        let q = quota(
+            client,
+            QuotaPolicy {
+                current: quota_policy(),
+                mutate: None,
+            },
+        );
+        let e = q.capture_financial_issue("creator").await.err().unwrap();
+        assert_eq!(e.service_code.as_deref(), Some(code));
+        assert!(
+            !e.conflict,
+            "A failed read is never accepting-write conflict evidence"
+        );
+        assert_eq!(requests.recv().unwrap()["ConsistentRead"], true);
+        assert_eq!(requests.try_iter().count(), 0);
+        server.join().unwrap();
+    }
+}
