@@ -37,6 +37,28 @@ permissions:
   contents: read
 
 jobs:
+  recovery-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Test shared JSON contracts and provider-neutral recovery
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/recovery-contracts-target"
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/runtime-contracts/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/creator-job-recovery/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/runtime-contracts/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/creator-job-recovery/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/runtime-contracts/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/creator-job-recovery/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/runtime-contracts/Cargo.toml -- -D warnings
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/creator-job-recovery/Cargo.toml -- -D warnings
   credit-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20
