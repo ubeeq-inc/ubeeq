@@ -86,6 +86,16 @@ impl NativeTools {
             }
         }
     }
+    pub(crate) async fn inspect_probe_version(&self) -> Result<Vec<u8>, Error> {
+        let mut command = Command::new(&self.ffprobe);
+        command.arg("-version");
+        self.execute(command, 2 * 1024 * 1024).await
+    }
+    pub(crate) async fn inspect_encoders(&self) -> Result<Vec<u8>, Error> {
+        let mut command = Command::new(&self.ffmpeg);
+        command.args(["-hide_banner", "-encoders"]);
+        self.execute(command, 2 * 1024 * 1024).await
+    }
     /// Encode a private local audio source to the existing MP3 command contract.
     pub async fn encode_audio_file(
         &self,

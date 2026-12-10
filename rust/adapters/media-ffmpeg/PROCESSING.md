@@ -62,3 +62,20 @@ not qualify a complete managed host, image processor, sequence renderer, API rou
 worker journal, public delivery path or downstream application. Downstream
 composition and compatibility-pin changes require companion review before any
 backend capability can be marked ready or its retained Node implementation removed.
+
+## Reviewed executable startup
+
+`reviewed_tools::verify` accepts injected FFmpeg/FFprobe paths and SHA-256 digests,
+codec requirements, command timeout and poster width. Both files must be regular,
+non-symlink executables between one byte and 256 MiB. Both digests are verified
+before either program executes. The file's device, inode, size and modification
+time must remain unchanged across hashing. A growing input is bounded too.
+
+Startup then runs `ffprobe -version` and `ffmpeg -hide_banner -encoders` serially,
+with a five-second timeout and a two-MiB limit for each stdout/stderr stream.
+Audio requires the `libmp3lame` token; video requires `libx264` and `aac`. Required
+codecs are caller policy. A successful `VerifiedTools` owns the actual `NativeTools`
+for subsequent processing. It cannot be constructed from a readiness flag or a
+serialized report and makes no claim about authenticated principals, persistence,
+whole media-registry parity or application readiness. Existing direct native-tool
+APIs remain available to independently qualified callers.
