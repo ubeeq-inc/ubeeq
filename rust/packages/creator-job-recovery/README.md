@@ -31,3 +31,11 @@ rendering, accepting Native-authoring scope, provider transport or data-home
 initialization. It is not a configured application or permission to delete a
 Creator. A consumer must qualify the complete composed runtime and its error,
 retry and lifetime behavior before removing its retained backend.
+
+`repair_queue` first replays original durable queue intents and attaches their
+actual queue IDs under the host transaction. It validates the configured queue
+before classifying terminal or exhausted leases, fences unresolved artifacts
+when recording a factual failure, then runs physical/financial recovery. Queue
+type, retry choices and interruption codes remain injected server policy. A host
+with Native authoring repair must follow this with its actual configured hook.
+No render, actor/source authority or complete worker readiness is added here.

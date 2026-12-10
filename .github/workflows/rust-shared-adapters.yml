@@ -37,6 +37,28 @@ permissions:
   contents: read
 
 jobs:
+  job-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Test the original JSON queue and actual SDK lease binding
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/job-contracts-target"
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/durable-jobs/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-jobs/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/durable-jobs/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-jobs/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/durable-jobs/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-jobs/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/durable-jobs/Cargo.toml -- -D warnings
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-jobs/Cargo.toml -- -D warnings
   recovery-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 15
