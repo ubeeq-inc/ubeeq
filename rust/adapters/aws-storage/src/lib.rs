@@ -3,6 +3,7 @@
 //! There is no product policy, quota decision or in-memory authoritative state.
 pub mod document;
 pub mod native;
+pub mod reads;
 use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},

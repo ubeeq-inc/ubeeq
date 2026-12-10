@@ -265,6 +265,12 @@ pub struct Source {
     pub bytes: Vec<u8>,
     pub mime_type: String,
 }
+/// Borrow already verified source bytes without duplicating a large asset for
+/// every clip that reuses it. This is byte ownership only, not source authority.
+pub struct SourceRef<'a> {
+    pub bytes: &'a [u8],
+    pub mime_type: &'a str,
+}
 pub struct Rendered {
     pub bytes: Vec<u8>,
     pub width: Value,
@@ -296,6 +302,24 @@ impl<T: SequenceTools> Renderer<T> {
         sources: Vec<Source>,
         max_output_bytes: u64,
     ) -> Result<Rendered, Error> {
+        let sources = sources
+            .iter()
+            .map(|source| SourceRef {
+                bytes: &source.bytes,
+                mime_type: &source.mime_type,
+            })
+            .collect::<Vec<_>>();
+        self.render_refs(composition, &sources, max_output_bytes)
+            .await
+    }
+    /// The source buffers remain borrowed until all staging and commands end.
+    /// Preserve clip order; repeated clips may share the same buffer.
+    pub async fn render_refs(
+        &self,
+        composition: &Value,
+        sources: &[SourceRef<'_>],
+        max_output_bytes: u64,
+    ) -> Result<Rendered, Error> {
         let c = Composition::capture(composition, &self.limits)?;
         let clips = c.value["clips"].as_array().unwrap();
         if sources.len() != clips.len()
@@ -319,7 +343,7 @@ impl<T: SequenceTools> Renderer<T> {
                 return Err("Sequences require nonempty video or image sources".into());
             }
             let file = directory.path().join(format!("source-{i}"));
-            private_write(&file, &source.bytes).await?;
+            private_write(&file, source.bytes).await?;
             let mut probe = strings(&[
                 "-v",
                 "error",

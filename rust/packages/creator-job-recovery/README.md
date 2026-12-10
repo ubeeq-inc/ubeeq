@@ -56,3 +56,17 @@ receipt. Provider/source execution, lifecycle ownership and configured factories
 are not supplied by this protocol. The constructor establishes no readiness.
 Hosts must independently compare the complete real runtime before enabling it or
 removing their retained backend. Existing recovery-only ports are unchanged.
+
+The additive `sources` module captures original Asset/Work source snapshots and
+reads their immutable bytes through injected `Store` and `Storage` ports. It
+preserves complete storage references, original-storage nullish precedence,
+current source fingerprints and image-only ownership constraints. Byte length,
+SHA-256 and exact physical version must match the saved snapshot; provider
+metadata does not replace saved integrity evidence. Repeated IDs retain the
+first insertion order and the latest verified value. `Storage::get` receives an
+explicit allocation ceiling equal to the captured byte count.
+
+Snapshot capture grants no current principal/access authority. Hosts must bind
+the store to actual owned repositories, recheck current access after source I/O,
+and enlist source/Work guards in the same accepting transaction where required.
+The module supplies neither those concrete stores nor complete tool execution.

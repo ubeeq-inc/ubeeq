@@ -54,3 +54,12 @@ optional `x-id` operation marker is checked and excluded from resource identity.
 The native signature test requires every integrity field to be signed and every
 application-set signed header to be present in the returned capability. No test
 calls a live provider or uses personal credentials.
+
+`reads::Reader` adds fixed-bucket immutable GETs for trusted host callers. It
+uses the configured client/bucket and optional canonical cell/prefix restriction;
+an input reference cannot select a different bucket. It preserves the returned
+version, content type and original metadata instead of treating metadata as
+integrity proof. Callers must compare actual bytes and version with their owned
+saved evidence. Collection is explicitly bounded by the caller's byte ceiling,
+including chunked bodies; an excess reports `ObjectReadLimitExceeded`. This
+bounded API does not claim the Node SDK's allocation or transport-retry behavior.
