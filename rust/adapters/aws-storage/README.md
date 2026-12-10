@@ -1,0 +1,56 @@
+# Recoverable S3 direct uploads
+
+This unpublished Rust crate implements the existing `S3DirectUploadAdapter`
+protocol in `adapters/aws/src/index.ts`: scoped initiation, immutable-version
+completion, completion recovery, and durable physical sealing. It supplies an
+actual AWS SDK port and an injectable S3 boundary for local qualification.
+
+The host supplies the configured bucket/client and current cell/Creator scope.
+These are restrictions, not authentication evidence. Bind the bucket/client to
+the trusted tenant or instance and derive the scope from current ownership;
+never derive authority from the submitted object key or upload identifier.
+Product policy, quota, durable domain jobs and accepting transactions remain
+with their callers.
+
+`document::Document` preserves the original opaque upload-ID JSON format,
+including unknown object fields, member order, JavaScript numeric formatting and
+numeric property enumeration. It does not enable `serde_json/preserve_order` in
+downstream crates. Existing standard/base64url capability identifiers remain
+readable. Initiation supports ISO/RFC3339 expiry values supplied by the host.
+The signed lifetime uses the original floor/clamp rules (1–900 seconds).
+
+Completion verifies the current checksum, byte count, type, scope metadata and
+physical version. Caller-supplied `writtenAt` is removed; a returned write time
+comes from the provider's `LastModified`. Only an actual NotFound/404 completion
+response means absence. Other failures require recovery.
+
+Sealing reads current physical evidence and either returns an accepted object or
+creates a conditional zero-byte fence and verifies its version, checksum and
+metadata. It retains the original three-attempt budget and stops on a forbidden
+write. It never deletes a version or adds a delete marker. The returned fence
+must remain current: [S3 conditional writes can succeed after a current delete
+marker](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html).
+The host must qualify actual versioning, writer restrictions and deployment
+configuration; these library tests do not certify live storage or a whole API.
+
+The provider-neutral prefix and owned-byte HTTP transport live in
+`rust/packages/storage`. This adapter depends on that package, not on any product
+repository. Adoption requires a reviewed source pin and qualification with the
+consumer's own Cargo lock and application lifecycle. No downstream pins or Node
+exports are changed here.
+
+Qualification commands, with Rust 1.100.0 and the ordinary Node build installed:
+
+```sh
+cargo +1.100.0 test --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
+node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
+node adapters/aws/scripts/verify-s3-sdk-rust-parity.mjs
+```
+
+The first comparison executes the actual Node adapter, scripting only S3 and
+presigner ports. The second uses the actual Node and Rust SDKs against loopback
+HTTP fixtures. It compares protected paths, headers, body and results; the SDKs'
+optional `x-id` operation marker is checked and excluded from resource identity.
+The native signature test requires every integrity field to be signed and every
+application-set signed header to be present in the returned capability. No test
+calls a live provider or uses personal credentials.

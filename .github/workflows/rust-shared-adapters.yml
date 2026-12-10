@@ -6,6 +6,9 @@ on:
       - rust/**
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
+      - adapters/aws/**
+      - packages/storage/**
+      - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - packages/processing/**
@@ -19,6 +22,9 @@ on:
       - rust/**
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
+      - adapters/aws/**
+      - packages/storage/**
+      - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - packages/processing/**
@@ -31,6 +37,62 @@ permissions:
   contents: read
 
 jobs:
+  storage-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Use an external storage build directory
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/storage-parity-target" >> "$GITHUB_ENV"
+      - name: Fetch locked storage dependencies
+        run: |
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/storage/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
+      - name: Test actual storage mechanisms and signing
+        run: |
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/storage/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-storage/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/storage/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-storage/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/storage/Cargo.toml -- -D warnings
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
+      - name: Compare the actual Node and Rust S3 lifecycle
+        run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
+        env:
+          S3_UPLOAD_PARITY_RECEIPT: ${{ runner.temp }}/s3-upload-parity.json
+      - name: Compare actual Node and Rust S3 SDK requests
+        run: node adapters/aws/scripts/verify-s3-sdk-rust-parity.mjs
+        env:
+          S3_SDK_PARITY_RECEIPT: ${{ runner.temp }}/s3-sdk-parity.json
+      - name: Compare scoped owned-byte transfer
+        run: node scripts/verify-upload-content-rust-parity.mjs
+        env:
+          UPLOAD_CONTENT_PARITY_RECEIPT: ${{ runner.temp }}/upload-content-parity.json
+      - name: Compare actual TLS transports and response disposal
+        run: node scripts/verify-upload-content-native.mjs
+        env:
+          UPLOAD_CONTENT_NATIVE_RECEIPT: ${{ runner.temp }}/upload-content-native-parity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-storage-parity
+          path: |
+            ${{ runner.temp }}/s3-upload-parity.json
+            ${{ runner.temp }}/s3-sdk-parity.json
+            ${{ runner.temp }}/upload-content-native-parity.json
+            ${{ runner.temp }}/upload-content-parity.json
+          if-no-files-found: error
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
