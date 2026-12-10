@@ -128,7 +128,17 @@ pub(super) fn pinned(c: Option<&Value>) -> bool {
     c.is_some_and(|c| matches!(c["state"].as_str(), Some("PINNED" | "FINALIZED")))
 }
 pub(super) fn retry(e: &Error) -> bool {
-    e.conflict || e.service_code.as_deref() == Some("TransactionConflictException")
+    // Quota restarts the full observation under the original SDK classes.
+    // Read failures retain conflict=false and cannot mint accepting evidence.
+    e.conflict
+        || e.service_code.as_deref().is_some_and(|c| {
+            matches!(
+                c,
+                "TransactionCanceledException"
+                    | "ConditionalCheckFailedException"
+                    | "TransactionConflictException"
+            )
+        })
 }
 pub(super) fn set(mut v: Value, fields: Value) -> Value {
     v.as_object_mut()

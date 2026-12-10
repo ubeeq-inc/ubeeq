@@ -92,3 +92,5 @@ removal can be claimed. No availability or deployment capability is upgraded.
 SDK read failures retain their service class as well as the existing opaque SDK
 message. They never set the accepting-write conflict flag: a failed observation
 cannot establish a successful conditional transition or justify replay evidence.
+Quota can use the original service classes to restart a bounded fresh observation;
+credit-only accepting conflict/readback rules remain unchanged.
