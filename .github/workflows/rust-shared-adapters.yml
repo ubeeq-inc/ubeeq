@@ -85,7 +85,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run build --workspace @ubeeq/core --workspace @ubeeq/jobs --workspace @ubeeq/storage --workspace @ubeeq/processing --workspace @ubeeq/media-sharp
+      - run: npm run build --workspace @ubeeq/core --workspace @ubeeq/extension-sdk --workspace @ubeeq/jobs --workspace @ubeeq/storage --workspace @ubeeq/processing --workspace @ubeeq/media-sharp
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.100.0 fetch --locked --manifest-path rust/adapters/media-image/Cargo.toml
       - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/media-image/Cargo.toml
