@@ -11,6 +11,7 @@ on:
       - packages/processing/**
       - scripts/verify-media-processor-rust-parity.mjs
       - scripts/verify-media-native-rust-parity.mjs
+      - scripts/verify-sequence-native.mjs
       - .github/workflows/rust-shared-adapters.yml
   push:
     branches: [main]
@@ -23,6 +24,7 @@ on:
       - packages/processing/**
       - scripts/verify-media-processor-rust-parity.mjs
       - scripts/verify-media-native-rust-parity.mjs
+      - scripts/verify-sequence-native.mjs
       - .github/workflows/rust-shared-adapters.yml
 
 permissions:
@@ -68,6 +70,7 @@ jobs:
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/media-ffmpeg/Cargo.toml -- -D warnings
       - run: node scripts/verify-media-processor-rust-parity.mjs
       - run: node scripts/verify-media-native-rust-parity.mjs
+      - run: node scripts/verify-sequence-native.mjs
       - name: Check the existing native Node contracts too
         run: node --test adapters/media-ffmpeg/test/*.test.mjs
 
