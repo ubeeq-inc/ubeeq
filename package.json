@@ -34,7 +34,7 @@
     "synth:aws-serverless-single-cell": "npm run synth --workspace @ubeeq/deployment-aws-serverless-single-cell",
     "synth:aws-serverless-multi-cell": "npm run synth --workspace @ubeeq/deployment-aws-serverless-multi-cell",
     "pack:verify": "npm run build && npm run check:publish-workflow && npm pack --dry-run --workspace @ubeeq/core && npm pack --dry-run --workspace @ubeeq/audience && npm pack --dry-run --workspace @ubeeq/auth && npm pack --dry-run --workspace @ubeeq/extension-sdk && npm pack --dry-run --workspace @ubeeq/ui && npm pack --dry-run --workspace @ubeeq/studio-ui && npm pack --dry-run --workspace @ubeeq/integrations && npm pack --dry-run --workspace @ubeeq/connector-reference && npm pack --dry-run --workspace @ubeeq/moderation && npm pack --dry-run --workspace @ubeeq/processing && npm pack --dry-run --workspace @ubeeq/media-sharp && npm pack --dry-run --workspace @ubeeq/media-ffmpeg && npm pack --dry-run --workspace @ubeeq/storage && npm pack --dry-run --workspace @ubeeq/jobs && npm pack --dry-run --workspace @ubeeq/persistence && npm pack --dry-run --workspace @ubeeq/portability && npm pack --dry-run --workspace @ubeeq/adapter-local && npm pack --dry-run --workspace @ubeeq/adapter-machine && npm pack --dry-run --workspace @ubeeq/adapter-aws && npm pack --dry-run --workspace @ubeeq/billing && npm pack --dry-run --workspace @ubeeq/federation && npm pack --dry-run --workspace @ubeeq/deployment-platform && npm pack --dry-run --workspace @ubeeq/deployment-machine-compact && npm pack --dry-run --workspace @ubeeq/api && npm pack --dry-run --workspace @ubeeq/commerce && npm pack --dry-run --workspace @ubeeq/commerce-runtime && npm pack --dry-run --workspace @ubeeq/runtime",
-    "test": "npm run --workspaces --if-present test && npm run test:landing && npm run test:compose-example && npm run test:release-inventory",
+    "test": "npm run --workspaces --if-present test && npm run test:landing && npm run test:compose-example && npm run test:release-inventory && npm run test:backend-parity && npm run verify:backend-parity",
     "test:landing": "node scripts/validate-landing.mjs",
     "test:crop-orientation": "npm run build --workspace @ubeeq/ui && node scripts/verify-crop-orientation.mjs",
     "test:compose-example": "node scripts/validate-compose-example.mjs",
@@ -53,7 +53,10 @@
     "test:managed-source-http": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/retained-source-http.dynamodb.mjs",
     "test:managed-job-acceptance": "node adapters/aws/scripts/wait-for-dynamodb-local.mjs && node --test adapters/aws/test/accepting-job-lease.dynamodb.mjs",
     "release:prepare": "npm run pack:verify && node scripts/prepare-public-release.mjs",
-    "test:release-inventory": "node --test scripts/test/public-package-inventory.test.mjs"
+    "test:release-inventory": "node --test scripts/test/public-package-inventory.test.mjs",
+    "verify:backend-parity": "node scripts/backend-parity.mjs",
+    "verify:rust-parity": "node scripts/verify-customer-scope-rust-parity.mjs",
+    "test:backend-parity": "node --test scripts/test/backend-parity.test.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.3"
