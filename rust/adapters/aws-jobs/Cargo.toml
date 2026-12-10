@@ -9,5 +9,8 @@ ubeeq-durable-jobs = { path = "../../packages/durable-jobs" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
 ryu-js = "1"
+aws-types = "1"
+aws-sdk-sqs = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
+aws-sdk-eventbridge = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
 [dev-dependencies]
 tokio = {version = "1", features = ["macros", "rt"]}

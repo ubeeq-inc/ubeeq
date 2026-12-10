@@ -93,6 +93,9 @@ impl<S: Store, N: Notifications, C: Fn() -> String, T: Fn() -> String> Queue<S, 
             token,
         }
     }
+    pub fn now(&self) -> String {
+        (self.clock)()
+    }
     pub fn store(&self) -> &S {
         &self.store
     }
@@ -516,6 +519,14 @@ fn timestamp(ms: i128) -> Result<String> {
         t.second(),
         t.millisecond()
     ))
+}
+
+/// Factual queue expiry observation. It grants no execution or source authority.
+pub fn expired_lease_at(job: &Value, at: &str) -> bool {
+    job["state"] == "leased"
+        && millis_value(&job["leaseExpiresAt"])
+            .zip(millis(at))
+            .is_some_and(|(expiry, now)| expiry <= now)
 }
 
 #[cfg(test)]

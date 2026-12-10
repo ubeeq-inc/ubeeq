@@ -1,6 +1,7 @@
 //! Fixed-table SDK persistence for the original JSON durable job records.
 //! Queue state is not account, actor, source or configured-host authority.
 mod document;
+pub mod notifications;
 use aws_sdk_dynamodb::{
     Client,
     error::{ProvideErrorMetadata, SdkError},

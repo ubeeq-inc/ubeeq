@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::future::Future;
 use ubeeq_runtime_contracts::identity::fingerprint;
 pub use ubeeq_runtime_contracts::{Error, Result};
+pub mod queue_intents;
 
 /// Server-owned processing-consumption policy. Byte evidence always comes from
 /// the actual recovered artifact and the stored original job identity.

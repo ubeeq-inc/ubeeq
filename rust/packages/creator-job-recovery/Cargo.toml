@@ -5,5 +5,6 @@ edition="2024"
 publish=false
 license-file="LICENSE"
 [dependencies]
+ubeeq-durable-jobs={path="../durable-jobs"}
 ubeeq-runtime-contracts={path="../runtime-contracts"}
 serde_json={version="1",features=["float_roundtrip"]}

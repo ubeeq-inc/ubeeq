@@ -17,3 +17,9 @@ The condition retains the actual current revision and complete original job.
 The host must combine this with its own current actor/source/safety/financial
 conditions in one same-client accepting transaction, and poison that transaction
 if enlistment fails. Returning a condition is not configured-host qualification.
+
+`AwsWakeups` supplies actual SQS and optional EventBridge clients. It sends the
+original ordered detail bytes to SQS first, then the event bus; errors propagate
+without compensating the already-durable job. SDK retry settings and credentials
+come from the trusted shared configuration. Loopback tests exercise real clients
+and the same request ordering, not live queues or personal credentials.
