@@ -37,6 +37,33 @@ permissions:
   contents: read
 
 jobs:
+  ecmascript-date-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/ecmascript-date/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/ecmascript-date/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/ecmascript-date/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/ecmascript-date/Cargo.toml -- -D warnings
+      - name: Compare retained date parsing and timezone behavior
+        run: node scripts/verify-ecmascript-date-rust-parity.mjs
+        env:
+          DATE_PARSE_RECEIPT: ${{ runner.temp }}/ecmascript-date-parity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecmascript-date-parity
+          path: ${{ runner.temp }}/ecmascript-date-parity.json
+          if-no-files-found: error
   current-account-parity:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

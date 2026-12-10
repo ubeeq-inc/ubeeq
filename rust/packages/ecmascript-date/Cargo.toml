@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-ecmascript-date"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "BSD-3-Clause"
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ryu-js = "=1.0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
