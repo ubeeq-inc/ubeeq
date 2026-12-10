@@ -1,0 +1,2361 @@
+{
+  "schemaVersion": 1,
+  "defaults": {
+    "audio": {
+      "profile": {
+        "profile": "audio-fixture",
+        "maxDurationSeconds": 10,
+        "maxChannels": 2,
+        "maxSampleRate": 48000,
+        "maxStreams": 2,
+        "allowedContainers": [
+          "wav"
+        ],
+        "allowedAudioCodecs": [
+          "pcm_s16le"
+        ]
+      },
+      "limits": {
+        "maxSourceBytes": 1024,
+        "maxOutputBytes": 1024
+      },
+      "input": {
+        "source": [
+          1,
+          2,
+          3
+        ],
+        "contentType": "audio/wav",
+        "sourceVersionId": "v1"
+      },
+      "sourceProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "wav"
+        },
+        "streams": [
+          {
+            "index": 2,
+            "codec_type": "audio",
+            "codec_name": "pcm_s16le",
+            "sample_rate": "44100",
+            "channels": 2
+          }
+        ]
+      },
+      "outputProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mp3"
+        },
+        "streams": [
+          {
+            "index": 0,
+            "codec_type": "audio",
+            "codec_name": "mp3",
+            "sample_rate": "44100",
+            "channels": 2
+          }
+        ]
+      },
+      "body": [
+        73,
+        68,
+        51,
+        1
+      ]
+    },
+    "video": {
+      "profile": {
+        "profile": "video-fixture",
+        "maxDurationSeconds": 10,
+        "maxWidth": 1920,
+        "maxHeight": 1080,
+        "allowedContainers": [
+          "mov,mp4,m4a,3gp,3g2,mj2"
+        ],
+        "allowedVideoCodecs": [
+          "h264"
+        ],
+        "frameIntervalSeconds": 1,
+        "maxFrames": 20,
+        "allowedAudioCodecs": [
+          "aac"
+        ],
+        "maxAudioChannels": 2,
+        "maxAudioSampleRate": 48000
+      },
+      "limits": {
+        "maxSourceBytes": 1024,
+        "maxOutputBytes": 1024,
+        "maxWidth": 320,
+        "maxHeight": 240
+      },
+      "input": {
+        "source": [
+          1,
+          2,
+          3
+        ],
+        "contentType": "video/mp4",
+        "sourceVersionId": "v1"
+      },
+      "sourceProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2"
+        },
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 64,
+            "height": 48
+          }
+        ]
+      },
+      "outputProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2"
+        },
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 64,
+            "height": 48
+          }
+        ]
+      },
+      "body": [
+        0,
+        0,
+        0,
+        20,
+        102,
+        116,
+        121,
+        112,
+        105,
+        115,
+        111,
+        109,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "poster": {
+      "profile": {
+        "profile": "video-fixture",
+        "maxDurationSeconds": 10,
+        "maxWidth": 1920,
+        "maxHeight": 1080,
+        "allowedContainers": [
+          "mov,mp4,m4a,3gp,3g2,mj2"
+        ],
+        "allowedVideoCodecs": [
+          "h264"
+        ],
+        "frameIntervalSeconds": 1,
+        "maxFrames": 20,
+        "allowedAudioCodecs": [
+          "aac"
+        ],
+        "maxAudioChannels": 2,
+        "maxAudioSampleRate": 48000
+      },
+      "limits": {
+        "maxSourceBytes": 1024,
+        "maxOutputBytes": 1024
+      },
+      "input": {
+        "source": [
+          1,
+          2,
+          3
+        ],
+        "contentType": "video/mp4",
+        "sourceVersionId": "v1"
+      },
+      "sourceProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2"
+        },
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 64,
+            "height": 48
+          }
+        ]
+      },
+      "outputProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2"
+        },
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 64,
+            "height": 48
+          }
+        ]
+      },
+      "body": [
+        255,
+        216,
+        255,
+        1
+      ]
+    },
+    "audio-metadata": {
+      "profile": {
+        "profile": "audio-fixture",
+        "maxDurationSeconds": 10,
+        "maxChannels": 2,
+        "maxSampleRate": 48000,
+        "maxStreams": 2,
+        "allowedContainers": [
+          "wav"
+        ],
+        "allowedAudioCodecs": [
+          "pcm_s16le"
+        ]
+      },
+      "limits": {
+        "maxSourceBytes": 1024,
+        "maxOutputBytes": 1024
+      },
+      "input": {
+        "source": [
+          1,
+          2,
+          3
+        ],
+        "contentType": "audio/wav",
+        "sourceVersionId": "v1"
+      },
+      "sourceProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "wav"
+        },
+        "streams": [
+          {
+            "index": 2,
+            "codec_type": "audio",
+            "codec_name": "pcm_s16le",
+            "sample_rate": "44100",
+            "channels": 2
+          }
+        ]
+      },
+      "outputProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mp3"
+        },
+        "streams": [
+          {
+            "index": 0,
+            "codec_type": "audio",
+            "codec_name": "mp3",
+            "sample_rate": "44100",
+            "channels": 2
+          }
+        ]
+      },
+      "body": [
+        0,
+        0,
+        0,
+        20,
+        102,
+        116,
+        121,
+        112,
+        105,
+        115,
+        111,
+        109,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "video-metadata": {
+      "profile": {
+        "profile": "video-fixture",
+        "maxDurationSeconds": 10,
+        "maxWidth": 1920,
+        "maxHeight": 1080,
+        "allowedContainers": [
+          "mov,mp4,m4a,3gp,3g2,mj2"
+        ],
+        "allowedVideoCodecs": [
+          "h264"
+        ],
+        "frameIntervalSeconds": 1,
+        "maxFrames": 20,
+        "allowedAudioCodecs": [
+          "aac"
+        ],
+        "maxAudioChannels": 2,
+        "maxAudioSampleRate": 48000
+      },
+      "limits": {
+        "maxSourceBytes": 1024,
+        "maxOutputBytes": 1024
+      },
+      "input": {
+        "source": [
+          1,
+          2,
+          3
+        ],
+        "contentType": "video/mp4",
+        "sourceVersionId": "v1"
+      },
+      "sourceProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2"
+        },
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 64,
+            "height": 48
+          }
+        ]
+      },
+      "outputProbe": {
+        "format": {
+          "duration": "1",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2"
+        },
+        "streams": [
+          {
+            "codec_type": "video",
+            "codec_name": "h264",
+            "width": 64,
+            "height": 48
+          }
+        ]
+      },
+      "body": [
+        0,
+        0,
+        0,
+        20,
+        102,
+        116,
+        121,
+        112,
+        105,
+        115,
+        111,
+        109,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "audio-success",
+      "operation": "audio",
+      "expectedOk": true
+    },
+    {
+      "id": "audio-invalid-input.source[]",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.source",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-input.contentTypebinary/data",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.contentType",
+          "binary/data"
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-input.sourceVersionId",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.sourceVersionId",
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-input.sourceVersionId\ufeff ",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.sourceVersionId",
+          "\ufeff "
+        ]
+      ]
+    },
+    {
+      "id": "audio-over-source-bytes",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxSourceBytes",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "audio-image-crop",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.squareCrop",
+          {
+            "x": 0,
+            "y": 0,
+            "size": 1
+          }
+        ]
+      ]
+    },
+    {
+      "id": "audio-tool-failure-1",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "audio-tool-failure-2",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "audio-tool-failure-3",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          3
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-output-body[]",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "body",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-output-body[1, 2, 3]",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "body",
+          [
+            1,
+            2,
+            3
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-output-limits.maxOutputBytes1",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxOutputBytes",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "audio-invalid-output-limits.maxOutputBytes0",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxOutputBytes",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "audio-source-reject-sourceProbe.format.duration0",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "audio-source-reject-sourceProbe.format.duration11",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "11"
+        ]
+      ]
+    },
+    {
+      "id": "audio-source-reject-sourceProbe.streams[]",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "audio-source-reject-profile.maxDurationSeconds0",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxDurationSeconds",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "video-success",
+      "operation": "video",
+      "expectedOk": true
+    },
+    {
+      "id": "video-invalid-input.source[]",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.source",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-input.contentTypebinary/data",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.contentType",
+          "binary/data"
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-input.sourceVersionId",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.sourceVersionId",
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-input.sourceVersionId\ufeff ",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.sourceVersionId",
+          "\ufeff "
+        ]
+      ]
+    },
+    {
+      "id": "video-over-source-bytes",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxSourceBytes",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "video-image-crop",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.squareCrop",
+          {
+            "x": 0,
+            "y": 0,
+            "size": 1
+          }
+        ]
+      ]
+    },
+    {
+      "id": "video-tool-failure-1",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "video-tool-failure-2",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "video-tool-failure-3",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          3
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-output-body[]",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "body",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-output-body[1, 2, 3]",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "body",
+          [
+            1,
+            2,
+            3
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-output-limits.maxOutputBytes1",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxOutputBytes",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "video-invalid-output-limits.maxOutputBytes0",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxOutputBytes",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "video-source-reject-sourceProbe.format.duration0",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "video-source-reject-sourceProbe.format.duration11",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "11"
+        ]
+      ]
+    },
+    {
+      "id": "video-source-reject-sourceProbe.streams[]",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "video-source-reject-profile.maxDurationSeconds0",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxDurationSeconds",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "poster-success",
+      "operation": "poster",
+      "expectedOk": true
+    },
+    {
+      "id": "poster-invalid-input.source[]",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.source",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-input.contentTypebinary/data",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.contentType",
+          "binary/data"
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-input.sourceVersionId",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.sourceVersionId",
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-input.sourceVersionId\ufeff ",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "input.sourceVersionId",
+          "\ufeff "
+        ]
+      ]
+    },
+    {
+      "id": "poster-ignores-crop",
+      "operation": "poster",
+      "expectedOk": true,
+      "set": [
+        [
+          "input.squareCrop",
+          {
+            "x": 0,
+            "y": 0,
+            "size": 1
+          }
+        ]
+      ]
+    },
+    {
+      "id": "poster-tool-failure-1",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "poster-tool-failure-2",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "failAt",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-output-body[]",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "body",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-output-body[1, 2, 3]",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "body",
+          [
+            1,
+            2,
+            3
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-output-limits.maxOutputBytes1",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxOutputBytes",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "poster-invalid-output-limits.maxOutputBytes0",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "limits.maxOutputBytes",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "poster-source-reject-sourceProbe.format.duration0",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "poster-source-reject-sourceProbe.format.duration11",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "11"
+        ]
+      ]
+    },
+    {
+      "id": "poster-source-reject-sourceProbe.streams[]",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "poster-source-reject-profile.maxDurationSeconds0",
+      "operation": "poster",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxDurationSeconds",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "audio-duration-1.1",
+      "operation": "audio",
+      "expectedOk": true,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "1.1"
+        ]
+      ]
+    },
+    {
+      "id": "audio-duration-1.15",
+      "operation": "audio",
+      "expectedOk": true,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "1.15"
+        ]
+      ]
+    },
+    {
+      "id": "audio-duration-1.151",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "1.151"
+        ]
+      ]
+    },
+    {
+      "id": "audio-duration-0.84",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "0.84"
+        ]
+      ]
+    },
+    {
+      "id": "audio-duration-0.85",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "0.85"
+        ]
+      ]
+    },
+    {
+      "id": "audio-duration-0.9",
+      "operation": "audio",
+      "expectedOk": true,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "0.9"
+        ]
+      ]
+    },
+    {
+      "id": "audio-output-channels",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "index": 0,
+              "codec_type": "audio",
+              "codec_name": "mp3",
+              "sample_rate": "44100",
+              "channels": 1
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-output-sample_rate",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "index": 0,
+              "codec_type": "audio",
+              "codec_name": "mp3",
+              "sample_rate": "48000",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-output-codec_name",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "index": 0,
+              "codec_type": "audio",
+              "codec_name": "aac",
+              "sample_rate": "44100",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-output-index",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "index": -1,
+              "codec_type": "audio",
+              "codec_name": "mp3",
+              "sample_rate": "44100",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-mpeg-header",
+      "operation": "audio",
+      "expectedOk": true,
+      "set": [
+        [
+          "body",
+          [
+            255,
+            251,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-picture-admitted",
+      "operation": "audio",
+      "expectedOk": true,
+      "set": [
+        [
+          "profile.allowAttachedPicture",
+          true
+        ],
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2
+            },
+            {
+              "index": 0,
+              "codec_type": "video",
+              "disposition": {
+                "attached_pic": 1
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-picture-denied",
+      "operation": "audio",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2
+            },
+            {
+              "index": 0,
+              "codec_type": "video",
+              "disposition": {
+                "attached_pic": 1
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-audio-success",
+      "operation": "video",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            },
+            {
+              "codec_type": "audio",
+              "codec_name": "aac",
+              "channels": 2,
+              "sample_rate": "48000"
+            }
+          ]
+        ],
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            },
+            {
+              "codec_type": "audio",
+              "codec_name": "aac",
+              "channels": 2,
+              "sample_rate": "48000"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-source-extra-subtitle",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            },
+            {
+              "codec_type": "subtitle"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-source-extra-audiobad",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            },
+            {
+              "codec_type": "audio",
+              "codec_name": "bad",
+              "channels": 2,
+              "sample_rate": "48000"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-source-extra-videoh264",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            },
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-width63",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 63,
+              "height": 48
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-height47",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 47
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-width400",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 400,
+              "height": 48
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-codec_namevp9",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "vp9",
+              "width": 64,
+              "height": 48
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-tags{'rotate': '90'}",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48,
+              "tags": {
+                "rotate": "90"
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-side_data_list[{'rotation': 90}]",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48,
+              "side_data_list": [
+                {
+                  "rotation": 90
+                }
+              ]
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-output-duration-1.25",
+      "operation": "video",
+      "expectedOk": true,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "1.25"
+        ]
+      ]
+    },
+    {
+      "id": "video-output-duration-1.251",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "1.251"
+        ]
+      ]
+    },
+    {
+      "id": "video-output-duration-0.75",
+      "operation": "video",
+      "expectedOk": true,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "0.75"
+        ]
+      ]
+    },
+    {
+      "id": "video-output-duration-0.749",
+      "operation": "video",
+      "expectedOk": false,
+      "set": [
+        [
+          "outputProbe.format.duration",
+          "0.749"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-success",
+      "operation": "audio-metadata",
+      "expectedOk": true
+    },
+    {
+      "id": "audio-metadata-duration-'1.'",
+      "operation": "audio-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "1."
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'1e0'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "1e0"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'0x1'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0x1"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-' 1 '",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          " 1 "
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'\\ufeff1'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "\ufeff1"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'.5'",
+      "operation": "audio-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          ".5"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-1",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-True",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-None",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'N/A'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "N/A"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'-1'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'Infinity'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "Infinity"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-duration-'0'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-profile-profileNone",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.profile",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-profile-maxDurationSeconds10",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxDurationSeconds",
+          "10"
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-profile-allowedContainers[]",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.allowedContainers",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "audio-metadata-profile-allowedContainersNone",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.allowedContainers",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-success",
+      "operation": "video-metadata",
+      "expectedOk": true
+    },
+    {
+      "id": "video-metadata-duration-'1.'",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "1."
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'1e0'",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "1e0"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'0x1'",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0x1"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-' 1 '",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          " 1 "
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'\\ufeff1'",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "\ufeff1"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'.5'",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          ".5"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-1",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-True",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-None",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'N/A'",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "N/A"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'-1'",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "-1"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'Infinity'",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "Infinity"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-duration-'0'",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          "0"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-profile-profileNone",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.profile",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-profile-maxDurationSeconds10",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxDurationSeconds",
+          "10"
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-profile-allowedContainers[]",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.allowedContainers",
+          []
+        ]
+      ]
+    },
+    {
+      "id": "video-metadata-profile-allowedContainersNone",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.allowedContainers",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-'1'",
+      "operation": "audio-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "1",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-'1.'",
+      "operation": "audio-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "1.",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-'1e0'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "1e0",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-'44100'",
+      "operation": "audio-metadata",
+      "expectedOk": true
+    },
+    {
+      "id": "audio-rate-'0xAC44'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "0xAC44",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-44100",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": 44100,
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-True",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": true,
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-None",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": null,
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-'N/A'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "N/A",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-rate-'48001'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "48001",
+              "channels": 2
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-stream-duration-'N/A'",
+      "operation": "audio-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2,
+              "duration": "N/A"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-stream-duration-'1.1'",
+      "operation": "audio-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2,
+              "duration": "1.1"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-stream-duration-'0'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2,
+              "duration": "0"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-stream-duration-'1e0'",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2,
+              "duration": "1e0"
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "audio-stream-duration-None",
+      "operation": "audio-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "index": 2,
+              "codec_type": "audio",
+              "codec_name": "pcm_s16le",
+              "sample_rate": "44100",
+              "channels": 2,
+              "duration": null
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-budget-0",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxFrames",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-budget-1",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxFrames",
+          1
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-budget-2",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "profile.maxFrames",
+          2
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-budget-3",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "profile.maxFrames",
+          3
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-budget-None",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxFrames",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-budget-'20'",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.maxFrames",
+          "20"
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-interval-0",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-interval-0.0001",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          0.0001
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-interval-0.0005",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          0.0005
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-interval-0.001",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          0.001
+        ]
+      ]
+    },
+    {
+      "id": "video-frame-interval-1",
+      "operation": "video-metadata",
+      "expectedOk": true
+    },
+    {
+      "id": "video-frame-interval-20",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          20
+        ]
+      ]
+    },
+    {
+      "id": "metadata-null-stream",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            null,
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "metadata-null-side-data",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48,
+              "side_data_list": [
+                null
+              ]
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "metadata-object-side-data",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48,
+              "side_data_list": {}
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "metadata-string-frame-interval",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          "1"
+        ]
+      ]
+    },
+    {
+      "id": "metadata-boolean-frame-interval",
+      "operation": "video-metadata",
+      "expectedOk": false,
+      "set": [
+        [
+          "profile.frameIntervalSeconds",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "metadata-valid-side-data-null",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48,
+              "side_data_list": null
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "metadata-valid-side-data-rotation",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.streams",
+          [
+            {
+              "codec_type": "video",
+              "codec_name": "h264",
+              "width": 64,
+              "height": 48,
+              "side_data_list": [
+                {
+                  "rotation": 90
+                }
+              ]
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "metadata-valid-numeric-duration-array",
+      "operation": "video-metadata",
+      "expectedOk": true,
+      "set": [
+        [
+          "sourceProbe.format.duration",
+          [
+            "1"
+          ]
+        ]
+      ]
+    }
+  ]
+}

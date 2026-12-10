@@ -7,7 +7,9 @@ license-file = "LICENSE"
 
 [dependencies]
 serde_json = "1"
-tokio = { version = "1", features = ["fs", "io-util", "process", "time"] }
+ryu-js = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "process", "time", "macros", "rt"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

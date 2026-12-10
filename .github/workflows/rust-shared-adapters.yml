@@ -4,11 +4,19 @@ on:
   pull_request:
     paths:
       - rust/**
+      - adapters/media-ffmpeg/**
+      - packages/processing/**
+      - scripts/verify-media-processor-rust-parity.mjs
+      - scripts/verify-media-native-rust-parity.mjs
       - .github/workflows/rust-shared-adapters.yml
   push:
     branches: [main]
     paths:
       - rust/**
+      - adapters/media-ffmpeg/**
+      - packages/processing/**
+      - scripts/verify-media-processor-rust-parity.mjs
+      - scripts/verify-media-native-rust-parity.mjs
       - .github/workflows/rust-shared-adapters.yml
 
 permissions:
@@ -29,3 +37,30 @@ jobs:
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-ffmpeg/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-image/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/integrations/vimeo/Cargo.toml
+
+  processor-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      TEST_FFMPEG_PATH: /usr/bin/ffmpeg
+      TEST_FFPROBE_PATH: /usr/bin/ffprobe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+      - run: npm ci
+      - run: npm run build --workspace @ubeeq/core --workspace @ubeeq/jobs --workspace @ubeeq/storage --workspace @ubeeq/processing --workspace @ubeeq/media-ffmpeg
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/adapters/media-ffmpeg/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/media-ffmpeg/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/media-ffmpeg/Cargo.toml -- -D warnings
+      - run: node scripts/verify-media-processor-rust-parity.mjs
+      - run: node scripts/verify-media-native-rust-parity.mjs
+      - name: Check the existing native Node contracts too
+        run: node --test adapters/media-ffmpeg/test/*.test.mjs

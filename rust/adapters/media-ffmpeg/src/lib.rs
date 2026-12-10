@@ -1,5 +1,8 @@
 //! FFmpeg process helpers for local MP4, QuickTime, and Matroska media.
 
+pub mod processing;
+pub mod tools;
+
 use serde_json::Value;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command};
