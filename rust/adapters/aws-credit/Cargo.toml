@@ -1,0 +1,15 @@
+[package]
+name = "ubeeq-aws-credit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ubeeq-credit-reservations = { path = "../../packages/credit-reservations" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
+regex = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
