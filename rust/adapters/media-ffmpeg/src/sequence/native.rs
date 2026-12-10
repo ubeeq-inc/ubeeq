@@ -1,0 +1,186 @@
+//! Native command boundary for owned sequence attempts. No shell or downloaded
+//! executable is used; stdout/stderr are drained concurrently with fixed bounds.
+use super::{SequenceTools, Tool};
+use crate::Error;
+use std::{ffi::OsString, path::PathBuf, process::Stdio, time::Duration};
+use tokio::{io::AsyncReadExt, process::Command};
+#[derive(Debug)]
+pub struct CommandError {
+    pub message: String,
+    pub stderr: Vec<u8>,
+}
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+impl std::error::Error for CommandError {}
+#[derive(Clone)]
+pub struct NativeSequenceTools {
+    ffmpeg: PathBuf,
+    ffprobe: PathBuf,
+    timeout: Duration,
+    #[cfg(test)]
+    spawn_pid: Option<std::sync::Arc<std::sync::atomic::AtomicU32>>,
+}
+impl NativeSequenceTools {
+    /// Executable paths and timeout come from trusted host composition. Source
+    /// assets never supply paths or arguments. A host must qualify these tools.
+    pub fn new(ffmpeg: PathBuf, ffprobe: PathBuf, timeout_ms: u64) -> Result<Self, Error> {
+        if ffmpeg.as_os_str().is_empty() || ffprobe.as_os_str().is_empty() || timeout_ms == 0 {
+            return Err("Configured sequence tools and a bounded timeout are required".into());
+        }
+        Ok(Self {
+            ffmpeg,
+            ffprobe,
+            timeout: Duration::from_millis(timeout_ms),
+            #[cfg(test)]
+            spawn_pid: None,
+        })
+    }
+}
+impl SequenceTools for NativeSequenceTools {
+    async fn execute(&self, tool: Tool, args: &[OsString]) -> Result<Vec<u8>, CommandError> {
+        let path = match tool {
+            Tool::Probe => &self.ffprobe,
+            Tool::Encode => &self.ffmpeg,
+        };
+        let mut child = Command::new(path)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| CommandError {
+                message: format!("Could not start sequence tool: {e}"),
+                stderr: Vec::new(),
+            })?;
+        #[cfg(test)]
+        if let Some(pid) = &self.spawn_pid {
+            pid.store(
+                child.id().expect("spawned child ID"),
+                std::sync::atomic::Ordering::Release,
+            );
+        }
+        let stdout = child.stdout.take().expect("piped stdout");
+        let stderr = child.stderr.take().expect("piped stderr");
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let run = async {
+            tokio::try_join!(capture(stdout, &mut out), capture(stderr, &mut err))?;
+            if !child.wait().await?.success() {
+                return Err::<(), Error>("Sequence tool failed".into());
+            }
+            Ok(())
+        };
+        match tokio::time::timeout(self.timeout, run).await {
+            Ok(Ok(())) => Ok(out),
+            result => {
+                let _ = child.kill().await;
+                Err(CommandError {
+                    message: match result {
+                        Ok(Err(e)) => e.to_string(),
+                        Err(_) => "Sequence tool timed out".into(),
+                        _ => unreachable!(),
+                    },
+                    stderr: err,
+                })
+            }
+        }
+    }
+}
+async fn capture(
+    mut stream: impl tokio::io::AsyncRead + Unpin,
+    buffer: &mut Vec<u8>,
+) -> Result<(), Error> {
+    const LIMIT: usize = 1024 * 1024;
+    let mut chunk = [0; 8192];
+    loop {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            return Ok(());
+        }
+        let available = LIMIT - buffer.len();
+        buffer.extend_from_slice(&chunk[..read.min(available)]);
+        if read > available {
+            return Err("Sequence tool output exceeds buffer limit".into());
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    fn script(body: &str) -> (tempfile::TempDir, NativeSequenceTools, PathBuf) {
+        let root = crate::attempt::directory("sequence-command-test-", None).unwrap();
+        let path = root.path().join("tool");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let tools = NativeSequenceTools::new(path.clone(), path.clone(), 5000).unwrap();
+        (root, tools, path)
+    }
+    #[tokio::test]
+    async fn concurrent_pipes_are_bounded_individually() {
+        let (_root, tools, _) = script("head -c 600000 /dev/zero; head -c 600000 /dev/zero >&2");
+        assert_eq!(tools.execute(Tool::Probe, &[]).await.unwrap().len(), 600000);
+        for fd in [1, 2] {
+            let (_root, tools, _) = script(&format!("head -c 1048577 /dev/zero >&{fd}"));
+            let error = tools.execute(Tool::Probe, &[]).await.unwrap_err();
+            assert!(error.message.contains("buffer limit"));
+            assert!(error.stderr.len() <= 1024 * 1024);
+        }
+    }
+    #[tokio::test]
+    async fn failure_preserves_stderr_for_the_explicit_parser_fence() {
+        let (_root, tools, _) = script(
+            "printf '%s\\n' \"Unrecognized option '/filter_complex'.\" 'Error splitting the argument list: Option not found' >&2; exit 7",
+        );
+        let error = tools.execute(Tool::Encode, &[]).await.unwrap_err();
+        assert!(super::super::legacy_rejection(&error.stderr));
+    }
+    async fn gone(pid: &str) -> bool {
+        for _ in 0..100 {
+            if !Command::new("/bin/kill")
+                .args(["-0", pid])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await
+                .unwrap()
+                .success()
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+    #[tokio::test]
+    async fn cancellation_kills_the_started_native_process() {
+        let (_root, tools, path) = script("printf '%s' \"$$\" > \"$0.pid\"; exec /bin/sleep 30");
+        let marker = path.with_extension("pid");
+        let mut future = Box::pin(tools.execute(Tool::Encode, &[]));
+        let pid=tokio::time::timeout(Duration::from_secs(5),async{
+            loop{tokio::select!{r=&mut future=>panic!("tool ended before cancellation: {r:?}"),_ = tokio::time::sleep(Duration::from_millis(10))=>{if let Ok(pid)=tokio::fs::read_to_string(&marker).await{break pid;}}}}
+        }).await.unwrap();
+        assert!(pid.parse::<u32>().unwrap() > 1);
+        drop(future);
+        assert!(gone(&pid).await);
+    }
+    #[tokio::test]
+    async fn execution_timeout_kills_and_reaps_the_native_process() {
+        let (_root, mut tools, _) = script("exec /bin/sleep 30");
+        let pid = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        tools.spawn_pid = Some(pid.clone());
+        tools.timeout = Duration::from_millis(100);
+        let error = tools.execute(Tool::Encode, &[]).await.unwrap_err();
+        assert!(error.message.contains("timed out"));
+        // Observe the actual Child ID rather than assuming the shell writes a
+        // marker before a valid execution timeout can expire during startup.
+        let pid = pid.load(std::sync::atomic::Ordering::Acquire);
+        assert!(pid > 1);
+        assert!(gone(&pid.to_string()).await);
+    }
+}

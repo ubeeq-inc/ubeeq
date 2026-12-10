@@ -3,6 +3,7 @@
 mod attempt;
 pub mod processing;
 pub mod reviewed_tools;
+pub mod sequence;
 pub mod tools;
 
 use serde_json::Value;

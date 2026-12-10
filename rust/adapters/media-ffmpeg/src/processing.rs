@@ -61,14 +61,14 @@ impl ProcessedMedia {
 fn fail<T>(message: &'static str) -> Result<T, Error> {
     Err(message.into())
 }
-fn js_space(c: char) -> bool {
+pub(crate) fn js_space(c: char) -> bool {
     matches!(c,'\u{0009}'..='\u{000d}'|'\u{0020}'|'\u{00a0}'|'\u{1680}'|'\u{2000}'..='\u{200a}'|'\u{2028}'|'\u{2029}'|'\u{202f}'|'\u{205f}'|'\u{3000}'|'\u{feff}')
 }
 fn nonempty(v: &Value) -> bool {
     v.as_str()
         .is_some_and(|s| !s.trim_matches(js_space).is_empty())
 }
-fn truthy(v: &Value) -> bool {
+pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -77,7 +77,7 @@ fn truthy(v: &Value) -> bool {
         _ => true,
     }
 }
-fn number(v: &Value) -> f64 {
+pub(crate) fn number(v: &Value) -> f64 {
     match v {
         Value::Null => 0.,
         Value::Bool(v) => u8::from(*v) as f64,
@@ -130,7 +130,7 @@ fn number(v: &Value) -> f64 {
         _ => f64::NAN,
     }
 }
-fn safe(v: &Value, min: f64) -> bool {
+pub(crate) fn safe(v: &Value, min: f64) -> bool {
     v.as_f64().is_some_and(|v| {
         v.is_finite() && v.fract() == 0. && v >= min && v <= 9_007_199_254_740_991.
     })
