@@ -88,3 +88,7 @@ DynamoDB Local tables. This is component evidence. Linux consumer qualification,
 complete failure/race/max-transaction/paging coverage, configured factories and
 real downstream handlers are still required before application parity or Node
 removal can be claimed. No availability or deployment capability is upgraded.
+
+SDK read failures retain their service class as well as the existing opaque SDK
+message. They never set the accepting-write conflict flag: a failed observation
+cannot establish a successful conditional transition or justify replay evidence.

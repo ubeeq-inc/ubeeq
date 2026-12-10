@@ -105,7 +105,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                 .set_exclusive_start_key(cursor)
                 .send()
                 .await
-                .map_err(|e| Error::invalid(e.to_string()))?;
+                .map_err(read_error)?;
             for item in page.items.unwrap_or_default() {
                 let row = document::document(item)?;
                 if row["PK"] != pk || !row["SK"].is_string() || !seen.insert(row["SK"].clone()) {

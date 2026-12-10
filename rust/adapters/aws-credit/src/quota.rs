@@ -10,7 +10,7 @@ mod evidence;
 mod migration;
 mod owned_removal;
 mod removal;
-use super::{AwsLedger, Policy as CreditPolicy, document, scope_key};
+use super::{AwsLedger, Policy as CreditPolicy, document, read_error, scope_key};
 use aws_sdk_dynamodb::{Client, error::ProvideErrorMetadata};
 use data::*;
 pub use removal::{PreparedRemoval, RemovalCapture, RemovalPin};
@@ -171,7 +171,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             .consistent_read(true)
             .send()
             .await
-            .map_err(|e| Error::invalid(e.to_string()))?;
+            .map_err(read_error)?;
         r.item.map(document::document).transpose()
     }
     fn put(&self, v: Value, previous: Option<&Value>) -> Value {

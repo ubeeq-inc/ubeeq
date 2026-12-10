@@ -6,10 +6,26 @@ mod document;
 mod evidence;
 pub mod guards;
 pub mod quota;
-use aws_sdk_dynamodb::Client;
+use aws_sdk_dynamodb::{
+    Client,
+    error::{ProvideErrorMetadata, SdkError},
+};
 use serde_json::{Value, json};
 use std::{cmp::Ordering, collections::HashSet, sync::Arc};
 use ubeeq_credit_reservations::{Error, Ledger, Limits, Result, canonical::hash, scope_of};
+
+/// A failed observation never proves an accepting write conflict. Retain the
+/// actual SDK service class without upgrading it into replay/readback evidence.
+fn read_error<E: ProvideErrorMetadata>(e: SdkError<E>) -> Error {
+    Error {
+        message: e.to_string(),
+        conflict: false,
+        service_code: e
+            .as_service_error()
+            .and_then(|e| e.code())
+            .map(str::to_owned),
+    }
+}
 
 /// Validate the host's complete lot/event contract. Implementations must check
 /// scoped fields, safe counters, timestamps, status and immutable grant fields.
@@ -67,7 +83,7 @@ impl<P: Policy> AwsLedger<P> {
             .consistent_read(true)
             .send()
             .await
-            .map_err(|e| Error::invalid(e.to_string()))?;
+            .map_err(read_error)?;
         r.item.map(document::document).transpose()
     }
     fn put(&self, scope: &Value, sk: &str, mut value: Value) -> Result<Value> {
@@ -257,7 +273,7 @@ impl<P: Policy> Ledger for AwsLedger<P> {
                 .set_exclusive_start_key(cursor)
                 .send()
                 .await
-                .map_err(|e| Error::invalid(e.to_string()))?;
+                .map_err(read_error)?;
             for item in r.items.unwrap_or_default() {
                 let item = document::document(item)?;
                 let sk = format!("LOT#{}", string(&item, "lotId")?);

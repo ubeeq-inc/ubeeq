@@ -430,3 +430,33 @@ async fn unknown_inventory_guard_response_cannot_mint_removal_capture() {
     assert_eq!(requests.try_iter().count(), 7);
     server.join().unwrap();
 }
+
+#[tokio::test]
+async fn failed_quota_observations_retain_service_class_without_acceptance_evidence() {
+    for code in ["InternalServerError", "TransactionCanceledException"] {
+        let (client, requests, server) = endpoint(vec![(
+            if code == "InternalServerError" {
+                500
+            } else {
+                400
+            },
+            json!({"__type":code,"message":"synthetic failed observation"}),
+        )]);
+        let q = quota(
+            client,
+            QuotaPolicy {
+                current: quota_policy(),
+                mutate: None,
+            },
+        );
+        let e = q.capture_financial_issue("creator").await.err().unwrap();
+        assert_eq!(e.service_code.as_deref(), Some(code));
+        assert!(
+            !e.conflict,
+            "A failed read is never accepting-write conflict evidence"
+        );
+        assert_eq!(requests.recv().unwrap()["ConsistentRead"], true);
+        assert_eq!(requests.try_iter().count(), 0);
+        server.join().unwrap();
+    }
+}
