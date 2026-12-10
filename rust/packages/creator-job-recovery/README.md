@@ -39,3 +39,20 @@ when recording a factual failure, then runs physical/financial recovery. Queue
 type, retry choices and interruption codes remain injected server policy. A host
 with Native authoring repair must follow this with its actual configured hook.
 No render, actor/source authority or complete worker readiness is added here.
+
+The additive `execution` module implements the original durable worker control
+flow: repair before leasing, current actor/access/hold phases, running intent
+before quota, current admission, artifact recovery before another render,
+pre-dispatch execution checks, atomic accepted job/outbox/audit effects, ambiguous
+commit readback, factual failure closure and settlement before acknowledgement.
+It reuses the same original records, fingerprints and recovery ports. A failed
+settlement or queue acknowledgement never enters the render/refund path.
+
+`Runtime` supplies the actual current domain authority and source/render/Native
+services. Native scopes must enlist their current evidence in the passed actual
+host transaction, and the actual service must implement monitored file/custody
+publication and import acceptance; an unavailable service cannot return a ready
+receipt. Provider/source execution, lifecycle ownership and configured factories
+are not supplied by this protocol. The constructor establishes no readiness.
+Hosts must independently compare the complete real runtime before enabling it or
+removing their retained backend. Existing recovery-only ports are unchanged.
