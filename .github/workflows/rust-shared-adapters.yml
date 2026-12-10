@@ -37,6 +37,28 @@ permissions:
   contents: read
 
 jobs:
+  credit-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Test the locked financial contracts and actual SDK witnesses
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/credit-contracts-target"
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/credit-reservations/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-credit/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/credit-reservations/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-credit/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/credit-reservations/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-credit/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/credit-reservations/Cargo.toml -- -D warnings
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-credit/Cargo.toml -- -D warnings
   storage-parity:
     runs-on: ubuntu-latest
     timeout-minutes: 30
