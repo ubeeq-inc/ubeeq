@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-aws-identity"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+aws-sdk-cognitoidentityprovider = { version = "=1.153.0", default-features = false, features = ["rt-tokio", "default-https-client"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ryu-js = "1"
+time = { version = "0.3", features = ["formatting", "parsing", "large-dates"] }
+tokio = { version = "1", features = ["macros", "rt"] }

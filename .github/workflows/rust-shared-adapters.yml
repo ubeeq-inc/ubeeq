@@ -37,6 +37,35 @@ permissions:
   contents: read
 
 jobs:
+  current-account-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-identity/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-identity/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-identity/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-identity/Cargo.toml -- -D warnings
+      - name: Compare current accounts and authorization subjects through both real SDKs
+        run: node adapters/aws/scripts/verify-current-account-rust-parity.mjs
+        env:
+          CURRENT_ACCOUNT_RECEIPT: ${{ runner.temp }}/current-account-parity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: current-account-parity
+          path: ${{ runner.temp }}/current-account-parity.json
+          if-no-files-found: error
   job-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20

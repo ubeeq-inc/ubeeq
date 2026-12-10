@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Keep native media qualification on an explicit supported package environment.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     services:
       dynamodb:
