@@ -1,0 +1,21 @@
+[package]
+name = "ubeeq-aws-storage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ryu-js = "1"
+base64 = "0.22"
+sha2 = "0.11.3"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+ubeeq-storage = { path = "../../packages/storage" }
+
+[dev-dependencies]
+aws-credential-types = "1"

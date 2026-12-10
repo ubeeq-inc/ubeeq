@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-storage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.11.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+tokio = { version = "1", features = ["macros", "rt"] }

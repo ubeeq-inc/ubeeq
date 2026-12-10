@@ -112,32 +112,49 @@ async fn capture(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     fn script(body: &str) -> (tempfile::TempDir, NativeSequenceTools, PathBuf) {
         let root = crate::attempt::directory("sequence-command-test-", None).unwrap();
         let path = root.path().join("tool");
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let tools = NativeSequenceTools::new(path.clone(), path.clone(), 5000).unwrap();
+        // Parallel process creation can briefly inherit another test's writable
+        // fixture descriptor before exec closes it. Executing that new file on
+        // Linux then fails with ETXTBSY. Use the installed interpreter as the
+        // executable and the closed fixture as an ordinary read-only argument.
+        // Production tool execution and all output/lifetime assertions stay the
+        // same; no spawn failure is retried or accepted by the test.
+        let tools = NativeSequenceTools::new("/bin/sh".into(), "/bin/sh".into(), 5000).unwrap();
         (root, tools, path)
     }
     #[tokio::test]
     async fn concurrent_pipes_are_bounded_individually() {
-        let (_root, tools, _) = script("head -c 600000 /dev/zero; head -c 600000 /dev/zero >&2");
-        assert_eq!(tools.execute(Tool::Probe, &[]).await.unwrap().len(), 600000);
+        let (_root, tools, path) = script("head -c 600000 /dev/zero; head -c 600000 /dev/zero >&2");
+        assert_eq!(
+            tools
+                .execute(Tool::Probe, &[path.into_os_string()])
+                .await
+                .unwrap()
+                .len(),
+            600000
+        );
         for fd in [1, 2] {
-            let (_root, tools, _) = script(&format!("head -c 1048577 /dev/zero >&{fd}"));
-            let error = tools.execute(Tool::Probe, &[]).await.unwrap_err();
+            let (_root, tools, path) = script(&format!("head -c 1048577 /dev/zero >&{fd}"));
+            let error = tools
+                .execute(Tool::Probe, &[path.into_os_string()])
+                .await
+                .unwrap_err();
             assert!(error.message.contains("buffer limit"));
             assert!(error.stderr.len() <= 1024 * 1024);
         }
     }
     #[tokio::test]
     async fn failure_preserves_stderr_for_the_explicit_parser_fence() {
-        let (_root, tools, _) = script(
+        let (_root, tools, path) = script(
             "printf '%s\\n' \"Unrecognized option '/filter_complex'.\" 'Error splitting the argument list: Option not found' >&2; exit 7",
         );
-        let error = tools.execute(Tool::Encode, &[]).await.unwrap_err();
+        let error = tools
+            .execute(Tool::Encode, &[path.into_os_string()])
+            .await
+            .unwrap_err();
         assert!(super::super::legacy_rejection(&error.stderr));
     }
     async fn gone(pid: &str) -> bool {
@@ -161,7 +178,8 @@ mod tests {
     async fn cancellation_kills_the_started_native_process() {
         let (_root, tools, path) = script("printf '%s' \"$$\" > \"$0.pid\"; exec /bin/sleep 30");
         let marker = path.with_extension("pid");
-        let mut future = Box::pin(tools.execute(Tool::Encode, &[]));
+        let args = [path.into_os_string()];
+        let mut future = Box::pin(tools.execute(Tool::Encode, &args));
         let pid=tokio::time::timeout(Duration::from_secs(5),async{
             loop{tokio::select!{r=&mut future=>panic!("tool ended before cancellation: {r:?}"),_ = tokio::time::sleep(Duration::from_millis(10))=>{if let Ok(pid)=tokio::fs::read_to_string(&marker).await{break pid;}}}}
         }).await.unwrap();
@@ -171,11 +189,14 @@ mod tests {
     }
     #[tokio::test]
     async fn execution_timeout_kills_and_reaps_the_native_process() {
-        let (_root, mut tools, _) = script("exec /bin/sleep 30");
+        let (_root, mut tools, path) = script("exec /bin/sleep 30");
         let pid = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         tools.spawn_pid = Some(pid.clone());
         tools.timeout = Duration::from_millis(100);
-        let error = tools.execute(Tool::Encode, &[]).await.unwrap_err();
+        let error = tools
+            .execute(Tool::Encode, &[path.into_os_string()])
+            .await
+            .unwrap_err();
         assert!(error.message.contains("timed out"));
         // Observe the actual Child ID rather than assuming the shell writes a
         // marker before a valid execution timeout can expire during startup.
