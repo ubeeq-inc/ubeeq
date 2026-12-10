@@ -94,8 +94,22 @@ impl Reader {
                     None,
                 ));
             }
-            body.try_reserve(chunk.len())
-                .map_err(|_| Error::protocol("The object body could not be collected."))?;
+            let needed = body
+                .len()
+                .checked_add(chunk.len())
+                .ok_or_else(|| Error::protocol("The object body could not be collected."))?;
+            if needed > body.capacity() {
+                // Retain amortized growth without allowing Vec's minimum or
+                // geometric allocation to exceed the captured allowance.
+                let capacity = body
+                    .capacity()
+                    .saturating_mul(2)
+                    .max(8)
+                    .max(needed)
+                    .min(usize::try_from(ceiling).unwrap_or(usize::MAX));
+                body.try_reserve_exact(capacity - body.len())
+                    .map_err(|_| Error::protocol("The object body could not be collected."))?;
+            }
             body.extend_from_slice(&chunk);
         }
         object["byteLength"] = json!(body.len());
@@ -151,6 +165,7 @@ mod tests {
         let (result, request) = read(3).await;
         let result = result.unwrap();
         assert_eq!(result.body, b"abc");
+        assert!(result.body.capacity() <= 3);
         assert_eq!(result.object["bucket"], "physical");
         assert_eq!(result.object["versionId"], "owned+version");
         assert_eq!(result.object["checksum"], "provider-metadata");
