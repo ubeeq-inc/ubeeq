@@ -13,6 +13,12 @@ receives the path. This makes queued bytes visible to the separately opening
 process and surfaces deferred write errors; it does not require disk fsync for
 transient scratch files.
 
+The existing owned `render` entry point remains available. The additive
+`render_refs` entry point accepts `SourceRef` buffers borrowed for the complete
+render lifetime, so repeated clips can reuse verified bytes without copying a
+large source buffer. It preserves clip order, source staging, validation,
+command behavior and attempt cleanup. Borrowing grants no source authority.
+
 The output contract is `bytes`, `mimeType: video/mp4`, `width`, `height` and
 `durationSeconds`. Native callers consume `Rendered` directly; `to_json` exposes
 byte arrays for differential qualification. `Composition::capture` and `compile`

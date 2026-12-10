@@ -7,6 +7,7 @@ use ubeeq_runtime_contracts::identity::fingerprint;
 pub use ubeeq_runtime_contracts::{Error, Result};
 pub mod execution;
 pub mod queue_intents;
+pub mod sources;
 
 /// Server-owned processing-consumption policy. Byte evidence always comes from
 /// the actual recovered artifact and the stored original job identity.
