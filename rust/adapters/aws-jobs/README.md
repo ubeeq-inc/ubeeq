@@ -1,0 +1,19 @@
+# DynamoDB JSON job queue
+
+A fixed-client/table SDK store for `ubeeq-durable-jobs`, using the original
+`durableJobs#<id>` / `record` envelope and original full job values. No alternate
+compact schema or financial records are introduced. It preserves the original
+repository index pagination, accepting revision/claim/lease conditions and exact
+JSON attribute budgeting. Binary/set payloads outside this JSON profile are not
+converted to invented JSON envelopes. Unsupported original evidence fails closed.
+
+Construction binds operational resources only. It proves no account ownership,
+Creator role, source access, native runtime readiness or permission to publish.
+The caller must supply an actual owned host client; wakeup transports are injected.
+
+A captured lease can form a native transaction condition only through the exact
+same `DynamoJobs` object. A second store with identical addresses is rejected.
+The condition retains the actual current revision and complete original job.
+The host must combine this with its own current actor/source/safety/financial
+conditions in one same-client accepting transaction, and poison that transaction
+if enlistment fails. Returning a condition is not configured-host qualification.
