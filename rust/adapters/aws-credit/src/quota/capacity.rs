@@ -105,9 +105,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         let baseline = hash(
             &json!({"kind":kind,"usedBytes":input["usedBytes"],"proofId":input["proofId"],"scope":scope,"creatorId":creator,"period":period}),
         );
-        if p.get("capacityBaselineHashes")
-            .is_some_and(|b| b[kind] != baseline)
-        {
+        if truthy_field(&p, "capacityBaselineHashes").is_some_and(|b| b[kind] != baseline) {
             return Err(Error::invalid("CAPACITY_BASELINE_RECONCILIATION_REQUIRED"));
         }
         let prove = |saved: Option<&Value>| -> Result<()> {
@@ -249,7 +247,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         if snapshot["delivery"].is_null() {
             return Err(Error::invalid("CAPACITY_BASELINE_REQUIRED"));
         }
-        if p.get("capacityBaselineHashes").is_some_and(|b| {
+        if truthy_field(&p, "capacityBaselineHashes").is_some_and(|b| {
             snapshot["storage"]["baselineHash"] != b["storage"]
                 || snapshot["delivery"]["baselineHash"] != b["delivery"]
         }) {
@@ -266,7 +264,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                 creator,
                 &p["scope"],
                 &p["deliveryPeriod"],
-                p.get("capacityBaselineHashes"),
+                truthy_field(&p, "capacityBaselineHashes"),
             )
             .await?;
         let (used, reserved, _) = self.delivery_budget(creator, &p, &delivery).await?;

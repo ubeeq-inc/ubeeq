@@ -1,5 +1,5 @@
 use super::*;
-fn removal_identity(v: &Value) -> bool {
+pub(super) fn removal_identity(v: &Value) -> bool {
     if !v.is_object() || !v["home"].is_object() {
         return false;
     }
@@ -63,7 +63,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                 "The actual regional quota admission/removal control requires reconciliation",
             ));
         }
-        if let Some(s) = v.get("financialScope") {
+        if let Some(s) = truthy_field(&v, "financialScope") {
             scope_key(s)?;
         }
         Ok(Some(v))

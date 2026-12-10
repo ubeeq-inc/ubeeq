@@ -1,5 +1,19 @@
 use super::*;
 impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
+    /// Captures the old admission revision BEFORE resolving current policy.
+    /// The downstream writer must keep every returned condition in its final
+    /// financial transaction, in addition to its own payment/owner authority.
+    pub async fn financial_routing(&self, creator: &str) -> Result<Value> {
+        self.require_financial_ledger(&self.financial_binding())?;
+        let issue = self.capture_financial_issue(creator).await?;
+        if issue["allowed"] != true {
+            return Err(Error::invalid("CREATOR_FINANCIAL_REMOVAL_PINNED"));
+        }
+        let p = self.policy(creator, None).await?;
+        let mut guards = self.guards(&p["guards"])?;
+        guards.extend(issue["guards"].as_array().unwrap().clone());
+        Ok(json!({"scope":p["scope"],"guards":guards}))
+    }
     pub async fn capture_financial_issue(&self, creator: &str) -> Result<Value> {
         if !id(creator) || self.region().is_err() {
             return Err(Error::invalid(
@@ -99,7 +113,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             else {
                 return Ok(denied("QUOTA_RESERVATION_UNAVAILABLE"));
             };
-            let expected = p.get("capacityBaselineHashes").map(|b| {
+            let expected = truthy_field(&p, "capacityBaselineHashes").map(|b| {
                 let mut e = json!({"storage":b["storage"]});
                 if same(&r["period"], &p["deliveryPeriod"]) {
                     e["delivery"] = b["delivery"].clone();
@@ -129,17 +143,16 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             {
                 return Ok(denied("STORAGE_QUOTA_EXCEEDED"));
             }
-            let active = if p.get("deliveryBudget").is_none_or(Value::is_null)
-                || same(&r["period"], &p["deliveryPeriod"])
-            {
-                delivery.clone()
-            } else {
-                self.counter(creator, scope, "delivery", &p["deliveryPeriod"])
-                    .await?
-                    .ok_or_else(|| Error::invalid("CAPACITY_BASELINE_REQUIRED"))?
-            };
-            if p.get("capacityBaselineHashes").is_some_and(|b| {
-                (p.get("deliveryBudget").is_some() || same(&r["period"], &p["deliveryPeriod"]))
+            let active =
+                if !truthy(&p["deliveryBudget"]) || same(&r["period"], &p["deliveryPeriod"]) {
+                    delivery.clone()
+                } else {
+                    self.counter(creator, scope, "delivery", &p["deliveryPeriod"])
+                        .await?
+                        .ok_or_else(|| Error::invalid("CAPACITY_BASELINE_REQUIRED"))?
+                };
+            if truthy_field(&p, "capacityBaselineHashes").is_some_and(|b| {
+                (truthy(&p["deliveryBudget"]) || same(&r["period"], &p["deliveryPeriod"]))
                     && active["baselineHash"] != b["delivery"]
             }) {
                 return Err(Error::invalid("CAPACITY_BASELINE_RECONCILIATION_REQUIRED"));

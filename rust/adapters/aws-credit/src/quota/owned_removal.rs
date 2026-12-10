@@ -149,7 +149,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             let at = self.now()?;
             if counter.as_ref().is_none_or(|c| {
                 c["usedBytes"].as_f64() < input["storageBytesRemoved"].as_f64()
-                    || p.get("capacityBaselineHashes")
+                    || truthy_field(&p, "capacityBaselineHashes")
                         .is_some_and(|b| c["baselineHash"] != b["storage"])
             }) || input["observedAt"].as_str() > at.as_str()
             {

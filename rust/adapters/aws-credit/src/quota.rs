@@ -2,17 +2,20 @@
 //! server-owned authority and protected policy guards, never request assertions.
 //! This component does not establish principal/account/Creator/home ownership.
 mod admission;
+mod cancellation;
 mod capacity;
 mod closure;
 mod data;
 mod evidence;
 mod migration;
 mod owned_removal;
+mod removal;
 use super::{AwsLedger, Policy as CreditPolicy, document, scope_key};
 use aws_sdk_dynamodb::{Client, error::ProvideErrorMetadata};
 use data::*;
+pub use removal::{PreparedRemoval, RemovalCapture, RemovalPin};
 use serde_json::{Value, json};
-use std::future::Future;
+use std::{future::Future, sync::Arc};
 use ubeeq_credit_reservations::{
     Error, Ledger, Limits, Reservations, Result, canonical::hash, scope_of,
 };
@@ -21,6 +24,10 @@ use ubeeq_credit_reservations::{
 pub trait Policy {
     /// Preserve the host's locale-aware stable event/inventory ordering.
     fn compare(&self, a: &str, b: &str) -> std::cmp::Ordering;
+    /// Host policy for resolving remaining grants during Creator removal.
+    /// The adapter supplies a fully validated actual lot and observation time.
+    /// Provider/source classes and product-specific resolution rules stay here.
+    fn removal_lot_blockers(&self, lot: &Value, now: &str) -> Result<Vec<Value>>;
     fn resolve(
         &self,
         creator: &str,
@@ -34,6 +41,30 @@ pub struct Configuration {
     pub instance: String,
     pub region: String,
 }
+/// An actual borrowed financial ledger from one fixed quota adapter. Its native
+/// identity cannot be recreated from client settings or serializable addresses.
+/// This binding establishes consistency only; it conveys no spend authority.
+pub struct FinancialBinding<'a, C> {
+    owner: &'a Arc<()>,
+    ledger: &'a AwsLedger<C>,
+    credits_table: &'a str,
+    instance: &'a str,
+    region: &'a str,
+}
+impl<'a, C> FinancialBinding<'a, C> {
+    pub fn ledger(&self) -> &'a AwsLedger<C> {
+        self.ledger
+    }
+    pub fn credits_table(&self) -> &'a str {
+        self.credits_table
+    }
+    pub fn instance(&self) -> &'a str {
+        self.instance
+    }
+    pub fn region(&self) -> &'a str {
+        self.region
+    }
+}
 pub struct Quota<C, P, N> {
     client: Client,
     credits: Reservations<AwsLedger<C>>,
@@ -43,6 +74,7 @@ pub struct Quota<C, P, N> {
     region: String,
     resolver: P,
     clock: N,
+    owner: Arc<()>,
 }
 impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
     pub fn new(
@@ -84,7 +116,32 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             region,
             resolver,
             clock,
+            owner: Arc::new(()),
         })
+    }
+    /// Downstream incoming financial writers must borrow this exact ledger,
+    /// alongside their own owner/payment authorization and routing conditions.
+    pub fn financial_binding(&self) -> FinancialBinding<'_, C> {
+        FinancialBinding {
+            owner: &self.owner,
+            ledger: self.credits.ledger(),
+            credits_table: &self.credits_table,
+            instance: &self.instance,
+            region: &self.region,
+        }
+    }
+    pub fn require_financial_ledger(&self, binding: &FinancialBinding<'_, C>) -> Result<()> {
+        if !Arc::ptr_eq(&self.owner, binding.owner)
+            || !std::ptr::eq(self.credits.ledger(), binding.ledger)
+            || self.credits_table != binding.credits_table
+            || self.instance != binding.instance
+            || self.region != binding.region
+        {
+            return Err(Error::invalid(
+                "Credit delivery and quota must use the same fixed regional financial ledger.",
+            ));
+        }
+        Ok(())
     }
     fn now(&self) -> Result<Value> {
         let v = json!((self.clock)());
@@ -211,9 +268,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         }
         required(&p["storageLimitBytes"], false)?;
         required(&p["deliveryLimitBytes"], false)?;
-        if let Some(b) = p
-            .get("deliveryBudget")
-            .filter(|b| !b.is_null() && **b != false)
+        if let Some(b) = truthy_field(&p, "deliveryBudget")
             && (!valid_period(&b["priorPeriod"])
                 || b["priorPeriod"]["end"] != p["deliveryPeriod"]["start"]
                 || b["priorPeriod"]["key"] == p["deliveryPeriod"]["key"]
@@ -221,7 +276,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         {
             return Err(Error::invalid("Invalid shared delivery budget"));
         }
-        if p.get("capacityBaselineHashes")
+        if truthy_field(&p, "capacityBaselineHashes")
             .is_some_and(|h| !h.is_null() && (!hex(&h["storage"]) || !hex(&h["delivery"])))
         {
             return Err(Error::invalid(
@@ -276,7 +331,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             s.ok_or_else(|| Error::invalid("CAPACITY_BASELINE_REQUIRED"))?,
             d.ok_or_else(|| Error::invalid("CAPACITY_BASELINE_REQUIRED"))?,
         );
-        if expected.is_some_and(|e| {
+        if expected.filter(|e| truthy(e)).is_some_and(|e| {
             s["baselineHash"] != e["storage"]
                 || (e.get("delivery").is_some() && d["baselineHash"] != e["delivery"])
         }) {
@@ -293,7 +348,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         p: &Value,
         current: &Value,
     ) -> Result<(i128, i128, Option<Value>)> {
-        if p.get("deliveryBudget").is_none_or(Value::is_null) {
+        if !truthy(&p["deliveryBudget"]) {
             return Ok((
                 count(current, "usedBytes")?,
                 count(current, "reservedBytes")?,
@@ -373,7 +428,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                     creator,
                     scope,
                     &p["deliveryPeriod"],
-                    p.get("capacityBaselineHashes"),
+                    truthy_field(&p, "capacityBaselineHashes"),
                 )
                 .await?;
             if count(&a, "storage")? > 0
@@ -522,7 +577,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                     .and_then(|v| v.get("delivery"))
                     .cloned();
             }
-            let expected = p.get("capacityBaselineHashes").map(|b| {
+            let expected = truthy_field(&p, "capacityBaselineHashes").map(|b| {
                 let mut e = json!({"storage":b["storage"]});
                 if same(&saved["period"], &p["deliveryPeriod"]) {
                     e["delivery"] = b["delivery"].clone();

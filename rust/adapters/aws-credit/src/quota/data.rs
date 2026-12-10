@@ -1,6 +1,18 @@
 use super::*;
 use time::{Date, Month};
 pub(super) const MAX: i128 = 9_007_199_254_740_991;
+pub(super) fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(v) => *v,
+        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+pub(super) fn truthy_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    v.get(key).filter(|v| truthy(v))
+}
 pub(super) fn identifier(v: &Value) -> bool {
     v.as_str().is_some_and(id)
 }
