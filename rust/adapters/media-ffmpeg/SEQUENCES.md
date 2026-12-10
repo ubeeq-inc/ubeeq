@@ -8,6 +8,10 @@ Each call owns source buffers, captures an immutable composition, stages sources
 and a validated filtergraph in a mode-0700 attempt directory, and removes that
 attempt on success, error or cancellation. Sources and graph files are 0600.
 Operator-supplied tools never receive source URLs or user-selected paths.
+Source and graph writes await the file buffer flush before a probe or encoder
+receives the path. This makes queued bytes visible to the separately opening
+process and surfaces deferred write errors; it does not require disk fsync for
+transient scratch files.
 
 The output contract is `bytes`, `mimeType: video/mp4`, `width`, `height` and
 `durationSeconds`. Native callers consume `Rendered` directly; `to_json` exposes

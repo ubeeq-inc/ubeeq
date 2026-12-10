@@ -468,7 +468,14 @@ async fn private_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(path).await?;
+    complete_write(&mut file, bytes).await
+}
+// Tokio may accept the bytes into its buffer before the blocking write ends.
+// The next probe/encoder opens this path independently, so await visibility and
+// any deferred I/O error before handing that path to another process.
+async fn complete_write(file: &mut tokio::fs::File, bytes: &[u8]) -> Result<(), Error> {
     file.write_all(bytes).await?;
+    file.flush().await?;
     Ok(())
 }
 fn has_stream(value: &Value, kind: &str) -> Result<bool, Error> {
@@ -546,6 +553,57 @@ mod tests {
                 .unwrap()
                 .contains("volume=-1.2190687403296039dB")
         );
+    }
+    #[test]
+    fn a_queued_file_write_must_finish_before_its_path_is_exposed() {
+        use std::{
+            future::Future,
+            sync::mpsc,
+            task::{Context, Poll, Waker},
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("source");
+            let mut file = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .await
+                .unwrap();
+            let (started_tx, started_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
+            // Occupy the only blocking worker after opening. The real file
+            // write is queued behind this gate; an accepted buffer is not yet
+            // readable by a separately opening probe or encoder.
+            let blocker = tokio::task::spawn_blocking(move || {
+                started_tx.send(()).unwrap();
+                let _ = release_rx.recv();
+            });
+            started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let bytes = vec![0x5a; 256 * 1024];
+            let mut write = std::pin::pin!(complete_write(&mut file, &bytes));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(matches!(write.as_mut().poll(&mut context), Poll::Pending));
+            assert!(std::fs::read(&path).unwrap().is_empty());
+            release_tx.send(()).unwrap();
+            write.await.unwrap();
+            blocker.await.unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        });
+    }
+    #[tokio::test]
+    async fn deferred_file_write_errors_reach_the_renderer_before_any_probe() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("read-only-handle");
+        std::fs::write(&path, b"original").unwrap();
+        let mut file = tokio::fs::File::from_std(std::fs::File::open(&path).unwrap());
+        assert!(complete_write(&mut file, b"replacement").await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
     }
     #[tokio::test]
     async fn cancelling_a_sequence_removes_its_owned_private_source_attempt() {
