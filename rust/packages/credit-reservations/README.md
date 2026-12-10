@@ -32,3 +32,11 @@ The companion `ubeeq-aws-credit` implements the PK/SK DynamoDB protocol. A priva
 consumer must explicitly pin both crates, retain its business policy, and qualify
 the genuine Node/Rust runtime with its own locked dependencies. No consumer pin
 is updated by this public change. No package publication is configured.
+
+Coordinator API work in this branch adds optional `Error::service_code` metadata
+so an outer quota coordinator can distinguish a transaction-conflict retry from
+the credit engine's established conditional replay. `invalid` and `conflict`
+constructors retain `None`; direct struct literals need the new field. Current
+Rust consumers must explicitly update their source pin and requalify; no persisted
+format or Node export changes. `Reservations::ledger` borrows the same bound
+ledger for coupled byte-event evidence and cannot create an identity witness.

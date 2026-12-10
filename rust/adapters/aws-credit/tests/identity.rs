@@ -231,3 +231,24 @@ fn unsupported_profiles_cannot_create_unreadable_financial_receipts() {
         );
     }
 }
+
+#[tokio::test]
+async fn service_transaction_conflict_does_not_broaden_credit_conditional_replay() {
+    let (client, _requests, server) = endpoint(vec![(
+        400,
+        json!({"__type":"TransactionConflictException","message":"concurrent write"}),
+    )]);
+    let ledger = AwsLedger::new(client, "credits", TestPolicy).unwrap();
+    let error = ledger
+        .execute(vec![
+            json!({"Put":{"TableName":"credits","Item":{"PK":"creator","SK":"write"}}}),
+        ])
+        .await
+        .unwrap_err();
+    assert!(!error.conflict);
+    assert_eq!(
+        error.service_code.as_deref(),
+        Some("TransactionConflictException")
+    );
+    server.join().unwrap();
+}

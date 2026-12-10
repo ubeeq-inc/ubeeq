@@ -10,18 +10,23 @@ use std::future::Future;
 pub struct Error {
     pub message: String,
     pub conflict: bool,
+    /// Original provider class, retained for an outer coordinator's retry policy.
+    /// This does not broaden credit-only conditional replay/readback.
+    pub service_code: Option<String>,
 }
 impl Error {
     pub fn invalid(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             conflict: false,
+            service_code: None,
         }
     }
     pub fn conflict(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             conflict: true,
+            service_code: None,
         }
     }
 }
@@ -133,6 +138,10 @@ impl<L: Ledger> Reservations<L> {
         }
         ledger.validate_limits(limits)?;
         Ok(Self { ledger, limits })
+    }
+    /// The same bound ledger, for a trusted coordinator's coupled evidence.
+    pub fn ledger(&self) -> &L {
+        &self.ledger
     }
     pub async fn get(&self, scope: &Value, id: &str) -> Result<Option<Value>> {
         if !identifier(id) {

@@ -5,6 +5,7 @@
 mod document;
 mod evidence;
 pub mod guards;
+pub mod quota;
 use aws_sdk_dynamodb::Client;
 use serde_json::{Value, json};
 use std::{cmp::Ordering, collections::HashSet, sync::Arc};
@@ -570,6 +571,10 @@ impl<P: Policy> Ledger for AwsLedger<P> {
                 Error {
                     message: e.to_string(),
                     conflict,
+                    service_code: e
+                        .as_service_error()
+                        .and_then(|e| e.code())
+                        .map(str::to_owned),
                 }
             })?;
         Ok(())
