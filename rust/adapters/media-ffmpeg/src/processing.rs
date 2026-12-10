@@ -403,7 +403,7 @@ fn admit(input: &MediaInput, kind: &str, max: u64) -> Result<(), Error> {
     Ok(())
 }
 fn directory() -> Result<tempfile::TempDir, Error> {
-    Ok(tempfile::Builder::new().prefix("ubeeq-media-").tempdir()?)
+    crate::attempt::directory("ubeeq-media-", None)
 }
 async fn stage(directory: &Path, bytes: &[u8]) -> Result<std::path::PathBuf, Error> {
     use tokio::io::AsyncWriteExt;
