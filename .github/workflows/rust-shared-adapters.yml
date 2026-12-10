@@ -5,6 +5,9 @@ on:
     paths:
       - rust/**
       - adapters/media-ffmpeg/**
+      - adapters/media-sharp/**
+      - package-lock.json
+      - scripts/verify-vips-image-rust-parity.mjs
       - packages/processing/**
       - scripts/verify-media-processor-rust-parity.mjs
       - scripts/verify-media-native-rust-parity.mjs
@@ -14,6 +17,9 @@ on:
     paths:
       - rust/**
       - adapters/media-ffmpeg/**
+      - adapters/media-sharp/**
+      - package-lock.json
+      - scripts/verify-vips-image-rust-parity.mjs
       - packages/processing/**
       - scripts/verify-media-processor-rust-parity.mjs
       - scripts/verify-media-native-rust-parity.mjs
@@ -64,3 +70,35 @@ jobs:
       - run: node scripts/verify-media-native-rust-parity.mjs
       - name: Check the existing native Node contracts too
         run: node --test adapters/media-ffmpeg/test/*.test.mjs
+
+  image-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build --workspace @ubeeq/core --workspace @ubeeq/extension-sdk --workspace @ubeeq/jobs --workspace @ubeeq/storage --workspace @ubeeq/processing --workspace @ubeeq/media-sharp
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/adapters/media-image/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/media-image/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --features vips --manifest-path rust/adapters/media-image/Cargo.toml -- -D warnings
+      - name: Qualify actual native Linux image behavior
+        run: |
+          export UBEEQ_VIPS_LIBRARY="$(node -p 'require.resolve("@img/sharp-libvips-linux-x64/binary")')"
+          export UBEEQ_VIPS_PARITY_RECEIPT="$RUNNER_TEMP/vips-image-parity.json"
+          node scripts/verify-vips-image-rust-parity.mjs
+      - name: Check the retained Node decoder and rendition contracts
+        run: node --test adapters/media-sharp/test/*.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-image-parity
+          path: ${{ runner.temp }}/vips-image-parity.json
+          if-no-files-found: error

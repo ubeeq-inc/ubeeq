@@ -1,0 +1,12 @@
+Native libvips compatibility for Ubeeq
+
+Portions of the processing behavior in src/vips.rs and src/vips/native.rs
+are derived from Sharp 0.35.5, in particular src/pipeline.cc and src/common.cc.
+Sharp: Copyright 2013 Lovell Fuller and others.
+https://github.com/lovell/sharp
+
+These files were translated and modified for an owned Rust rendition processor
+with dynamic native loading, reviewed-build verification and isolated C calls.
+They are licensed under Apache License 2.0; the complete license is preserved
+in LICENSE.Sharp and the crate LICENSE. Sharp's JavaScript runtime is not used
+by the Rust processor. No native library binaries are included.

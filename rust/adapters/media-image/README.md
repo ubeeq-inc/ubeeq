@@ -1,0 +1,71 @@
+# Rust image adapter
+
+The default `render`/`renditions` modules use Rust decoders and are retained for
+existing consumers. Their encoders and resize kernels do not promise Sharp byte
+parity. The optional `vips` feature adds `vips::Processor` for the existing
+`SharpImageRenditionProcessor` rendition-set contract, without a Node runtime.
+It does not change existing APIs, callers, default features or deployment pins.
+
+## Native compatibility
+
+Construct `vips::Processor` with a cloned `Vips` handle and owned JSON options.
+The processor owns its configuration and each input buffer; the native GObject
+retains the buffer until its final reference, including operation-cache references,
+is released. Independent requests may use the shared handle concurrently.
+The API is synchronous, CPU-bound work: async hosts should run it on a bounded
+blocking executor. A returned error does not imply cancellation of a remote effect.
+There are no providers, network calls or persistent state in this adapter.
+
+The feature matches canonical recipe order, raw/oriented EXIF handling, square
+crop floor/clamping, first-page decoding, MIME admission with actual buffer format
+sniffing, byte/pixel budgets, shrink-on-load, alpha/ICC handling and quality-82
+mozjpeg renditions. It returns the original source lineage, metadata and JPEG
+bytes. Loader names are admitted using the retained Sharp map. Availability of
+individual formats depends on the qualified native build. It must not be inferred
+from a filename or claimed MIME type.
+
+`unsafe Vips::load(path, ReviewedBuild)` is a trusted deployment composition API.
+It requires an absolute native library path, exact SHA-256, libvips version and
+reviewed librsvg dependency version. It checks the bounded regular library file
+and digest before loading, then verifies the actual runtime libvips version and,
+where exported, librsvg version globals. The patched minima are libvips 8.18.3
+and librsvg 2.63.2. The dependency facts must come from a reviewed build/SBOM,
+not a client request or an untrusted adjacent JSON file. The caller must qualify
+all dynamic dependencies and keep their directories immutable throughout loading
+and execution; hashing one DSO cannot authenticate its dependencies or prevent
+path replacement. These obligations are the reason the constructor is unsafe.
+Only one successful native build may be active per process. Failed loads can be
+retried; native libraries stay loaded for process lifetime because native worker
+threads and caches may outlive Rust handles. There is no global shutdown call.
+
+The crate includes no native binaries. Hosts must separately package the exact
+qualified library, dependencies, notices and required source/relinking materials
+under their redistribution terms. The optional compatibility implementation is
+Apache-2.0, derived from Sharp; see `NOTICE.Sharp` and `LICENSE.Sharp`. Other
+unmarked crate source retains its existing MIT grant; `LICENSE` includes both.
+
+## Qualification
+
+With Node 22.5+, `npm ci`, the processing/media-sharp workspaces built, and the
+locked Rust dependencies fetched:
+
+```sh
+export UBEEQ_VIPS_LIBRARY=/absolute/path/to/reviewed/libvips-library
+cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-image/Cargo.toml
+node scripts/verify-vips-image-rust-parity.mjs
+```
+
+The verifier uses the exact npm-lockfile native build and actual retained Node
+processor as its oracle. Inputs are generated locally; no fixture media or native
+binaries are committed. It compares complete JPEG bytes, metadata, source lineage,
+measured units and input rejection over 172 cases, both serially and with four
+concurrent workers. Every successful Rust JPEG is fully decoded with the separate
+Rust JPEG decoder. Five invalid native-build configurations must fail. An optional
+absolute `UBEEQ_VIPS_PARITY_RECEIPT` writes a new evidence file with source, fixture
+and native-library hashes; CI retains this receipt. This is a component proof,
+not complete application or downstream readiness, and authorizes no Node removal.
+
+Commercial must explicitly consume a reviewed Rust source pin and bind this
+processor into its real media registry, with its selected recipes and budgets.
+Its native artifact and all downstream bootstraps require separate packaging and
+behavior qualification. Application deployment remains outside this library work.
