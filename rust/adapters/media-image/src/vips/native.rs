@@ -92,6 +92,7 @@ struct Api {
     icc: Icc,
     jpeg: Jpeg,
     png: Jpeg,
+    webp: Option<Jpeg>,
     unref: Unref,
     free: Free,
     set_data: DataFull,
@@ -262,6 +263,7 @@ impl Vips {
             icc: sym!(library, "vips_icc_transform"),
             jpeg: sym!(library, "vips_jpegsave_buffer"),
             png: sym!(library, "vips_pngsave_buffer"),
+            webp: unsafe { symbol(library, b"vips_webpsave_buffer\0") }.ok(),
             unref: sym!(library, "g_object_unref"),
             free: sym!(library, "g_free"),
             set_data: sym!(library, "g_object_set_data_full"),
@@ -322,6 +324,7 @@ pub(super) enum Preload {
     None,
     Jpeg(i32),
     Scale(f64),
+    Svg { density: f64, scale: f64 },
 }
 impl Vips {
     pub(super) fn open(
@@ -376,6 +379,22 @@ impl Vips {
                         fail_on,
                         c"shrink".as_ptr(),
                         shrink,
+                        ptr::null::<c_char>(),
+                    ),
+                    Preload::Svg { density, scale } => (self.0.new_buffer)(
+                        source.as_ptr().cast(),
+                        source.len(),
+                        c"".as_ptr(),
+                        c"access".as_ptr(),
+                        1 as c_int,
+                        c"fail_on".as_ptr(),
+                        fail_on,
+                        c"dpi".as_ptr(),
+                        density,
+                        c"scale".as_ptr(),
+                        scale,
+                        c"unlimited".as_ptr(),
+                        1 as c_int,
                         ptr::null::<c_char>(),
                     ),
                     Preload::Scale(scale) => (self.0.new_buffer)(
@@ -760,6 +779,94 @@ impl Image {
 impl Image {
     fn raw(&self) -> ImagePtr {
         self.ptr.as_ptr()
+    }
+    pub(super) fn encode_raster(
+        &self,
+        format: super::raster::Format,
+        quality: u8,
+        maximum: usize,
+    ) -> Result<Vec<u8>, Error> {
+        use super::raster::Format;
+        if matches!(format, Format::Png) {
+            return self.png(maximum);
+        }
+        let mut buffer = ptr::null_mut();
+        let mut length = 0;
+        let status = match format {
+            Format::Jpeg => unsafe {
+                (self.api.jpeg)(
+                    self.raw(),
+                    &mut buffer,
+                    &mut length,
+                    c"keep".as_ptr(),
+                    0 as c_int,
+                    c"Q".as_ptr(),
+                    quality as c_int,
+                    c"interlace".as_ptr(),
+                    0 as c_int,
+                    c"subsample_mode".as_ptr(),
+                    1 as c_int,
+                    c"trellis_quant".as_ptr(),
+                    0 as c_int,
+                    c"quant_table".as_ptr(),
+                    0 as c_int,
+                    c"overshoot_deringing".as_ptr(),
+                    0 as c_int,
+                    c"optimize_scans".as_ptr(),
+                    0 as c_int,
+                    c"optimize_coding".as_ptr(),
+                    1 as c_int,
+                    ptr::null::<c_char>(),
+                )
+            },
+            Format::Webp => unsafe {
+                (self.api.webp.ok_or("Native WebP encoding is unavailable")?)(
+                    self.raw(),
+                    &mut buffer,
+                    &mut length,
+                    c"keep".as_ptr(),
+                    0 as c_int,
+                    c"Q".as_ptr(),
+                    quality as c_int,
+                    c"lossless".as_ptr(),
+                    0 as c_int,
+                    c"near_lossless".as_ptr(),
+                    0 as c_int,
+                    c"smart_subsample".as_ptr(),
+                    0 as c_int,
+                    c"smart_deblock".as_ptr(),
+                    0 as c_int,
+                    c"preset".as_ptr(),
+                    0 as c_int,
+                    c"effort".as_ptr(),
+                    4 as c_int,
+                    c"min_size".as_ptr(),
+                    0 as c_int,
+                    c"mixed".as_ptr(),
+                    0 as c_int,
+                    c"exact".as_ptr(),
+                    0 as c_int,
+                    c"alpha_q".as_ptr(),
+                    100 as c_int,
+                    ptr::null::<c_char>(),
+                )
+            },
+            Format::Png => unreachable!(),
+        };
+        // Always release an allocated buffer, including failure paths.
+        let result = self.api.check(status).and_then(|()| {
+            if buffer.is_null() {
+                return Err("Missing encoded image buffer".into());
+            }
+            if length > maximum {
+                return Err("Image output exceeds byte budget".into());
+            }
+            Ok(unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) }.to_vec())
+        });
+        if !buffer.is_null() {
+            unsafe { (self.api.free)(buffer) };
+        }
+        result
     }
     pub(super) fn dimensions(&self) -> Result<(u32, u32), Error> {
         let w = unsafe { (self.api.width)(self.raw()) };

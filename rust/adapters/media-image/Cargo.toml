@@ -28,3 +28,8 @@ required-features = ["vips"]
 name = "image-transform-parity"
 path = "src/bin/image-transform-parity.rs"
 required-features = ["vips"]
+
+[[bin]]
+name = "svg-raster-parity"
+path = "src/bin/svg-raster-parity.rs"
+required-features = ["vips"]

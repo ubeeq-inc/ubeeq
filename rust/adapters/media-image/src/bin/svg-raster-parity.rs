@@ -1,0 +1,100 @@
+//! Local owned-byte comparison driver, never an application/authority factory.
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    io::{self, Read},
+    path::Path,
+};
+use ubeeq_media_image::{
+    render::Error,
+    vips::{ReviewedBuild, Vips},
+};
+
+fn main() -> Result<(), Error> {
+    let mut input = String::new();
+    io::stdin()
+        .take(64 * 1024 * 1024)
+        .read_to_string(&mut input)?;
+    let input: Value = serde_json::from_str(&input)?;
+    let path = Path::new(
+        input["library"]
+            .as_str()
+            .ok_or("Expected reviewed library")?,
+    );
+    if !path.is_absolute() {
+        return Err("An absolute reviewed library path is required".into());
+    }
+    let digest = input["sha256"].as_str().ok_or("Expected library digest")?;
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid library digest".into());
+    }
+    let mut sha256 = [0; 32];
+    for (i, n) in sha256.iter_mut().enumerate() {
+        *n = u8::from_str_radix(&digest[i * 2..i * 2 + 2], 16)?;
+    }
+    let mut rsvg = [0; 3];
+    for (i, n) in rsvg.iter_mut().enumerate() {
+        *n = input["rsvgVersion"][i]
+            .as_u64()
+            .ok_or("Expected SVG version")?
+            .try_into()?;
+    }
+    let vips = unsafe {
+        Vips::load(
+            path,
+            ReviewedBuild {
+                vips_version: input["vipsVersion"]
+                    .as_str()
+                    .ok_or("Expected image version")?
+                    .into(),
+                rsvg_version: rsvg,
+                sha256,
+            },
+        )
+    }?;
+    let mut results = Vec::new();
+    for c in input["cases"].as_array().ok_or("Expected SVG fixtures")? {
+        let result = (|| -> Result<Value, Error> {
+            let limits = ubeeq_media_image::vips::raster::Limits {
+                max_source_bytes: c["maxSourceBytes"].as_u64().unwrap_or(50 * 1024 * 1024) as usize,
+                max_input_pixels: c["maxInputPixels"].as_u64().unwrap_or(40_000_000),
+                max_output_pixels: c["maxOutputPixels"].as_u64().unwrap_or(40_000_000),
+                max_output_bytes: c["maxOutputBytes"].as_u64().unwrap_or(50 * 1024 * 1024) as usize,
+            };
+            let processor = ubeeq_media_image::vips::raster::Processor::new(vips.clone(), limits)?;
+            let format = match c["format"].as_str() {
+                Some("png") => ubeeq_media_image::vips::raster::Format::Png,
+                Some("jpeg") => ubeeq_media_image::vips::raster::Format::Jpeg,
+                Some("webp") => ubeeq_media_image::vips::raster::Format::Webp,
+                _ => return Err("Expected raster format".into()),
+            };
+            let output = processor.process(
+                c["svg"].as_str().ok_or("Expected SVG")?.as_bytes().to_vec(),
+                ubeeq_media_image::vips::raster::Options {
+                    width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
+                    height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
+                    density: c["density"].as_f64().unwrap_or(72.),
+                    format,
+                    quality: c["quality"].as_u64().unwrap_or(90).try_into()?,
+                },
+            )?;
+            let decoded = image::load_from_memory(&output.bytes)?;
+            if (decoded.width(), decoded.height()) != (output.width, output.height) {
+                return Err("Independent raster decode disagrees".into());
+            }
+            let sha = Sha256::digest(&output.bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
+            Ok(
+                json!({"id":c["id"],"ok":true,"bytes":output.bytes,"sha256":sha,"width":output.width,"height":output.height,"mimeType":output.mime_type}),
+            )
+        })();
+        results.push(match result {
+            Ok(v) => v,
+            Err(e) => json!({"id":c["id"],"ok":false,"error":e.to_string()}),
+        });
+    }
+    println!("{}", serde_json::to_string(&results)?);
+    Ok(())
+}

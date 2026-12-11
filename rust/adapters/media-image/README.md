@@ -99,3 +99,31 @@ This is an additive Rust library API. Existing rendition entry points, default
 features and downstream pins are unchanged. Downstream runtimes need explicit
 reviewed source pins, authorized source/watermark bindings and their own durable
 worker and packaged-host qualification before replacing an existing backend.
+
+## SVG raster output
+
+The additive `vips::raster::Processor` rasterizes caller-supplied SVG bytes into
+PNG, JPEG or WebP. Callers provide target dimensions, density, quality, a reviewed
+native handle, and explicit source/input-pixel/output-pixel/encoded-byte budgets.
+There is no fixed canvas, font catalogue, product style, asset resolver, quota or
+persistent state. Existing rendition and transform entry points keep their
+encoding settings; the new JPEG encoder uses ordinary Sharp-compatible settings
+rather than changing the existing mozjpeg rendition encoder.
+
+The processor preserves density and SVG shrink-on-load, centered cover resizing,
+alpha/color conversion and the original format settings. Output dimensions are
+bounded before rendering. Encoded-byte rejection happens after native encoding;
+that limit is not a promise that encoding allocates at most that many bytes.
+Caller-generated SVG must refer only to authorized bounded inputs. The adapter
+adds no remote resolver or source-ownership evidence. Async hosts must retain a
+bounded blocking slot until the native operation ends.
+
+`node rust/adapters/media-image/test/verify-svg-raster.mjs` compares actual Sharp
+and Rust output bytes for opaque, transparent, gradient and clipped embedded-image
+SVGs, two densities, different target aspect ratios, and all three formats. Each
+Rust output is independently decoded. Five separate Rust-only probes check
+source, pixel, dimension and encoded-byte rejection without partial output.
+`SVG_RASTER_RECEIPT` retains source, fixture, original Sharp and native hashes.
+These component proofs do not qualify a product renderer, worker, runtime
+lifetime or packaged deployment. Consumers must explicitly pin the reviewed
+source and complete those bindings themselves.
