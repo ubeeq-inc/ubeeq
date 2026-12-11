@@ -312,6 +312,11 @@ try {
       } finally {
         await stream.close();
         await stream.close();
+        assert.equal(
+          stream.body.destroyed,
+          true,
+          "Actual SDK body destroyed before client teardown",
+        );
       }
       outputs.push({
         ok: true,
@@ -337,6 +342,26 @@ try {
       c.expectedOk,
       "Original outcome: " + c.label,
     );
+    if (c.slow) {
+      const physical = transports.find(
+        (t) => t.language === "node" && t.label === c.label,
+      );
+      for (let i = 0; i < 100 && !physical.closed; i++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      // This assertion precedes client.destroy(). SDK/client teardown cannot
+      // substitute for this particular stream's actual close or rejection.
+      assert.equal(
+        physical.closed,
+        true,
+        c.label + " disposed before SDK client teardown",
+      );
+      assert.equal(
+        physical.finished,
+        false,
+        c.label + " disposed before complete body",
+      );
+      assert.ok(physical.produced < c.length, c.label + " producer stopped");
+    }
   }
   client.destroy();
   language = "rust";

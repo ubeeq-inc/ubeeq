@@ -107,6 +107,13 @@ async fn run_case(reader: &Reader, case: &Value) -> ubeeq_aws_storage::Result<Va
     }
     stream.close();
     stream.close();
+    // Keep this stream and its shared SDK client alive while checking close.
+    // Dropping either at function/process exit must not mask a failed close.
+    if stream.next().await?.is_some() {
+        return Err(ubeeq_aws_storage::Error::protocol(
+            "The closed provider body remained readable.",
+        ));
+    }
     let checksum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     Ok(json!({"object":object,"sizeBytes":size,"checksumSha256":checksum,"complete":complete}))
 }
