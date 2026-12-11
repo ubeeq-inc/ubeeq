@@ -69,3 +69,33 @@ Commercial must explicitly consume a reviewed Rust source pin and bind this
 processor into its real media registry, with its selected recipes and budgets.
 Its native artifact and all downstream bootstraps require separate packaging and
 behavior qualification. Application deployment remains outside this library work.
+
+## Derivative transforms
+
+The optional `vips::transforms::Processor` accepts owned source bytes, numeric
+adjustments, an optional already resolved graphic layer and optional text. It
+produces PNG bytes with auto orientation, linear brightness/contrast, automatic
+luminance selection, opacity, six positions and tiled protection. Raw pixel
+materialization separates adjustments from compositing. Layers share a single
+native composite operation. Original bit-depth conversion and decoder
+shrink-on-load ordering are preserved.
+
+Construct it with the same reviewed `Vips` handle and explicit source-byte,
+pixel and output-byte budgets. Graphic and source bytes must be authorized by
+the caller before processing. The renderer does not resolve assets, check
+membership or entitlements, publish output or establish a configured host.
+Use a bounded blocking executor and retain its slot until native work completes,
+including when an awaiting request is cancelled.
+
+`node scripts/verify-image-transforms-rust-parity.mjs` compares complete PNG bytes
+and SVG geometry over 168 generated cases, including all positions, mixed layers,
+opacity, automatic adjustments, EXIF orientations, ICC profiles, 16-bit input,
+alpha and supported still-image formats. Eight additional Rust-only budget
+probes check rejection; they are not Node differential cases. Fixtures and output
+files stay in temporary storage. `UBEEQ_IMAGE_TRANSFORM_PARITY_RECEIPT` can retain
+source, fixture and native-build hashes. CI independently executes this proof.
+
+This is an additive Rust library API. Existing rendition entry points, default
+features and downstream pins are unchanged. Downstream runtimes need explicit
+reviewed source pins, authorized source/watermark bindings and their own durable
+worker and packaged-host qualification before replacing an existing backend.

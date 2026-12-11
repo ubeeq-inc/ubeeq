@@ -17,6 +17,15 @@ type ImagePtr = *mut c_void;
 type Init = unsafe extern "C" fn(*const c_char) -> c_int;
 type Version = unsafe extern "C" fn() -> *const c_char;
 type NewBuffer = unsafe extern "C" fn(*const c_void, usize, *const c_char, ...) -> ImagePtr;
+type NewMemory = unsafe extern "C" fn(*const c_void, usize, c_int, c_int, c_int, c_int) -> ImagePtr;
+type WriteMemory = unsafe extern "C" fn(ImagePtr, *mut usize) -> *mut c_void;
+type Linear =
+    unsafe extern "C" fn(ImagePtr, *mut ImagePtr, *const f64, *const f64, c_int, ...) -> c_int;
+type Composite = unsafe extern "C" fn(ImagePtr, ImagePtr, *mut ImagePtr, c_int, ...) -> c_int;
+type CompositeMany =
+    unsafe extern "C" fn(*const ImagePtr, *mut ImagePtr, c_int, *const c_int, ...) -> c_int;
+type IntArray = unsafe extern "C" fn(*const c_int, c_int) -> *mut c_void;
+type Replicate = unsafe extern "C" fn(ImagePtr, *mut ImagePtr, c_int, c_int, ...) -> c_int;
 type JpegLoad = unsafe extern "C" fn(*const c_void, usize, *mut ImagePtr, ...) -> c_int;
 type FindLoader = unsafe extern "C" fn(*const c_void, usize) -> *const c_char;
 type GetInt = unsafe extern "C" fn(ImagePtr) -> c_int;
@@ -46,9 +55,18 @@ struct Api {
     build: ReviewedBuild,
     init: Init,
     new_buffer: NewBuffer,
+    new_memory: NewMemory,
+    write_memory: WriteMemory,
+    linear: Linear,
+    composite: Composite,
+    composite_many: CompositeMany,
+    int_array: IntArray,
+    area_unref: unsafe extern "C" fn(*mut c_void),
+    replicate: Replicate,
     jpeg_load: JpegLoad,
     find_loader: FindLoader,
     width: GetInt,
+    bands: GetInt,
     height: GetInt,
     format: GetInt,
     interpretation: GetInt,
@@ -60,6 +78,9 @@ struct Api {
     band_type: TypeId,
     enum_nick: EnumNick,
     autorot: Unary,
+    copy: Unary,
+    add_alpha: Unary,
+    extract_band: WithInt,
     premultiply: Unary,
     unpremultiply: Unary,
     cast: WithInt,
@@ -68,6 +89,7 @@ struct Api {
     extract: Extract,
     icc: Icc,
     jpeg: Jpeg,
+    png: Jpeg,
     unref: Unref,
     free: Free,
     set_data: DataFull,
@@ -202,9 +224,18 @@ impl Vips {
             build,
             init: sym!(library, "vips_init"),
             new_buffer: sym!(library, "vips_image_new_from_buffer"),
+            new_memory: sym!(library, "vips_image_new_from_memory"),
+            write_memory: sym!(library, "vips_image_write_to_memory"),
+            linear: sym!(library, "vips_linear"),
+            composite: sym!(library, "vips_composite2"),
+            composite_many: sym!(library, "vips_composite"),
+            int_array: sym!(library, "vips_array_int_new"),
+            area_unref: sym!(library, "vips_area_unref"),
+            replicate: sym!(library, "vips_replicate"),
             jpeg_load: sym!(library, "vips_jpegload_buffer"),
             find_loader: sym!(library, "vips_foreign_find_load_buffer"),
             width: sym!(library, "vips_image_get_width"),
+            bands: sym!(library, "vips_image_get_bands"),
             height: sym!(library, "vips_image_get_height"),
             format: sym!(library, "vips_image_get_format"),
             interpretation: sym!(library, "vips_image_get_interpretation"),
@@ -216,6 +247,9 @@ impl Vips {
             band_type: sym!(library, "vips_band_format_get_type"),
             enum_nick: sym!(library, "vips_enum_from_nick"),
             autorot: sym!(library, "vips_autorot"),
+            copy: sym!(library, "vips_copy"),
+            add_alpha: sym!(library, "vips_addalpha"),
+            extract_band: sym!(library, "vips_extract_band"),
             premultiply: sym!(library, "vips_premultiply"),
             unpremultiply: sym!(library, "vips_unpremultiply"),
             cast: sym!(library, "vips_cast"),
@@ -224,6 +258,7 @@ impl Vips {
             extract: sym!(library, "vips_extract_area"),
             icc: sym!(library, "vips_icc_transform"),
             jpeg: sym!(library, "vips_jpegsave_buffer"),
+            png: sym!(library, "vips_pngsave_buffer"),
             unref: sym!(library, "g_object_unref"),
             free: sym!(library, "g_free"),
             set_data: sym!(library, "g_object_set_data_full"),
@@ -415,6 +450,286 @@ impl Vips {
         Ok(format.into())
     }
 }
+pub(super) struct Pixels {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub bands: u32,
+}
+impl Vips {
+    pub(super) fn open_pixels(&self, pixels: Pixels) -> Result<Image, Error> {
+        let expected = u64::from(pixels.width)
+            .checked_mul(u64::from(pixels.height))
+            .and_then(|n| n.checked_mul(u64::from(pixels.bands)))
+            .ok_or("Invalid raw image size")?;
+        if pixels.width == 0
+            || pixels.height == 0
+            || pixels.width > i32::MAX as u32
+            || pixels.height > i32::MAX as u32
+            || !(1..=4).contains(&pixels.bands)
+            || expected != pixels.bytes.len() as u64
+        {
+            return Err("Invalid owned raw image".into());
+        }
+        let source: Arc<[u8]> = pixels.bytes.into();
+        let uchar = self.0.enum_value(self.0.band_type, c"uchar")?;
+        let ptr = unsafe {
+            (self.0.new_memory)(
+                source.as_ptr().cast(),
+                source.len(),
+                pixels.width as i32,
+                pixels.height as i32,
+                pixels.bands as i32,
+                uchar,
+            )
+        };
+        let Some(ptr) = NonNull::new(ptr) else {
+            self.0.check(-1)?;
+            unreachable!()
+        };
+        let owner = Box::into_raw(Box::new(source.clone()));
+        unsafe {
+            (self.0.set_data)(
+                ptr.as_ptr(),
+                c"ubeeq-owned-raw".as_ptr(),
+                owner.cast(),
+                Some(release_source),
+            )
+        };
+        let image = Image {
+            api: self.0.clone(),
+            ptr,
+            source,
+        };
+        let interpretation = self.0.enum_value(
+            self.0.interpretation_type,
+            if pixels.bands < 3 { c"b-w" } else { c"srgb" },
+        )?;
+        let mut out = ptr::null_mut();
+        let status = unsafe {
+            (self.0.copy)(
+                image.raw(),
+                &mut out,
+                c"interpretation".as_ptr(),
+                interpretation,
+                ptr::null::<c_char>(),
+            )
+        };
+        image.derived(status, out)
+    }
+}
+impl Image {
+    pub(super) fn pixels(&self, maximum: usize) -> Result<Pixels, Error> {
+        let (width, height) = self.dimensions()?;
+        let bands = unsafe { (self.api.bands)(self.raw()) };
+        let expected = u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|n| n.checked_mul(bands as u64))
+            .filter(|n| *n <= maximum as u64)
+            .ok_or("Raw image exceeds allocation budget")?;
+        if !(1..=4).contains(&bands) {
+            return Err("Unsupported raw image channels".into());
+        }
+        let uchar = self.api.enum_value(self.api.band_type, c"uchar")?;
+        let image = self.with_int(self.api.cast, uchar)?;
+        let mut length = 0;
+        let buffer = unsafe { (self.api.write_memory)(image.raw(), &mut length) };
+        if buffer.is_null() {
+            self.api.check(-1)?;
+            return Err("Missing raw image pixels".into());
+        }
+        let result = if length as u64 != expected {
+            Err("Raw image dimensions changed".into())
+        } else {
+            Ok(Pixels {
+                bytes: unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) }.to_vec(),
+                width,
+                height,
+                bands: bands as u32,
+            })
+        };
+        unsafe { (self.api.free)(buffer) };
+        result
+    }
+    pub(super) fn grey(&self) -> Result<Self, Error> {
+        self.with_int(
+            self.api.colourspace,
+            self.api.enum_value(self.api.interpretation_type, c"b-w")?,
+        )
+    }
+    pub(super) fn first_band(&self) -> Result<Self, Error> {
+        self.with_int(self.api.extract_band, 0)
+    }
+    pub(super) fn ensure_alpha(mut self) -> Result<Self, Error> {
+        if unsafe { (self.api.has_alpha)(self.raw()) } == 0 {
+            self = self.unary(self.api.add_alpha)?;
+        }
+        Ok(self)
+    }
+    pub(super) fn adjusted(&self, gain: f64, offset: f64) -> Result<Self, Error> {
+        if !gain.is_finite() || !offset.is_finite() {
+            return Err("Invalid image adjustment".into());
+        }
+        let bands = unsafe { (self.api.bands)(self.raw()) };
+        if !(1..=4).contains(&bands) {
+            return Err("Unsupported image adjustment channels".into());
+        }
+        let mut a = vec![gain; bands as usize];
+        let mut b = vec![offset; bands as usize];
+        if unsafe { (self.api.has_alpha)(self.raw()) } != 0 {
+            a[bands as usize - 1] = 1.;
+            b[bands as usize - 1] = 0.;
+        }
+        let mut out = ptr::null_mut();
+        let interpretation = unsafe { (self.api.interpretation)(self.raw()) };
+        let sixteen = interpretation
+            == self
+                .api
+                .enum_value(self.api.interpretation_type, c"rgb16")?
+            || interpretation
+                == self
+                    .api
+                    .enum_value(self.api.interpretation_type, c"grey16")?;
+        let status = unsafe {
+            (self.api.linear)(
+                self.raw(),
+                &mut out,
+                a.as_ptr(),
+                b.as_ptr(),
+                bands,
+                c"uchar".as_ptr(),
+                (!sixteen) as c_int,
+                ptr::null::<c_char>(),
+            )
+        };
+        self.derived(status, out)
+    }
+    pub(super) fn over(&self, overlay: &Self, left: i32, top: i32) -> Result<Self, Error> {
+        if !Arc::ptr_eq(&self.api, &overlay.api) {
+            return Err("The same reviewed image library is required".into());
+        }
+        let mut out = ptr::null_mut();
+        // VIPS_BLEND_MODE_OVER is part of the stable native blend-mode ABI.
+        let status = unsafe {
+            (self.api.composite)(
+                self.raw(),
+                overlay.raw(),
+                &mut out,
+                2 as c_int,
+                c"x".as_ptr(),
+                left,
+                c"y".as_ptr(),
+                top,
+                ptr::null::<c_char>(),
+            )
+        };
+        self.derived(status, out)
+    }
+    pub(super) fn layers(&self, layers: &[(Self, i32, i32)]) -> Result<Self, Error> {
+        if layers.is_empty() || layers.len() > 2 {
+            return Err("Invalid image composite layer count".into());
+        }
+        let mut images = vec![self.raw()];
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        for (image, x, y) in layers {
+            if !Arc::ptr_eq(&self.api, &image.api) {
+                return Err("The same reviewed image library is required".into());
+            }
+            images.push(image.raw());
+            xs.push(*x);
+            ys.push(*y);
+        }
+        let x = unsafe { (self.api.int_array)(xs.as_ptr(), xs.len() as i32) };
+        let y = unsafe { (self.api.int_array)(ys.as_ptr(), ys.len() as i32) };
+        if x.is_null() || y.is_null() {
+            unsafe {
+                if !x.is_null() {
+                    (self.api.area_unref)(x);
+                }
+                if !y.is_null() {
+                    (self.api.area_unref)(y);
+                }
+            }
+            return Err("Missing native image composite offsets".into());
+        }
+        let modes = vec![2 as c_int; layers.len()];
+        let mut out = ptr::null_mut();
+        let status = unsafe {
+            (self.api.composite_many)(
+                images.as_ptr(),
+                &mut out,
+                images.len() as i32,
+                modes.as_ptr(),
+                c"x".as_ptr(),
+                x,
+                c"y".as_ptr(),
+                y,
+                ptr::null::<c_char>(),
+            )
+        };
+        unsafe {
+            (self.api.area_unref)(x);
+            (self.api.area_unref)(y);
+        }
+        self.derived(status, out)
+    }
+    pub(super) fn tiled(&self, width: u32, height: u32) -> Result<Self, Error> {
+        let (w, h) = self.dimensions()?;
+        let columns = width.div_ceil(w);
+        let rows = height.div_ceil(h);
+        if columns == 0 || rows == 0 || columns > i32::MAX as u32 || rows > i32::MAX as u32 {
+            return Err("Invalid image tile dimensions".into());
+        }
+        let mut out = ptr::null_mut();
+        let status = unsafe {
+            (self.api.replicate)(
+                self.raw(),
+                &mut out,
+                columns as i32,
+                rows as i32,
+                ptr::null::<c_char>(),
+            )
+        };
+        self.derived(status, out)?.extract(0, 0, width, height)
+    }
+    pub(super) fn png(&self, maximum: usize) -> Result<Vec<u8>, Error> {
+        let mut buffer = ptr::null_mut();
+        let mut length = 0;
+        let status = unsafe {
+            (self.api.png)(
+                self.raw(),
+                &mut buffer,
+                &mut length,
+                c"keep".as_ptr(),
+                0 as c_int,
+                c"interlace".as_ptr(),
+                0 as c_int,
+                c"compression".as_ptr(),
+                6 as c_int,
+                c"filter".as_ptr(),
+                8 as c_int,
+                c"palette".as_ptr(),
+                0 as c_int,
+                c"bitdepth".as_ptr(),
+                8 as c_int,
+                ptr::null::<c_char>(),
+            )
+        };
+        self.api.check(status)?;
+        if buffer.is_null() {
+            return Err("Missing encoded image buffer".into());
+        }
+        let result = if length > maximum {
+            Err("Image output exceeds byte budget".into())
+        } else {
+            Ok(unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) }.to_vec())
+        };
+        unsafe { (self.api.free)(buffer) };
+        result
+    }
+}
+
 impl Image {
     fn raw(&self) -> ImagePtr {
         self.ptr.as_ptr()
