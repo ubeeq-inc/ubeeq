@@ -11,6 +11,7 @@ on:
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
+      - scripts/verify-image-transforms-rust-parity.mjs
       - packages/processing/**
       - scripts/verify-media-processor-rust-parity.mjs
       - scripts/verify-media-native-rust-parity.mjs
@@ -27,6 +28,7 @@ on:
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
+      - scripts/verify-image-transforms-rust-parity.mjs
       - packages/processing/**
       - scripts/verify-media-processor-rust-parity.mjs
       - scripts/verify-media-native-rust-parity.mjs
@@ -282,10 +284,19 @@ jobs:
           export UBEEQ_VIPS_LIBRARY="$(node -p 'require.resolve("@img/sharp-libvips-linux-x64/binary")')"
           export UBEEQ_VIPS_PARITY_RECEIPT="$RUNNER_TEMP/vips-image-parity.json"
           node scripts/verify-vips-image-rust-parity.mjs
+      - name: Qualify native adjustments and watermark composition
+        run: node scripts/verify-image-transforms-rust-parity.mjs
+        env:
+          UBEEQ_IMAGE_TRANSFORM_PARITY_RECEIPT: ${{ runner.temp }}/image-transform-parity.json
       - name: Check the retained Node decoder and rendition contracts
         run: node --test adapters/media-sharp/test/*.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: native-image-parity
           path: ${{ runner.temp }}/vips-image-parity.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-image-transform-parity
+          path: ${{ runner.temp }}/image-transform-parity.json
           if-no-files-found: error
