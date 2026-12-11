@@ -1,0 +1,12 @@
+[package]
+name = "ubeeq-font-outlines"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ttf-parser = "=0.25.1"
+ryu-js = "=1.0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,35 @@
+name: Rust font outline contracts
+
+on:
+  pull_request:
+    paths:
+      - rust/packages/font-outlines/**
+      - .github/workflows/rust-font-outlines.yml
+  push:
+    branches: [main]
+    paths:
+      - rust/packages/font-outlines/**
+      - .github/workflows/rust-font-outlines.yml
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Verify byte-font parsing and output contracts
+        run: |
+          crate=rust/packages/font-outlines
+          cargo +1.100.0 fetch --locked --manifest-path "$crate/Cargo.toml"
+          cargo +1.100.0 fmt --check --manifest-path "$crate/Cargo.toml"
+          cargo +1.100.0 test --locked --offline --manifest-path "$crate/Cargo.toml"
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path "$crate/Cargo.toml" -- -D warnings
