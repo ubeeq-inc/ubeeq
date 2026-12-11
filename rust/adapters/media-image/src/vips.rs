@@ -10,6 +10,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::sync::Arc;
 mod native;
+pub mod raster;
 pub mod transforms;
 use native::Preload;
 pub use native::{ReviewedBuild, Vips};

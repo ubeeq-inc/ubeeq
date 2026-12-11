@@ -1,6 +1,6 @@
 Native libvips compatibility for Ubeeq
 
-Portions of the processing behavior in src/vips.rs and src/vips/native.rs
+Portions of the processing behavior in src/vips.rs, src/vips/native.rs and src/vips/raster.rs
 are derived from Sharp 0.35.5, in particular src/pipeline.cc and src/common.cc.
 Sharp: Copyright 2013 Lovell Fuller and others.
 https://github.com/lovell/sharp
