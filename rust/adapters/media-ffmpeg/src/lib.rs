@@ -1,6 +1,7 @@
 //! FFmpeg process helpers for local MP4, QuickTime, and Matroska media.
 
 mod attempt;
+pub mod bounded_process;
 pub mod processing;
 pub mod reviewed_tools;
 pub mod sequence;
