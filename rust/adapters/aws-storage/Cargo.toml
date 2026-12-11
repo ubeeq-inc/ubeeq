@@ -10,6 +10,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ryu-js = "1"
 base64 = "0.22"
+bytes = "1"
 sha2 = "0.11.3"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }

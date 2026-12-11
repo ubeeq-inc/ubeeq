@@ -29,3 +29,28 @@ OpenSSL and compares the actual Node and Rust HTTPS transports against a
 loopback fixture, including an unfinished 1-GiB response and redirects. Generated
 keys and certificates are removed after the test. File-stream transfer and
 application job/financial lifecycles are separate contracts.
+
+## Exact original streams
+
+`original_stream` implements the incremental receipt verification contract from
+`packages/storage/src/original-stream.ts`. `validate_receipt` checks a non-null
+immutable version, positive safe byte count, lowercase SHA-256 and the host's
+positive safe byte allowance before a provider stream is opened. The maximum
+is an integer in the Rust API; fractional JavaScript inputs are invalid.
+
+`ObjectStream` supplies provider metadata, individual byte chunks and idempotent
+synchronous disposal. `VerifiedStream` owns this stream and checks the complete
+receipt metadata, bounds every chunk, and hashes without collecting the object.
+Only successful observed EOF with exact size and checksum creates `inspection()`.
+Matching the byte count before EOF, early close, an interrupted read, a checksum
+failure or dropping the consumer cannot create that result. Drop and every
+failure release the actual body, including an abandoned pending inspection.
+`inspect` consumes the same verifier when a caller only needs the integrity
+result. A streaming consumer may stage chunks to a private file, but must wait
+for verified EOF before accepting that file.
+
+This proves the bytes of an explicitly supplied physical receipt. It does not
+prove current source/Creator ownership, safety policy, successful file staging,
+durable output custody, job completion or financial settlement. Those remain
+the accepting application's obligations. The provider adapter's real SDK proof
+is `node adapters/aws/scripts/verify-streamed-original-reads-rust-parity.mjs`.

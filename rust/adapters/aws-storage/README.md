@@ -63,3 +63,32 @@ integrity proof. Callers must compare actual bytes and version with their owned
 saved evidence. Collection is explicitly bounded by the caller's byte ceiling,
 including chunked bodies; an excess reports `ObjectReadLimitExceeded`. This
 bounded API does not claim the Node SDK's allocation or transport-retry behavior.
+
+`Reader::open_read_stream` preserves the Node `S3ObjectStorage.openReadStream`
+contract without whole-object collection. It requires the configured bucket,
+an unchanged physical key and a non-null exact version, applies the configured
+cell restriction, and checks the actual returned version and safe content length.
+The returned `OpenedStream` yields actual SDK chunks and owns an idempotent
+`close`; dropping it also releases its body. It retains optional checksum/write
+time and content type/scope defaults. Provider checksum metadata is not byte
+integrity evidence.
+
+`Reader::open_verified_stream` validates a receipt before provider I/O and binds
+the body to the provider-neutral `ubeeq-storage::original_stream` verifier. Its
+`inspection()` becomes available only after exact byte count and SHA-256 match
+at actual EOF. Closing after the expected number of bytes but before EOF cannot
+produce an inspection. Current source ownership and policy must still be checked
+by the caller, including after source I/O when its accepting workflow requires it.
+
+```sh
+node adapters/aws/scripts/verify-streamed-original-reads-rust-parity.mjs
+```
+
+This comparison executes unchanged Node stream/inspection code and both actual
+S3 SDKs against one loopback provider. It covers signed key/version selection,
+scope/error precedence, optional metadata, complete multi-chunk bodies, receipt
+and hash rejection, and early disposal observed by the actual HTTP producer.
+The fixture constructs body chunks incrementally and uses synthetic credentials.
+No application or live-provider qualification is implied. Consumer adoption
+requires an explicit reviewed Rust pin and its own composed lifecycle proof;
+this change updates no downstream compatibility manifest or Node entry point.
