@@ -22,6 +22,7 @@ type WriteMemory = unsafe extern "C" fn(ImagePtr, *mut usize) -> *mut c_void;
 type Linear =
     unsafe extern "C" fn(ImagePtr, *mut ImagePtr, *const f64, *const f64, c_int, ...) -> c_int;
 type Composite = unsafe extern "C" fn(ImagePtr, ImagePtr, *mut ImagePtr, c_int, ...) -> c_int;
+type JoinPair = unsafe extern "C" fn(ImagePtr, ImagePtr, *mut ImagePtr, ...) -> c_int;
 type CompositeMany =
     unsafe extern "C" fn(*const ImagePtr, *mut ImagePtr, c_int, *const c_int, ...) -> c_int;
 type IntArray = unsafe extern "C" fn(*const c_int, c_int) -> *mut c_void;
@@ -58,6 +59,7 @@ struct Api {
     new_memory: NewMemory,
     write_memory: WriteMemory,
     linear: Linear,
+    join_pair: JoinPair,
     composite: Composite,
     composite_many: CompositeMany,
     int_array: IntArray,
@@ -227,6 +229,7 @@ impl Vips {
             new_memory: sym!(library, "vips_image_new_from_memory"),
             write_memory: sym!(library, "vips_image_write_to_memory"),
             linear: sym!(library, "vips_linear"),
+            join_pair: sym!(library, "vips_bandjoin2"),
             composite: sym!(library, "vips_composite2"),
             composite_many: sym!(library, "vips_composite"),
             int_array: sym!(library, "vips_array_int_new"),
@@ -574,12 +577,36 @@ impl Image {
         if !(1..=4).contains(&bands) {
             return Err("Unsupported image adjustment channels".into());
         }
-        let mut a = vec![gain; bands as usize];
-        let mut b = vec![offset; bands as usize];
         if unsafe { (self.api.has_alpha)(self.raw()) } != 0 {
-            a[bands as usize - 1] = 1.;
-            b[bands as usize - 1] = 0.;
+            // Preserve the original scalar colour path and untouched alpha.
+            // Expanding scalar coefficients into RGBA coefficients selects a
+            // different native vector path and can change byte quantization.
+            let alpha = self.with_int(self.api.extract_band, bands - 1)?;
+            let mut colour = ptr::null_mut();
+            let status = unsafe {
+                (self.api.extract_band)(
+                    self.raw(),
+                    &mut colour,
+                    0 as c_int,
+                    c"n".as_ptr(),
+                    bands - 1,
+                    ptr::null::<c_char>(),
+                )
+            };
+            let colour = self
+                .derived(status, colour)?
+                .adjusted_scalar(gain, offset)?;
+            let mut out = ptr::null_mut();
+            let status = unsafe {
+                (self.api.join_pair)(colour.raw(), alpha.raw(), &mut out, ptr::null::<c_char>())
+            };
+            return colour.derived(status, out);
         }
+        self.adjusted_scalar(gain, offset)
+    }
+    fn adjusted_scalar(&self, gain: f64, offset: f64) -> Result<Self, Error> {
+        let a = [gain];
+        let b = [offset];
         let mut out = ptr::null_mut();
         let interpretation = unsafe { (self.api.interpretation)(self.raw()) };
         let sixteen = interpretation
@@ -596,7 +623,7 @@ impl Image {
                 &mut out,
                 a.as_ptr(),
                 b.as_ptr(),
-                bands,
+                1 as c_int,
                 c"uchar".as_ptr(),
                 (!sixteen) as c_int,
                 ptr::null::<c_char>(),
