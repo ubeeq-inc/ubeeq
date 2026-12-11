@@ -200,6 +200,10 @@ jobs:
         run: node adapters/aws/scripts/verify-s3-sdk-rust-parity.mjs
         env:
           S3_SDK_PARITY_RECEIPT: ${{ runner.temp }}/s3-sdk-parity.json
+      - name: Compare exact-version streams, receipt integrity and actual early close
+        run: node adapters/aws/scripts/verify-streamed-original-reads-rust-parity.mjs
+        env:
+          STREAMED_ORIGINAL_READS_RECEIPT: ${{ runner.temp }}/streamed-original-reads-parity.json
       - name: Compare scoped owned-byte transfer
         run: node scripts/verify-upload-content-rust-parity.mjs
         env:
@@ -214,6 +218,7 @@ jobs:
           path: |
             ${{ runner.temp }}/s3-upload-parity.json
             ${{ runner.temp }}/s3-sdk-parity.json
+            ${{ runner.temp }}/streamed-original-reads-parity.json
             ${{ runner.temp }}/upload-content-native-parity.json
             ${{ runner.temp }}/upload-content-parity.json
           if-no-files-found: error

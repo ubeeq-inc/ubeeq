@@ -4,6 +4,8 @@
 use crate::{Error, Result};
 use aws_sdk_s3::{Client, error::ProvideErrorMetadata};
 use serde_json::{Value, json};
+pub mod streams;
+pub use streams::OpenedStream;
 pub const LIMIT_EXCEEDED: &str = "ObjectReadLimitExceeded";
 pub struct Object {
     pub object: Value,
