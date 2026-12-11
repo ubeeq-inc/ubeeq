@@ -1,0 +1,39 @@
+name: Rust inference and text contracts
+
+on:
+  pull_request:
+    paths:
+      - rust/adapters/aws-inference/**
+      - rust/packages/text-editing/**
+      - .github/workflows/rust-inference.yml
+  push:
+    branches: [main]
+    paths:
+      - rust/adapters/aws-inference/**
+      - rust/packages/text-editing/**
+      - .github/workflows/rust-inference.yml
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Test real SDK inference lifetime and text presentation contracts
+        run: |
+          for crate in rust/adapters/aws-inference rust/packages/text-editing; do
+            cargo +1.100.0 fetch --locked --manifest-path "$crate/Cargo.toml"
+            cargo +1.100.0 fmt --check --manifest-path "$crate/Cargo.toml"
+            cargo +1.100.0 test --locked --offline --manifest-path "$crate/Cargo.toml"
+            cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path "$crate/Cargo.toml" -- -D warnings
+          done
