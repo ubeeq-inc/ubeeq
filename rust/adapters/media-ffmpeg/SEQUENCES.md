@@ -32,7 +32,8 @@ fields are not silently normalized; an invalid executable output still fails.
 `SequenceTools` is an injectable command port. `NativeSequenceTools` executes
 trusted operator paths directly, with no shell or download. The host supplies a
 positive timeout and must qualify the binaries and their dependencies. Each pipe
-is bounded to 1 MiB and drained concurrently. Failures preserve bounded stderr;
+is bounded to 1 MiB and drained concurrently by the shared
+[`bounded_process` supervisor](PROCESSES.md). Failures preserve bounded stderr;
 timeout and cancellation kill the process. FFmpeg first receives its graph through
 `-/filter_complex`; the legacy `-filter_complex_script` retry is allowed only for
 the exact argument-parser rejection and an absent output. Existing output prevents

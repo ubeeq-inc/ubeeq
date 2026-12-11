@@ -2,8 +2,12 @@
 //! executable is used; stdout/stderr are drained concurrently with fixed bounds.
 use super::{SequenceTools, Tool};
 use crate::Error;
-use std::{ffi::OsString, path::PathBuf, process::Stdio, time::Duration};
-use tokio::{io::AsyncReadExt, process::Command};
+use crate::bounded_process::{self, Cancellation, FailureKind, Limits, Stderr, Stdout};
+#[cfg(test)]
+use std::process::Stdio;
+use std::{ffi::OsString, path::PathBuf, time::Duration};
+#[cfg(test)]
+use tokio::process::Command;
 #[derive(Debug)]
 pub struct CommandError {
     pub message: String,
@@ -45,67 +49,55 @@ impl SequenceTools for NativeSequenceTools {
             Tool::Probe => &self.ffprobe,
             Tool::Encode => &self.ffmpeg,
         };
-        let mut child = Command::new(path)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| CommandError {
-                message: format!("Could not start sequence tool: {e}"),
-                stderr: Vec::new(),
-            })?;
-        #[cfg(test)]
-        if let Some(pid) = &self.spawn_pid {
-            pid.store(
-                child.id().expect("spawned child ID"),
-                std::sync::atomic::Ordering::Release,
-            );
-        }
-        let stdout = child.stdout.take().expect("piped stdout");
-        let stderr = child.stderr.take().expect("piped stderr");
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let run = async {
-            tokio::try_join!(capture(stdout, &mut out), capture(stderr, &mut err))?;
-            if !child.wait().await?.success() {
-                return Err::<(), Error>("Sequence tool failed".into());
-            }
-            Ok(())
-        };
-        match tokio::time::timeout(self.timeout, run).await {
-            Ok(Ok(())) => Ok(out),
-            result => {
-                let _ = child.kill().await;
-                Err(CommandError {
-                    message: match result {
-                        Ok(Err(e)) => e.to_string(),
-                        Err(_) => "Sequence tool timed out".into(),
-                        _ => unreachable!(),
-                    },
-                    stderr: err,
-                })
-            }
-        }
-    }
-}
-async fn capture(
-    mut stream: impl tokio::io::AsyncRead + Unpin,
-    buffer: &mut Vec<u8>,
-) -> Result<(), Error> {
-    const LIMIT: usize = 1024 * 1024;
-    let mut chunk = [0; 8192];
-    loop {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            return Ok(());
-        }
-        let available = LIMIT - buffer.len();
-        buffer.extend_from_slice(&chunk[..read.min(available)]);
-        if read > available {
-            return Err("Sequence tool output exceeds buffer limit".into());
-        }
+        let control = Cancellation::default();
+        let result = bounded_process::run_owned(
+            path,
+            args,
+            Limits {
+                timeout: self.timeout,
+                terminate_grace: Duration::ZERO,
+                stdout: Stdout::Capture {
+                    maximum_bytes: 1024 * 1024,
+                },
+                stderr: Stderr::Capture {
+                    maximum_bytes: 1024 * 1024,
+                },
+            },
+            &control,
+            |_| {},
+            |id| {
+                #[cfg(test)]
+                if let Some(pid) = &self.spawn_pid {
+                    pid.store(id, std::sync::atomic::Ordering::Release);
+                }
+                #[cfg(not(test))]
+                let _ = id;
+            },
+        )
+        .await;
+        result
+            .map(|output| output.stdout)
+            .map_err(|error| CommandError {
+                message: match error.kind {
+                    FailureKind::Start => format!(
+                        "Could not start sequence tool: {}",
+                        error.detail.unwrap_or_default()
+                    ),
+                    FailureKind::TimedOut => "Sequence tool timed out".into(),
+                    FailureKind::CaptureLimit
+                    | FailureKind::StderrLimit
+                    | FailureKind::ProgressLimit => {
+                        "Sequence tool output exceeds buffer limit".into()
+                    }
+                    FailureKind::Exit { .. } => "Sequence tool failed".into(),
+                    FailureKind::Io | FailureKind::Wait => error
+                        .detail
+                        .unwrap_or_else(|| "Sequence tool I/O failed".into()),
+                    FailureKind::Cancelled => "Sequence tool cancelled".into(),
+                    FailureKind::Configuration => "Invalid sequence tool configuration".into(),
+                },
+                stderr: error.stderr,
+            })
     }
 }
 
@@ -145,6 +137,29 @@ mod tests {
             assert!(error.message.contains("buffer limit"));
             assert!(error.stderr.len() <= 1024 * 1024);
         }
+    }
+    #[tokio::test]
+    async fn existing_operator_path_resolution_and_exit_errors_stay_compatible() {
+        let tools = NativeSequenceTools::new("sh".into(), "sh".into(), 5000).unwrap();
+        assert_eq!(
+            tools
+                .execute(
+                    Tool::Probe,
+                    &["-c".into(), "printf actual-path-resolution".into()]
+                )
+                .await
+                .unwrap(),
+            b"actual-path-resolution"
+        );
+        let error = tools
+            .execute(
+                Tool::Encode,
+                &["-c".into(), "printf actual-stderr >&2; exit 7".into()],
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.message, "Sequence tool failed");
+        assert_eq!(error.stderr, b"actual-stderr");
     }
     #[tokio::test]
     async fn failure_preserves_stderr_for_the_explicit_parser_fence() {
