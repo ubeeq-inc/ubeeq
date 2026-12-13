@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "milestone": "M1a",
+  "scope": "ubeeq-brand-neutral-contracts",
+  "baseCommit": "ad6b69e844833c08a4afebc246a92c4dda3ce1f3",
+  "fixtures": [
+    {
+      "id": "persistence-records",
+      "path": "persistence-records.json",
+      "sources": [
+        "packages/persistence/src/index.ts",
+        "packages/integrations/src/index.ts",
+        "packages/integrations/src/account-health.ts",
+        "packages/integrations/src/local-connector-tables.ts"
+      ]
+    },
+    {
+      "id": "credential-envelope",
+      "path": "credential-envelope.json",
+      "sources": [
+        "packages/integrations/src/credential-envelope.ts",
+        "packages/integrations/src/index.ts",
+        "packages/extension-sdk/src/index.ts",
+        "packages/runtime/src/server.ts"
+      ]
+    },
+    {
+      "id": "vimeo-crate-contracts",
+      "path": "vimeo-crate-contracts.json",
+      "sources": [
+        "rust/integrations/vimeo/src/upload.rs",
+        "rust/integrations/vimeo/src/video.rs"
+      ]
+    },
+    {
+      "id": "reference-http-contracts",
+      "path": "reference-http-contracts.json",
+      "sources": [
+        "packages/runtime/src/server.ts",
+        "packages/commerce-runtime/src/runtime.ts",
+        "deployments/aws-serverless/migration-control-rust/src/reference_api.rs"
+      ]
+    }
+  ]
+}

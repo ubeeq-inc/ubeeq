@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "routes": [
+    {
+      "method": "PUT",
+      "path": "/v1/works/:workId/publications/:dest",
+      "studioAlias": "/studio/works/:workId/publications/:dest",
+      "auth": "session",
+      "publishBody": { "published": true },
+      "withdrawBody": { "published": false },
+      "withdrawResponse": { "workId": "work_fixture_01", "status": "withdrawn" }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/operations/jobs",
+      "query": ["state", "limit"],
+      "auth": "operatorSession"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/operations/jobs/run-next",
+      "auth": "operatorSession"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/operations/jobs/:id/recover",
+      "auth": "operatorSession"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/operations/jobs/:id/cancel",
+      "auth": "operatorSession",
+      "successStatus": 204
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exports/me",
+      "auth": "session",
+      "integrationAccountsRedaction": { "credentialReference": null, "credentialExcluded": true }
+    },
+    {
+      "method": "POST",
+      "path": "/api/webhooks/paypal/:connectionId",
+      "auth": "signed_webhook",
+      "rawBodyLimitBytes": 1048576
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "crate": "ubeeq-vimeo",
+  "manifestPath": "rust/integrations/vimeo/Cargo.toml",
+  "uploadUrlPolicy": {
+    "chunkBytes": 8388608,
+    "maxSafeInteger": 9007199254740991,
+    "accepted": [
+      "https://files.tus.vimeo.com/upload/synthetic-ticket?ticket=redacted"
+    ],
+    "rejected": [
+      "http://files.tus.vimeo.com/upload/synthetic",
+      "https://vimeo.com.other.test/upload/synthetic",
+      "https://vimeo.com@other.test/upload/synthetic",
+      "https://user@vimeo.com/upload/synthetic",
+      "https://vimeo.com:8443/upload/synthetic"
+    ]
+  },
+  "videoUrlPolicy": {
+    "accepted": ["/videos/123456"],
+    "rejected": [
+      "/videos/",
+      "//other.test/videos/123456",
+      "/videos/123456?next=other"
+    ]
+  },
+  "remoteStateTransitions": [
+    { "httpStatus": 200, "transcodeStatus": "complete", "expected": "PUBLISHED" },
+    { "httpStatus": 200, "transcodeStatus": "error", "expected": "FAILED" },
+    { "httpStatus": 200, "transcodeStatus": "in_progress", "expected": "PROCESSING" },
+    { "httpStatus": 404, "transcodeStatus": null, "expected": "MISSING" },
+    { "httpStatus": 429, "transcodeStatus": null, "expectedError": true }
+  ]
+}

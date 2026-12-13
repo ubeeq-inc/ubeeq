@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "integrationAccountRecord": {
+    "id": "ia_fixture_01",
+    "revision": 1,
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "instanceId": "ubeeq-local-fixture",
+    "homeCellId": "cell-fixture-01",
+    "dataHomeRegion": "us-east-2",
+    "dataHomeAssignedAt": "2026-12-01T00:00:00.000Z",
+    "routingRevision": 1,
+    "creatorId": "cr_fixture_01",
+    "connectorId": "vimeo",
+    "credentialReference": "vault://cell-fixture-01/cr_fixture_01/ref_redacted_01",
+    "health": "healthy",
+    "allowedHealthValues": ["healthy", "degraded", "blocked", "unknown"]
+  },
+  "syncCursorRecord": {
+    "id": "sc_fixture_01",
+    "revision": 2,
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T01:00:00.000Z",
+    "instanceId": "ubeeq-local-fixture",
+    "homeCellId": "cell-fixture-01",
+    "dataHomeRegion": "us-east-2",
+    "dataHomeAssignedAt": "2026-12-01T00:00:00.000Z",
+    "routingRevision": 1,
+    "integrationAccountId": "ia_fixture_01",
+    "operation": "catalogue_import",
+    "cursor": "cursor_opaque_page_2"
+  },
+  "integrationJobRecord": {
+    "id": "ij_fixture_01",
+    "revision": 1,
+    "createdAt": "2026-12-01T01:00:00.000Z",
+    "updatedAt": "2026-12-01T01:00:00.000Z",
+    "instanceId": "ubeeq-local-fixture",
+    "homeCellId": "cell-fixture-01",
+    "dataHomeRegion": "us-east-2",
+    "dataHomeAssignedAt": "2026-12-01T00:00:00.000Z",
+    "routingRevision": 1,
+    "integrationAccountId": "ia_fixture_01",
+    "operation": "publish",
+    "state": "queued",
+    "allowedStates": ["queued", "running", "completed", "failed", "cancelled"]
+  },
+  "accountHealth": {
+    "deriveIntegrationAccountHealthInput": {
+      "tokenExpiresAt": "2026-12-01T00:30:00.000Z",
+      "grantedScopes": ["public", "private"],
+      "requiredScopes": ["public", "private", "upload"],
+      "lastSuccessfulSyncAt": "2026-12-01T00:00:00.000Z",
+      "nowIso": "2026-12-01T00:10:00.000Z"
+    },
+    "deriveIntegrationAccountHealthExpected": {
+      "status": "blocked",
+      "grantedScopes": ["private", "public"],
+      "missingScopes": ["upload"],
+      "remediation": ["grant_scopes"]
+    },
+    "projectIntegrationAccountHealthInput": {
+      "connectionStatus": "connected",
+      "tokenExpiresAt": "2026-12-01T00:20:00.000Z",
+      "grantedScopes": ["public"],
+      "lastAttemptAt": "2026-12-01T00:05:00.000Z",
+      "lastSuccessfulSyncAt": "2026-12-01T00:00:00.000Z",
+      "expiryWarningWindowMs": 1800000,
+      "nowMs": 1796083800000
+    }
+  },
+  "localConnectorTables": [
+    "ubeeq_reddit_records",
+    "ubeeq_tumblr_records",
+    "ubeeq_tumblr_quota",
+    "ubeeq_vimeo",
+    "ubeeq_smugmug_state",
+    "ubeeq_patreon_state"
+  ]
+}
