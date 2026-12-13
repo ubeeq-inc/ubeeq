@@ -36,7 +36,25 @@
       "method": "GET",
       "path": "/v1/exports/me",
       "auth": "session",
-      "integrationAccountsRedaction": { "credentialReference": null, "credentialExcluded": true }
+      "integrationAccountsRedaction": {
+        "omittedFields": ["credentialReference"],
+        "credentialExcluded": true
+      }
+    },
+    {
+      "method": "*",
+      "path": "/v1/websites/hosting-connections*",
+      "auth": "session"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/websites/catalogue",
+      "auth": "session"
+    },
+    {
+      "method": "*",
+      "path": "/v1/websites/*/hosting*",
+      "auth": "session"
     },
     {
       "method": "POST",
