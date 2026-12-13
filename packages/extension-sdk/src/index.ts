@@ -474,3 +474,4 @@ export class TenancyAdmissionError extends Error {
 }
 
 export type {PublicationResource,ResourceAdmissionEvaluationInput,ResourcePublicationAdmissionPort} from './resource-publication-admission.js';
+export * from './capability-manifest.js';

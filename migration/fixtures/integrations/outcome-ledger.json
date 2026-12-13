@@ -1,0 +1,3277 @@
+{
+  "schema_version": 1,
+  "milestone": "M1b",
+  "source_csv": "integration-research/rust-acceptance.csv",
+  "total_rows": 144,
+  "status_counts": {
+    "Unassessed": 144,
+    "In progress": 0,
+    "Fixture pass": 0,
+    "Dev pass": 0,
+    "Live verified": 0,
+    "Blocked": 0,
+    "Excluded": 0
+  },
+  "entries": [
+    {
+      "ledger_entry_id": "INT-01-UB",
+      "row_id": "INT-01-UB",
+      "provider_id": "INT-01",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "VM-01",
+        "APP-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-01-UB"
+    },
+    {
+      "ledger_entry_id": "INT-01-ES",
+      "row_id": "INT-01-ES",
+      "provider_id": "INT-01",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "VM-01",
+        "APP-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-01-ES"
+    },
+    {
+      "ledger_entry_id": "INT-01-NF",
+      "row_id": "INT-01-NF",
+      "provider_id": "INT-01",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "VM-01",
+        "APP-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-01-NF"
+    },
+    {
+      "ledger_entry_id": "INT-01-BP",
+      "row_id": "INT-01-BP",
+      "provider_id": "INT-01",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "VM-01",
+        "APP-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-01-BP"
+    },
+    {
+      "ledger_entry_id": "INT-02-UB",
+      "row_id": "INT-02-UB",
+      "provider_id": "INT-02",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "WP-01",
+        "RE-02",
+        "APP-08",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-02-UB"
+    },
+    {
+      "ledger_entry_id": "INT-02-ES",
+      "row_id": "INT-02-ES",
+      "provider_id": "INT-02",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "WP-01",
+        "RE-02",
+        "APP-08",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-02-ES"
+    },
+    {
+      "ledger_entry_id": "INT-02-NF",
+      "row_id": "INT-02-NF",
+      "provider_id": "INT-02",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "WP-01",
+        "RE-02",
+        "APP-08",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-02-NF"
+    },
+    {
+      "ledger_entry_id": "INT-02-BP",
+      "row_id": "INT-02-BP",
+      "provider_id": "INT-02",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "WP-01",
+        "RE-02",
+        "APP-08",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-02-BP"
+    },
+    {
+      "ledger_entry_id": "INT-03-UB",
+      "row_id": "INT-03-UB",
+      "provider_id": "INT-03",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-UB"
+    },
+    {
+      "ledger_entry_id": "INT-03-ES",
+      "row_id": "INT-03-ES",
+      "provider_id": "INT-03",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-ES"
+    },
+    {
+      "ledger_entry_id": "INT-03-ES.managed_app_connect",
+      "row_id": "INT-03-ES",
+      "provider_id": "INT-03",
+      "product": "ES",
+      "operation_id": "INT-03-ES.managed_app_connect",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-03-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-ES-MANAGED_APP_CONNECT"
+    },
+    {
+      "ledger_entry_id": "INT-03-NF",
+      "row_id": "INT-03-NF",
+      "provider_id": "INT-03",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-NF"
+    },
+    {
+      "ledger_entry_id": "INT-03-NF.managed_app_connect",
+      "row_id": "INT-03-NF",
+      "provider_id": "INT-03",
+      "product": "NF",
+      "operation_id": "INT-03-NF.managed_app_connect",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-03-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-NF-MANAGED_APP_CONNECT"
+    },
+    {
+      "ledger_entry_id": "INT-03-BP",
+      "row_id": "INT-03-BP",
+      "provider_id": "INT-03",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-BP"
+    },
+    {
+      "ledger_entry_id": "INT-03-BP.managed_app_connect",
+      "row_id": "INT-03-BP",
+      "provider_id": "INT-03",
+      "product": "BP",
+      "operation_id": "INT-03-BP.managed_app_connect",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-03-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-03-BP-MANAGED_APP_CONNECT"
+    },
+    {
+      "ledger_entry_id": "INT-04-UB",
+      "row_id": "INT-04-UB",
+      "provider_id": "INT-04",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "DA-01",
+        "APP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-04-UB"
+    },
+    {
+      "ledger_entry_id": "INT-04-ES",
+      "row_id": "INT-04-ES",
+      "provider_id": "INT-04",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "DA-01",
+        "APP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-04-ES"
+    },
+    {
+      "ledger_entry_id": "INT-04-NF",
+      "row_id": "INT-04-NF",
+      "provider_id": "INT-04",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "DA-01",
+        "APP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-04-NF"
+    },
+    {
+      "ledger_entry_id": "INT-04-BP",
+      "row_id": "INT-04-BP",
+      "provider_id": "INT-04",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "DA-01",
+        "APP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (17 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-04-BP"
+    },
+    {
+      "ledger_entry_id": "INT-05-UB",
+      "row_id": "INT-05-UB",
+      "provider_id": "INT-05",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (16 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-UB"
+    },
+    {
+      "ledger_entry_id": "INT-05-UB.newsletter_send",
+      "row_id": "INT-05-UB",
+      "provider_id": "INT-05",
+      "product": "UB",
+      "operation_id": "INT-05-UB.newsletter_send",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-05-UB",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-UB-NEWSLETTER_SEND"
+    },
+    {
+      "ledger_entry_id": "INT-05-ES",
+      "row_id": "INT-05-ES",
+      "provider_id": "INT-05",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (16 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-ES"
+    },
+    {
+      "ledger_entry_id": "INT-05-ES.newsletter_send",
+      "row_id": "INT-05-ES",
+      "provider_id": "INT-05",
+      "product": "ES",
+      "operation_id": "INT-05-ES.newsletter_send",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-05-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-ES-NEWSLETTER_SEND"
+    },
+    {
+      "ledger_entry_id": "INT-05-NF",
+      "row_id": "INT-05-NF",
+      "provider_id": "INT-05",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (16 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-NF"
+    },
+    {
+      "ledger_entry_id": "INT-05-NF.newsletter_send",
+      "row_id": "INT-05-NF",
+      "provider_id": "INT-05",
+      "product": "NF",
+      "operation_id": "INT-05-NF.newsletter_send",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-05-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-NF-NEWSLETTER_SEND"
+    },
+    {
+      "ledger_entry_id": "INT-05-BP",
+      "row_id": "INT-05-BP",
+      "provider_id": "INT-05",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (16 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-BP"
+    },
+    {
+      "ledger_entry_id": "INT-05-BP.newsletter_send",
+      "row_id": "INT-05-BP",
+      "provider_id": "INT-05",
+      "product": "BP",
+      "operation_id": "INT-05-BP.newsletter_send",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-05-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-05-BP-NEWSLETTER_SEND"
+    },
+    {
+      "ledger_entry_id": "INT-06-UB",
+      "row_id": "INT-06-UB",
+      "provider_id": "INT-06",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "EV-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-06-UB"
+    },
+    {
+      "ledger_entry_id": "INT-06-ES",
+      "row_id": "INT-06-ES",
+      "provider_id": "INT-06",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "EV-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-06-ES"
+    },
+    {
+      "ledger_entry_id": "INT-06-NF",
+      "row_id": "INT-06-NF",
+      "provider_id": "INT-06",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "EV-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-06-NF"
+    },
+    {
+      "ledger_entry_id": "INT-06-BP",
+      "row_id": "INT-06-BP",
+      "provider_id": "INT-06",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-08",
+        "EV-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-06-BP"
+    },
+    {
+      "ledger_entry_id": "INT-07-UB",
+      "row_id": "INT-07-UB",
+      "provider_id": "INT-07",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "RE-04",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-07-UB"
+    },
+    {
+      "ledger_entry_id": "INT-07-ES",
+      "row_id": "INT-07-ES",
+      "provider_id": "INT-07",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "RE-04",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-07-ES"
+    },
+    {
+      "ledger_entry_id": "INT-07-NF",
+      "row_id": "INT-07-NF",
+      "provider_id": "INT-07",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "RE-04",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-07-NF"
+    },
+    {
+      "ledger_entry_id": "INT-07-BP",
+      "row_id": "INT-07-BP",
+      "provider_id": "INT-07",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "RE-04",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-07-BP"
+    },
+    {
+      "ledger_entry_id": "INT-08-UB",
+      "row_id": "INT-08-UB",
+      "provider_id": "INT-08",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SM-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-08-UB"
+    },
+    {
+      "ledger_entry_id": "INT-08-ES",
+      "row_id": "INT-08-ES",
+      "provider_id": "INT-08",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SM-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-08-ES"
+    },
+    {
+      "ledger_entry_id": "INT-08-NF",
+      "row_id": "INT-08-NF",
+      "provider_id": "INT-08",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SM-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-08-NF"
+    },
+    {
+      "ledger_entry_id": "INT-08-BP",
+      "row_id": "INT-08-BP",
+      "provider_id": "INT-08",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SM-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-08-BP"
+    },
+    {
+      "ledger_entry_id": "INT-09-UB",
+      "row_id": "INT-09-UB",
+      "provider_id": "INT-09",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-09-UB"
+    },
+    {
+      "ledger_entry_id": "INT-09-ES",
+      "row_id": "INT-09-ES",
+      "provider_id": "INT-09",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-09-ES"
+    },
+    {
+      "ledger_entry_id": "INT-09-NF",
+      "row_id": "INT-09-NF",
+      "provider_id": "INT-09",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-09-NF"
+    },
+    {
+      "ledger_entry_id": "INT-09-BP",
+      "row_id": "INT-09-BP",
+      "provider_id": "INT-09",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-09-BP"
+    },
+    {
+      "ledger_entry_id": "INT-10-UB",
+      "row_id": "INT-10-UB",
+      "provider_id": "INT-10",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "EV-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-10-UB"
+    },
+    {
+      "ledger_entry_id": "INT-10-ES",
+      "row_id": "INT-10-ES",
+      "provider_id": "INT-10",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "EV-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-10-ES"
+    },
+    {
+      "ledger_entry_id": "INT-10-NF",
+      "row_id": "INT-10-NF",
+      "provider_id": "INT-10",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "EV-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-10-NF"
+    },
+    {
+      "ledger_entry_id": "INT-10-BP",
+      "row_id": "INT-10-BP",
+      "provider_id": "INT-10",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "EV-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-10-BP"
+    },
+    {
+      "ledger_entry_id": "INT-11-UB",
+      "row_id": "INT-11-UB",
+      "provider_id": "INT-11",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-11-UB"
+    },
+    {
+      "ledger_entry_id": "INT-11-ES",
+      "row_id": "INT-11-ES",
+      "provider_id": "INT-11",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-11-ES"
+    },
+    {
+      "ledger_entry_id": "INT-11-NF",
+      "row_id": "INT-11-NF",
+      "provider_id": "INT-11",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-11-NF"
+    },
+    {
+      "ledger_entry_id": "INT-11-BP",
+      "row_id": "INT-11-BP",
+      "provider_id": "INT-11",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-11-BP"
+    },
+    {
+      "ledger_entry_id": "INT-12-UB",
+      "row_id": "INT-12-UB",
+      "provider_id": "INT-12",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-12-UB"
+    },
+    {
+      "ledger_entry_id": "INT-12-ES",
+      "row_id": "INT-12-ES",
+      "provider_id": "INT-12",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-12-ES"
+    },
+    {
+      "ledger_entry_id": "INT-12-NF",
+      "row_id": "INT-12-NF",
+      "provider_id": "INT-12",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-12-NF"
+    },
+    {
+      "ledger_entry_id": "INT-12-BP",
+      "row_id": "INT-12-BP",
+      "provider_id": "INT-12",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-12-BP"
+    },
+    {
+      "ledger_entry_id": "INT-13-UB",
+      "row_id": "INT-13-UB",
+      "provider_id": "INT-13",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-13-UB"
+    },
+    {
+      "ledger_entry_id": "INT-13-ES",
+      "row_id": "INT-13-ES",
+      "provider_id": "INT-13",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-13-ES"
+    },
+    {
+      "ledger_entry_id": "INT-13-NF",
+      "row_id": "INT-13-NF",
+      "provider_id": "INT-13",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-13-NF"
+    },
+    {
+      "ledger_entry_id": "INT-13-BP",
+      "row_id": "INT-13-BP",
+      "provider_id": "INT-13",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-13-BP"
+    },
+    {
+      "ledger_entry_id": "INT-14-UB",
+      "row_id": "INT-14-UB",
+      "provider_id": "INT-14",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-14-UB"
+    },
+    {
+      "ledger_entry_id": "INT-14-ES",
+      "row_id": "INT-14-ES",
+      "provider_id": "INT-14",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-14-ES"
+    },
+    {
+      "ledger_entry_id": "INT-14-NF",
+      "row_id": "INT-14-NF",
+      "provider_id": "INT-14",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-14-NF"
+    },
+    {
+      "ledger_entry_id": "INT-14-BP",
+      "row_id": "INT-14-BP",
+      "provider_id": "INT-14",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-14-BP"
+    },
+    {
+      "ledger_entry_id": "INT-15-UB",
+      "row_id": "INT-15-UB",
+      "provider_id": "INT-15",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-15-UB"
+    },
+    {
+      "ledger_entry_id": "INT-15-ES",
+      "row_id": "INT-15-ES",
+      "provider_id": "INT-15",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-15-ES"
+    },
+    {
+      "ledger_entry_id": "INT-15-NF",
+      "row_id": "INT-15-NF",
+      "provider_id": "INT-15",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-15-NF"
+    },
+    {
+      "ledger_entry_id": "INT-15-BP",
+      "row_id": "INT-15-BP",
+      "provider_id": "INT-15",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-15-BP"
+    },
+    {
+      "ledger_entry_id": "INT-16-UB",
+      "row_id": "INT-16-UB",
+      "provider_id": "INT-16",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-16-UB"
+    },
+    {
+      "ledger_entry_id": "INT-16-ES",
+      "row_id": "INT-16-ES",
+      "provider_id": "INT-16",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-16-ES"
+    },
+    {
+      "ledger_entry_id": "INT-16-NF",
+      "row_id": "INT-16-NF",
+      "provider_id": "INT-16",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-16-NF"
+    },
+    {
+      "ledger_entry_id": "INT-16-BP",
+      "row_id": "INT-16-BP",
+      "provider_id": "INT-16",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-16-BP"
+    },
+    {
+      "ledger_entry_id": "INT-17-UB",
+      "row_id": "INT-17-UB",
+      "provider_id": "INT-17",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-17-UB"
+    },
+    {
+      "ledger_entry_id": "INT-17-ES",
+      "row_id": "INT-17-ES",
+      "provider_id": "INT-17",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-17-ES"
+    },
+    {
+      "ledger_entry_id": "INT-17-NF",
+      "row_id": "INT-17-NF",
+      "provider_id": "INT-17",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-17-NF"
+    },
+    {
+      "ledger_entry_id": "INT-17-BP",
+      "row_id": "INT-17-BP",
+      "provider_id": "INT-17",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-17-BP"
+    },
+    {
+      "ledger_entry_id": "INT-18-UB",
+      "row_id": "INT-18-UB",
+      "provider_id": "INT-18",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-UB"
+    },
+    {
+      "ledger_entry_id": "INT-18-UB.publish",
+      "row_id": "INT-18-UB",
+      "provider_id": "INT-18",
+      "product": "UB",
+      "operation_id": "INT-18-UB.publish",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-18-UB",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-UB-PUBLISH"
+    },
+    {
+      "ledger_entry_id": "INT-18-ES",
+      "row_id": "INT-18-ES",
+      "provider_id": "INT-18",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-ES"
+    },
+    {
+      "ledger_entry_id": "INT-18-ES.publish",
+      "row_id": "INT-18-ES",
+      "provider_id": "INT-18",
+      "product": "ES",
+      "operation_id": "INT-18-ES.publish",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-18-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-ES-PUBLISH"
+    },
+    {
+      "ledger_entry_id": "INT-18-NF",
+      "row_id": "INT-18-NF",
+      "provider_id": "INT-18",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-NF"
+    },
+    {
+      "ledger_entry_id": "INT-18-NF.publish",
+      "row_id": "INT-18-NF",
+      "provider_id": "INT-18",
+      "product": "NF",
+      "operation_id": "INT-18-NF.publish",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-18-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-NF-PUBLISH"
+    },
+    {
+      "ledger_entry_id": "INT-18-BP",
+      "row_id": "INT-18-BP",
+      "provider_id": "INT-18",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-BP"
+    },
+    {
+      "ledger_entry_id": "INT-18-BP.publish",
+      "row_id": "INT-18-BP",
+      "provider_id": "INT-18",
+      "product": "BP",
+      "operation_id": "INT-18-BP.publish",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "APP-02",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-18-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-18-BP-PUBLISH"
+    },
+    {
+      "ledger_entry_id": "INT-19-UB",
+      "row_id": "INT-19-UB",
+      "provider_id": "INT-19",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-19-UB"
+    },
+    {
+      "ledger_entry_id": "INT-19-ES",
+      "row_id": "INT-19-ES",
+      "provider_id": "INT-19",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-19-ES"
+    },
+    {
+      "ledger_entry_id": "INT-19-NF",
+      "row_id": "INT-19-NF",
+      "provider_id": "INT-19",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-19-NF"
+    },
+    {
+      "ledger_entry_id": "INT-19-BP",
+      "row_id": "INT-19-BP",
+      "provider_id": "INT-19",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (12 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-19-BP"
+    },
+    {
+      "ledger_entry_id": "INT-20-UB",
+      "row_id": "INT-20-UB",
+      "provider_id": "INT-20",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-UB"
+    },
+    {
+      "ledger_entry_id": "INT-20-UB.schedule_or_send_broadcast",
+      "row_id": "INT-20-UB",
+      "provider_id": "INT-20",
+      "product": "UB",
+      "operation_id": "INT-20-UB.schedule_or_send_broadcast",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-20-UB",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-UB-SCHEDULE_OR_SEND_BROADCAST"
+    },
+    {
+      "ledger_entry_id": "INT-20-ES",
+      "row_id": "INT-20-ES",
+      "provider_id": "INT-20",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-ES"
+    },
+    {
+      "ledger_entry_id": "INT-20-ES.schedule_or_send_broadcast",
+      "row_id": "INT-20-ES",
+      "provider_id": "INT-20",
+      "product": "ES",
+      "operation_id": "INT-20-ES.schedule_or_send_broadcast",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-20-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-ES-SCHEDULE_OR_SEND_BROADCAST"
+    },
+    {
+      "ledger_entry_id": "INT-20-NF",
+      "row_id": "INT-20-NF",
+      "provider_id": "INT-20",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-NF"
+    },
+    {
+      "ledger_entry_id": "INT-20-NF.schedule_or_send_broadcast",
+      "row_id": "INT-20-NF",
+      "provider_id": "INT-20",
+      "product": "NF",
+      "operation_id": "INT-20-NF.schedule_or_send_broadcast",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-20-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-NF-SCHEDULE_OR_SEND_BROADCAST"
+    },
+    {
+      "ledger_entry_id": "INT-20-BP",
+      "row_id": "INT-20-BP",
+      "provider_id": "INT-20",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-BP"
+    },
+    {
+      "ledger_entry_id": "INT-20-BP.schedule_or_send_broadcast",
+      "row_id": "INT-20-BP",
+      "provider_id": "INT-20",
+      "product": "BP",
+      "operation_id": "INT-20-BP.schedule_or_send_broadcast",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-20-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-20-BP-SCHEDULE_OR_SEND_BROADCAST"
+    },
+    {
+      "ledger_entry_id": "INT-21-UB",
+      "row_id": "INT-21-UB",
+      "provider_id": "INT-21",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-UB"
+    },
+    {
+      "ledger_entry_id": "INT-21-UB.campaign_send_or_schedule",
+      "row_id": "INT-21-UB",
+      "provider_id": "INT-21",
+      "product": "UB",
+      "operation_id": "INT-21-UB.campaign_send_or_schedule",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-21-UB",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-UB-CAMPAIGN_SEND_OR_SCHEDULE"
+    },
+    {
+      "ledger_entry_id": "INT-21-ES",
+      "row_id": "INT-21-ES",
+      "provider_id": "INT-21",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-ES"
+    },
+    {
+      "ledger_entry_id": "INT-21-ES.campaign_send_or_schedule",
+      "row_id": "INT-21-ES",
+      "provider_id": "INT-21",
+      "product": "ES",
+      "operation_id": "INT-21-ES.campaign_send_or_schedule",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-21-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-ES-CAMPAIGN_SEND_OR_SCHEDULE"
+    },
+    {
+      "ledger_entry_id": "INT-21-NF",
+      "row_id": "INT-21-NF",
+      "provider_id": "INT-21",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-NF"
+    },
+    {
+      "ledger_entry_id": "INT-21-NF.campaign_send_or_schedule",
+      "row_id": "INT-21-NF",
+      "provider_id": "INT-21",
+      "product": "NF",
+      "operation_id": "INT-21-NF.campaign_send_or_schedule",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-21-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-NF-CAMPAIGN_SEND_OR_SCHEDULE"
+    },
+    {
+      "ledger_entry_id": "INT-21-BP",
+      "row_id": "INT-21-BP",
+      "provider_id": "INT-21",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-BP"
+    },
+    {
+      "ledger_entry_id": "INT-21-BP.campaign_send_or_schedule",
+      "row_id": "INT-21-BP",
+      "provider_id": "INT-21",
+      "product": "BP",
+      "operation_id": "INT-21-BP.campaign_send_or_schedule",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-21-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-21-BP-CAMPAIGN_SEND_OR_SCHEDULE"
+    },
+    {
+      "ledger_entry_id": "INT-22-UB",
+      "row_id": "INT-22-UB",
+      "provider_id": "INT-22",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-22-UB"
+    },
+    {
+      "ledger_entry_id": "INT-22-ES",
+      "row_id": "INT-22-ES",
+      "provider_id": "INT-22",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-22-ES"
+    },
+    {
+      "ledger_entry_id": "INT-22-NF",
+      "row_id": "INT-22-NF",
+      "provider_id": "INT-22",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-22-NF"
+    },
+    {
+      "ledger_entry_id": "INT-22-BP",
+      "row_id": "INT-22-BP",
+      "provider_id": "INT-22",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-22-BP"
+    },
+    {
+      "ledger_entry_id": "INT-23-UB",
+      "row_id": "INT-23-UB",
+      "provider_id": "INT-23",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-23-UB"
+    },
+    {
+      "ledger_entry_id": "INT-23-ES",
+      "row_id": "INT-23-ES",
+      "provider_id": "INT-23",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-23-ES"
+    },
+    {
+      "ledger_entry_id": "INT-23-NF",
+      "row_id": "INT-23-NF",
+      "provider_id": "INT-23",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-23-NF"
+    },
+    {
+      "ledger_entry_id": "INT-23-BP",
+      "row_id": "INT-23-BP",
+      "provider_id": "INT-23",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-23-BP"
+    },
+    {
+      "ledger_entry_id": "INT-24-UB",
+      "row_id": "INT-24-UB",
+      "provider_id": "INT-24",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-24-UB"
+    },
+    {
+      "ledger_entry_id": "INT-24-ES",
+      "row_id": "INT-24-ES",
+      "provider_id": "INT-24",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-24-ES"
+    },
+    {
+      "ledger_entry_id": "INT-24-NF",
+      "row_id": "INT-24-NF",
+      "provider_id": "INT-24",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-24-NF"
+    },
+    {
+      "ledger_entry_id": "INT-24-BP",
+      "row_id": "INT-24-BP",
+      "provider_id": "INT-24",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "KIT-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (11 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-24-BP"
+    },
+    {
+      "ledger_entry_id": "INT-25-UB",
+      "row_id": "INT-25-UB",
+      "provider_id": "INT-25",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-UB"
+    },
+    {
+      "ledger_entry_id": "INT-25-UB.source_audio_download",
+      "row_id": "INT-25-UB",
+      "provider_id": "INT-25",
+      "product": "UB",
+      "operation_id": "INT-25-UB.source_audio_download",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-25-UB",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-UB-SOURCE_AUDIO_DOWNLOAD"
+    },
+    {
+      "ledger_entry_id": "INT-25-ES",
+      "row_id": "INT-25-ES",
+      "provider_id": "INT-25",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-ES"
+    },
+    {
+      "ledger_entry_id": "INT-25-ES.source_audio_download",
+      "row_id": "INT-25-ES",
+      "provider_id": "INT-25",
+      "product": "ES",
+      "operation_id": "INT-25-ES.source_audio_download",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-25-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-ES-SOURCE_AUDIO_DOWNLOAD"
+    },
+    {
+      "ledger_entry_id": "INT-25-NF",
+      "row_id": "INT-25-NF",
+      "provider_id": "INT-25",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-NF"
+    },
+    {
+      "ledger_entry_id": "INT-25-NF.source_audio_download",
+      "row_id": "INT-25-NF",
+      "provider_id": "INT-25",
+      "product": "NF",
+      "operation_id": "INT-25-NF.source_audio_download",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-25-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-NF-SOURCE_AUDIO_DOWNLOAD"
+    },
+    {
+      "ledger_entry_id": "INT-25-BP",
+      "row_id": "INT-25-BP",
+      "provider_id": "INT-25",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-BP"
+    },
+    {
+      "ledger_entry_id": "INT-25-BP.source_audio_download",
+      "row_id": "INT-25-BP",
+      "provider_id": "INT-25",
+      "product": "BP",
+      "operation_id": "INT-25-BP.source_audio_download",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SC-01",
+        "APP-02",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-25-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-25-BP-SOURCE_AUDIO_DOWNLOAD"
+    },
+    {
+      "ledger_entry_id": "INT-26-UB",
+      "row_id": "INT-26-UB",
+      "provider_id": "INT-26",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-26-UB"
+    },
+    {
+      "ledger_entry_id": "INT-26-ES",
+      "row_id": "INT-26-ES",
+      "provider_id": "INT-26",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-26-ES"
+    },
+    {
+      "ledger_entry_id": "INT-26-NF",
+      "row_id": "INT-26-NF",
+      "provider_id": "INT-26",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-26-NF"
+    },
+    {
+      "ledger_entry_id": "INT-26-BP",
+      "row_id": "INT-26-BP",
+      "provider_id": "INT-26",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-26-BP"
+    },
+    {
+      "ledger_entry_id": "INT-27-UB",
+      "row_id": "INT-27-UB",
+      "provider_id": "INT-27",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-27-UB"
+    },
+    {
+      "ledger_entry_id": "INT-27-ES",
+      "row_id": "INT-27-ES",
+      "provider_id": "INT-27",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-27-ES"
+    },
+    {
+      "ledger_entry_id": "INT-27-NF",
+      "row_id": "INT-27-NF",
+      "provider_id": "INT-27",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-27-NF"
+    },
+    {
+      "ledger_entry_id": "INT-27-BP",
+      "row_id": "INT-27-BP",
+      "provider_id": "INT-27",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (15 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-27-BP"
+    },
+    {
+      "ledger_entry_id": "INT-28-UB",
+      "row_id": "INT-28-UB",
+      "provider_id": "INT-28",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-28-UB"
+    },
+    {
+      "ledger_entry_id": "INT-28-ES",
+      "row_id": "INT-28-ES",
+      "provider_id": "INT-28",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-28-ES"
+    },
+    {
+      "ledger_entry_id": "INT-28-NF",
+      "row_id": "INT-28-NF",
+      "provider_id": "INT-28",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-28-NF"
+    },
+    {
+      "ledger_entry_id": "INT-28-BP",
+      "row_id": "INT-28-BP",
+      "provider_id": "INT-28",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-28-BP"
+    },
+    {
+      "ledger_entry_id": "INT-29-UB",
+      "row_id": "INT-29-UB",
+      "provider_id": "INT-29",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-29-UB"
+    },
+    {
+      "ledger_entry_id": "INT-29-ES",
+      "row_id": "INT-29-ES",
+      "provider_id": "INT-29",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-29-ES"
+    },
+    {
+      "ledger_entry_id": "INT-29-NF",
+      "row_id": "INT-29-NF",
+      "provider_id": "INT-29",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-29-NF"
+    },
+    {
+      "ledger_entry_id": "INT-29-BP",
+      "row_id": "INT-29-BP",
+      "provider_id": "INT-29",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-03",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-29-BP"
+    },
+    {
+      "ledger_entry_id": "INT-30-UB",
+      "row_id": "INT-30-UB",
+      "provider_id": "INT-30",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-30-UB"
+    },
+    {
+      "ledger_entry_id": "INT-30-ES",
+      "row_id": "INT-30-ES",
+      "provider_id": "INT-30",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-30-ES"
+    },
+    {
+      "ledger_entry_id": "INT-30-NF",
+      "row_id": "INT-30-NF",
+      "provider_id": "INT-30",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-30-NF"
+    },
+    {
+      "ledger_entry_id": "INT-30-NF.organization_publish",
+      "row_id": "INT-30-NF",
+      "provider_id": "INT-30",
+      "product": "NF",
+      "operation_id": "INT-30-NF.organization_publish",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "NF product pack enforces organizations=false and linkedinOrganizationPublishing=false.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-30-NF-ORG-PUBLISH"
+    },
+    {
+      "ledger_entry_id": "INT-30-BP",
+      "row_id": "INT-30-BP",
+      "provider_id": "INT-30",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-30-BP"
+    },
+    {
+      "ledger_entry_id": "INT-31-UB",
+      "row_id": "INT-31-UB",
+      "provider_id": "INT-31",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-UB"
+    },
+    {
+      "ledger_entry_id": "INT-31-UB.direct_post",
+      "row_id": "INT-31-UB",
+      "provider_id": "INT-31",
+      "product": "UB",
+      "operation_id": "INT-31-UB.direct_post",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-31-UB",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-UB-DIRECT_POST"
+    },
+    {
+      "ledger_entry_id": "INT-31-ES",
+      "row_id": "INT-31-ES",
+      "provider_id": "INT-31",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-ES"
+    },
+    {
+      "ledger_entry_id": "INT-31-ES.direct_post",
+      "row_id": "INT-31-ES",
+      "provider_id": "INT-31",
+      "product": "ES",
+      "operation_id": "INT-31-ES.direct_post",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-31-ES",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-ES-DIRECT_POST"
+    },
+    {
+      "ledger_entry_id": "INT-31-NF",
+      "row_id": "INT-31-NF",
+      "provider_id": "INT-31",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-NF"
+    },
+    {
+      "ledger_entry_id": "INT-31-NF.direct_post",
+      "row_id": "INT-31-NF",
+      "provider_id": "INT-31",
+      "product": "NF",
+      "operation_id": "INT-31-NF.direct_post",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-31-NF",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-NF-DIRECT_POST"
+    },
+    {
+      "ledger_entry_id": "INT-31-BP",
+      "row_id": "INT-31-BP",
+      "provider_id": "INT-31",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-BP"
+    },
+    {
+      "ledger_entry_id": "INT-31-BP.direct_post",
+      "row_id": "INT-31-BP",
+      "provider_id": "INT-31",
+      "product": "BP",
+      "operation_id": "INT-31-BP.direct_post",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "END-01"
+      ],
+      "evidence": "rust-acceptance.csv:INT-31-BP",
+      "blocker": null,
+      "decision_ref": "EXC-INT-31-BP-DIRECT_POST"
+    },
+    {
+      "ledger_entry_id": "INT-32-UB",
+      "row_id": "INT-32-UB",
+      "provider_id": "INT-32",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-32-UB"
+    },
+    {
+      "ledger_entry_id": "INT-32-ES",
+      "row_id": "INT-32-ES",
+      "provider_id": "INT-32",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-32-ES"
+    },
+    {
+      "ledger_entry_id": "INT-32-NF",
+      "row_id": "INT-32-NF",
+      "provider_id": "INT-32",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-32-NF"
+    },
+    {
+      "ledger_entry_id": "INT-32-BP",
+      "row_id": "INT-32-BP",
+      "provider_id": "INT-32",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-32-BP"
+    },
+    {
+      "ledger_entry_id": "INT-33-UB",
+      "row_id": "INT-33-UB",
+      "provider_id": "INT-33",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-33-UB"
+    },
+    {
+      "ledger_entry_id": "INT-33-ES",
+      "row_id": "INT-33-ES",
+      "provider_id": "INT-33",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-33-ES"
+    },
+    {
+      "ledger_entry_id": "INT-33-NF",
+      "row_id": "INT-33-NF",
+      "provider_id": "INT-33",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-33-NF"
+    },
+    {
+      "ledger_entry_id": "INT-33-BP",
+      "row_id": "INT-33-BP",
+      "provider_id": "INT-33",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-33-BP"
+    },
+    {
+      "ledger_entry_id": "INT-34-UB",
+      "row_id": "INT-34-UB",
+      "provider_id": "INT-34",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-34-UB"
+    },
+    {
+      "ledger_entry_id": "INT-34-ES",
+      "row_id": "INT-34-ES",
+      "provider_id": "INT-34",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-34-ES"
+    },
+    {
+      "ledger_entry_id": "INT-34-NF",
+      "row_id": "INT-34-NF",
+      "provider_id": "INT-34",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-34-NF"
+    },
+    {
+      "ledger_entry_id": "INT-34-BP",
+      "row_id": "INT-34-BP",
+      "provider_id": "INT-34",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-02",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-34-BP"
+    },
+    {
+      "ledger_entry_id": "INT-35-UB",
+      "row_id": "INT-35-UB",
+      "provider_id": "INT-35",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (13 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-35-UB"
+    },
+    {
+      "ledger_entry_id": "INT-35-ES",
+      "row_id": "INT-35-ES",
+      "provider_id": "INT-35",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (13 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-35-ES"
+    },
+    {
+      "ledger_entry_id": "INT-35-NF",
+      "row_id": "INT-35-NF",
+      "provider_id": "INT-35",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (13 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-35-NF"
+    },
+    {
+      "ledger_entry_id": "INT-35-BP",
+      "row_id": "INT-35-BP",
+      "provider_id": "INT-35",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "APP-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (13 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-35-BP"
+    },
+    {
+      "ledger_entry_id": "INT-36-UB",
+      "row_id": "INT-36-UB",
+      "provider_id": "INT-36",
+      "product": "UB",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-36-UB"
+    },
+    {
+      "ledger_entry_id": "INT-36-ES",
+      "row_id": "INT-36-ES",
+      "provider_id": "INT-36",
+      "product": "ES",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-36-ES"
+    },
+    {
+      "ledger_entry_id": "INT-36-NF",
+      "row_id": "INT-36-NF",
+      "provider_id": "INT-36",
+      "product": "NF",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-36-NF"
+    },
+    {
+      "ledger_entry_id": "INT-36-BP",
+      "row_id": "INT-36-BP",
+      "provider_id": "INT-36",
+      "product": "BP",
+      "operation_id": null,
+      "status": "Unassessed",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "SAFE-01",
+        "RE-01",
+        "END-01"
+      ],
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (14 operations); awaiting R1-R5 qualification.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-36-BP"
+    }
+  ]
+}
