@@ -33,6 +33,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .force_path_style(true)
         .retry_config(aws_sdk_s3::config::retry::RetryConfig::standard().with_max_attempts(1))
         .build();
+    if c["operation"] == "delivery" {
+        use ubeeq_aws_storage::delivery::PresignedDelivery;
+        let adapter = PresignedDelivery::new(
+            aws_sdk_s3::Client::from_conf(config),
+            "objects".into(),
+            Some("cell".into()),
+        );
+        let mut results = Vec::new();
+        for case in c["cases"].as_array().ok_or("expected delivery fixtures")? {
+            let now = time::OffsetDateTime::from_unix_timestamp_nanos(
+                i128::from(case["now"].as_i64().unwrap()) * 1_000_000,
+            )?;
+            results.push(
+                match adapter
+                    .issue(
+                        case["object"]["key"].as_str().unwrap(),
+                        case["object"]["versionId"].as_str(),
+                        case["expiresAt"].as_str().unwrap(),
+                        now,
+                    )
+                    .await
+                {
+                    Ok(issued) => json!({"url":issued.url,"expiresAt":issued.expires_at}),
+                    Err(e) => json!({"error":e.message}),
+                },
+            );
+        }
+        println!("{}", serde_json::to_string(&results)?);
+        return Ok(());
+    }
     let adapter = UploadAdapter::new(
         AwsS3::new(aws_sdk_s3::Client::from_conf(config)),
         "objects".into(),
