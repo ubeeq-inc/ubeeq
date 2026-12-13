@@ -293,6 +293,15 @@ jobs:
         run: node scripts/verify-image-transforms-rust-parity.mjs
         env:
           UBEEQ_IMAGE_TRANSFORM_PARITY_RECEIPT: ${{ runner.temp }}/image-transform-parity.json
+      - name: Compare oriented still images and thumbnails with Sharp
+        run: node rust/adapters/media-image/test/verify-preparation.mjs
+        env:
+          IMAGE_PREPARATION_RECEIPT: ${{ runner.temp }}/image-preparation-parity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-image-preparation-parity
+          path: ${{ runner.temp }}/image-preparation-parity.json
+          if-no-files-found: error
       - name: Compare native SVG raster formats, density and alpha
         run: node rust/adapters/media-image/test/verify-svg-raster.mjs
         env:

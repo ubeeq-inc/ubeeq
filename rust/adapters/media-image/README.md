@@ -100,6 +100,26 @@ features and downstream pins are unchanged. Downstream runtimes need explicit
 reviewed source pins, authorized source/watermark bindings and their own durable
 worker and packaged-host qualification before replacing an existing backend.
 
+## Still image preparation
+
+With the `vips` feature enabled, `vips::preparation::prepare` accepts JPEG,
+PNG, GIF, WebP and HEIF inputs supported by the loaded codecs. It reads the
+first frame, applies orientation and emits sRGB pixels without source metadata.
+`Fit::Inside` preserves aspect ratio without enlargement. `Fit::Cover` can
+enlarge and crops around the center. `Encoding::PreserveAlpha` selects PNG for
+inputs with alpha and JPEG otherwise. `Encoding::Jpeg` composites alpha onto
+the supplied RGB background. Set JPEG quality from 1 to 100 and enable
+subsampling for 4:2:0 or disable it for 4:4:4.
+
+Supply `raster::Limits` for source bytes, input pixels, intermediate and final
+output pixels, and encoded bytes. The output pixel budget includes the full
+resized image before cropping. The byte limit is checked after native encoding.
+Run this synchronous operation with bounded concurrency on a blocking worker.
+
+Run `node rust/adapters/media-image/test/verify-preparation.mjs` to compare
+encoded bytes and dimensions with Sharp. Set `IMAGE_PREPARATION_RECEIPT` to
+save the fixture, source, library and output hashes.
+
 ## SVG raster output
 
 The additive `vips::raster::Processor` rasterizes caller-supplied SVG bytes into

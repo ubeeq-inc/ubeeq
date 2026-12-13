@@ -61,23 +61,55 @@ fn main() -> Result<(), Error> {
                 max_output_pixels: c["maxOutputPixels"].as_u64().unwrap_or(40_000_000),
                 max_output_bytes: c["maxOutputBytes"].as_u64().unwrap_or(50 * 1024 * 1024) as usize,
             };
-            let processor = ubeeq_media_image::vips::raster::Processor::new(vips.clone(), limits)?;
-            let format = match c["format"].as_str() {
-                Some("png") => ubeeq_media_image::vips::raster::Format::Png,
-                Some("jpeg") => ubeeq_media_image::vips::raster::Format::Jpeg,
-                Some("webp") => ubeeq_media_image::vips::raster::Format::Webp,
-                _ => return Err("Expected raster format".into()),
+            let output = if let Some(source) = c.get("bytes") {
+                use ubeeq_media_image::vips::preparation::{Encoding, Fit, Options, prepare};
+                prepare(
+                    &vips,
+                    serde_json::from_value(source.clone())?,
+                    Options {
+                        width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
+                        height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
+                        jpeg_quality: c["quality"]
+                            .as_u64()
+                            .ok_or("Expected quality")?
+                            .try_into()?,
+                        fit: match c["fit"].as_str() {
+                            Some("cover") => Fit::Cover,
+                            Some("inside") => Fit::Inside,
+                            _ => return Err("Expected resize mode".into()),
+                        },
+                        encoding: match c.get("background") {
+                            Some(rgb) => Encoding::Jpeg {
+                                background: serde_json::from_value(rgb.clone())?,
+                            },
+                            None => Encoding::PreserveAlpha,
+                        },
+                        subsample: c["subsample"]
+                            .as_bool()
+                            .ok_or("Expected subsampling setting")?,
+                    },
+                    limits,
+                )?
+            } else {
+                let processor =
+                    ubeeq_media_image::vips::raster::Processor::new(vips.clone(), limits)?;
+                let format = match c["format"].as_str() {
+                    Some("png") => ubeeq_media_image::vips::raster::Format::Png,
+                    Some("jpeg") => ubeeq_media_image::vips::raster::Format::Jpeg,
+                    Some("webp") => ubeeq_media_image::vips::raster::Format::Webp,
+                    _ => return Err("Expected raster format".into()),
+                };
+                processor.process(
+                    c["svg"].as_str().ok_or("Expected SVG")?.as_bytes().to_vec(),
+                    ubeeq_media_image::vips::raster::Options {
+                        width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
+                        height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
+                        density: c["density"].as_f64().unwrap_or(72.),
+                        format,
+                        quality: c["quality"].as_u64().unwrap_or(90).try_into()?,
+                    },
+                )?
             };
-            let output = processor.process(
-                c["svg"].as_str().ok_or("Expected SVG")?.as_bytes().to_vec(),
-                ubeeq_media_image::vips::raster::Options {
-                    width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
-                    height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
-                    density: c["density"].as_f64().unwrap_or(72.),
-                    format,
-                    quality: c["quality"].as_u64().unwrap_or(90).try_into()?,
-                },
-            )?;
             let decoded = image::load_from_memory(&output.bytes)?;
             if (decoded.width(), decoded.height()) != (output.width, output.height) {
                 return Err("Independent raster decode disagrees".into());
