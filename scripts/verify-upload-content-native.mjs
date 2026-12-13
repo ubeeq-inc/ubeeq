@@ -10,14 +10,21 @@ const directory = await mkdtemp(join(tmpdir(), "ubeeq-upload-tls-"));
 const certificate = join(directory, "ca.crt"),
   serverCertificate = join(directory, "server.crt"),
   serverKey = join(directory, "server.key");
-const modes = ["success", "failure", "redirect"];
+const modes = [
+  "success",
+  "failure",
+  "redirect",
+  "stream-success",
+  "stream-failure",
+  "stream-redirect",
+];
 const body = [1, 2, 3],
   checksum = createHash("sha256").update(Uint8Array.from(body)).digest("hex");
 const nodeScript = `
-import {writeBoundedUploadContent} from './packages/storage/dist/index.js';
+import {writeBoundedUploadContent,writeBoundedUploadStream} from './packages/storage/dist/index.js';
 let s='';for await(const chunk of process.stdin)s+=chunk;const c=JSON.parse(s),url=new URL(c.upload.parts[0].url);
 if(url.protocol!=='https:'||url.hostname!=='127.0.0.1'||!url.port)throw Error('Explicit TLS loopback required');
-let ok=true;try{await writeBoundedUploadContent({uploads:{},upload:c.upload,cellId:'cell',creatorId:'creator',body:Uint8Array.from(c.body)});}catch{ok=false;}
+let ok=true;try{if(c.stream)await writeBoundedUploadStream({uploads:{},upload:c.upload,cellId:'cell',creatorId:'creator',openBody:async function*(){for(const b of c.body)yield Uint8Array.of(b)}});else await writeBoundedUploadContent({uploads:{},upload:c.upload,cellId:'cell',creatorId:'creator',body:Uint8Array.from(c.body)});}catch{ok=false;}
 console.log(JSON.stringify({ok}));`;
 function child(cmd, args, input, env = {}) {
   return new Promise((resolve, reject) => {
@@ -99,6 +106,8 @@ try {
     cert: await readFile(serverCertificate),
   };
   async function run(language, mode) {
+    const stream = mode.startsWith("stream-");
+    mode = mode.replace(/^stream-/, "");
     const calls = [];
     let serverError,
       socketClosed = false,
@@ -146,8 +155,10 @@ try {
     await once(server, "listening");
     const upload = {
       uploadId: "owned",
+      expiresAt: "2099-01-01T00:00:00.000Z",
       object: {
         key: "cells/cell/creators/creator/exports/output",
+        scope: "private",
         byteLength: body.length,
         checksum,
       },
@@ -166,7 +177,7 @@ try {
           ? await child(
               process.execPath,
               ["--input-type=module", "-e", nodeScript],
-              { upload, body },
+              { upload, body, stream },
               { NODE_EXTRA_CA_CERTS: certificate, NO_PROXY: "127.0.0.1" },
             )
           : await child(
@@ -182,7 +193,7 @@ try {
                 "--bin",
                 "native-content-parity",
               ],
-              { upload, body, certificate },
+              { upload, body, certificate, stream },
               { NO_PROXY: "127.0.0.1" },
             );
       let timer;
@@ -218,6 +229,10 @@ try {
     for (const path of [
       "package-lock.json",
       "packages/storage/src/bounded-upload-content.ts",
+      "packages/storage/src/bounded-upload-stream.ts",
+      "rust/packages/ecmascript-date/src/lib.rs",
+      "rust/packages/ecmascript-date/src/parser.rs",
+      "rust/packages/storage/src/upload_stream.rs",
       "packages/storage/src/object-key-scope.ts",
       "rust/packages/storage/Cargo.toml",
       "rust/packages/storage/Cargo.lock",
@@ -254,7 +269,7 @@ try {
     );
   }
   console.log(
-    "3 actual Node/Rust TLS transport cases passed: exact owned bytes/headers, uncollected responses and redirects rejected.",
+    "6 Node/Rust TLS comparisons passed for buffered and streamed uploads.",
   );
 } finally {
   await rm(directory, { recursive: true, force: true });

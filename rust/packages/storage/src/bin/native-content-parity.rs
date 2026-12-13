@@ -17,17 +17,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let pem = std::fs::read(c["certificate"].as_str().ok_or("fixture CA required")?)?;
     let transport = NativeHttps::with_additional_roots(&[&pem]).map_err(|e| e.to_string())?;
-    let result = write_https(
-        &transport,
-        &c["upload"],
-        &Scope {
-            cell_id: "cell",
-            creator_id: "creator",
-        },
-        serde_json::from_value(c["body"].clone())?,
-        || Ok(()),
-    )
-    .await;
+    let scope = Scope {
+        cell_id: "cell",
+        creator_id: "creator",
+    };
+    let body: Vec<u8> = serde_json::from_value(c["body"].clone())?;
+    let result = if c["stream"] == true {
+        use futures_util::StreamExt;
+        let chunks = body.into_iter().map(|b| Ok(bytes::Bytes::from(vec![b])));
+        ubeeq_storage::upload_stream::write_https(
+            &transport,
+            &c["upload"],
+            &scope,
+            0,
+            futures_util::stream::iter(chunks).boxed(),
+        )
+        .await
+    } else {
+        write_https(&transport, &c["upload"], &scope, body, || Ok(())).await
+    };
     println!("{}", json!({"ok":result.is_ok()}));
     Ok(())
 }

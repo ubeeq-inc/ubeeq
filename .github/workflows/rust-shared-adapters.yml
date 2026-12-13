@@ -212,6 +212,10 @@ jobs:
         run: node scripts/verify-upload-content-rust-parity.mjs
         env:
           UPLOAD_CONTENT_PARITY_RECEIPT: ${{ runner.temp }}/upload-content-parity.json
+      - name: Compare streamed uploads and partial consumption
+        run: node scripts/verify-upload-content-stream.mjs
+        env:
+          UPLOAD_STREAM_RECEIPT: ${{ runner.temp }}/upload-stream-parity.json
       - name: Compare actual TLS transports and response disposal
         run: node scripts/verify-upload-content-native.mjs
         env:
@@ -224,6 +228,7 @@ jobs:
             ${{ runner.temp }}/s3-sdk-parity.json
             ${{ runner.temp }}/s3-delivery-parity.json
             ${{ runner.temp }}/streamed-original-reads-parity.json
+            ${{ runner.temp }}/upload-stream-parity.json
             ${{ runner.temp }}/upload-content-native-parity.json
             ${{ runner.temp }}/upload-content-parity.json
           if-no-files-found: error

@@ -54,3 +54,22 @@ prove current source/Creator ownership, safety policy, successful file staging,
 durable output custody, job completion or financial settlement. Those remain
 the accepting application's obligations. The provider adapter's real SDK proof
 is `node adapters/aws/scripts/verify-streamed-original-reads-rust-parity.mjs`.
+
+## Streaming uploads
+
+The `upload_stream` module accepts a lazy stream of byte chunks for the
+private upload contract in `packages/storage/src/bounded-upload-stream.ts`.
+Pass the original trusted capability, current cell and Creator scope, and
+current Unix time in milliseconds. Use bounded chunks and keep the source
+file owned by the job until the transfer and recovery checks finish.
+
+`write_accept` requires the adapter to read through verified EOF.
+`write_https` uses one HTTPS PUT with the declared content length. It holds
+the last chunk until length and SHA-256 match and the source reaches EOF.
+The request deadline uses the remaining grant lifetime capped at 15 minutes.
+Dropping the transfer future stops polling it. Callers must reconcile a
+cancelled, failed or interrupted write before releasing quota or retrying.
+
+Run `node scripts/verify-upload-content-stream.mjs` for differential
+adapter checks and `node scripts/verify-upload-content-native.mjs` for
+buffered and streamed transfers over local TLS.
