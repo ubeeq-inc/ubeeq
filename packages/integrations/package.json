@@ -20,6 +20,11 @@
       "import": "./dist/esm/bunny-upload.js",
       "require": "./dist/bunny-upload.js",
       "types": "./dist/bunny-upload.d.ts"
+    },
+    "./mcp-control-plane": {
+      "import": "./dist/esm/mcp-control-plane.js",
+      "require": "./dist/mcp-control-plane.js",
+      "types": "./dist/mcp-control-plane.d.ts"
     }
   },
   "types": "dist/index.d.ts",
