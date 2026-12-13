@@ -1,0 +1,3922 @@
+openapi: "3.1.0"
+jsonSchemaDialect: "https://spec.json-schema.org/draft/2020-12/schema"
+info:
+  title: "Ubeeq Brand-Neutral Integrations API"
+  version: "0.1.0"
+  license:
+    name: "MIT"
+  description: |
+    Canonical brand-neutral HTTP contract for creator-scoped external provider
+    integrations across UB, ES, NF, and BP host compositions, plus separate
+    public OAuth callback and raw-byte webhook ingress endpoints.
+servers:
+  - url: "https://api.example.invalid"
+    description: "Host-composed integration API origin"
+tags:
+  - name: "Providers"
+    description: "Capability manifests, limits, readiness, and operator diagnostics"
+  - name: "Applications"
+    description: "Creator/workspace own-app registration administration"
+  - name: "Connections"
+    description: "OAuth/key connection setup, destination discovery, health, and activity"
+  - name: "Inventories"
+    description: "Bounded inventory snapshots, paged items, and selective imports"
+  - name: "Previews"
+    description: "Local deterministic preflight, transforms, warnings, and approvals"
+  - name: "Operations"
+    description: "Tagged operation submission and durable job lifecycle"
+  - name: "Receipts"
+    description: "Redacted execution receipts and provenance"
+  - name: "PublicIngress"
+    description: "Separate unauthenticated OAuth callback and raw-byte webhook endpoints"
+security:
+  - bearerAuth: []
+paths:
+  "/v1/creators/{creatorId}/integrations/providers":
+    get:
+      operationId: "listProviders"
+      summary: "List provider capabilities and policy readiness for the creator context"
+      tags:
+        - "Providers"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/PriorityFilterQuery"
+        - $ref: "#/components/parameters/IncludeDiagnosticsQuery"
+      responses:
+        "200":
+          description: "Unified provider capability manifest list"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderCatalogResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/providers/{provider}":
+    get:
+      operationId: "getProvider"
+      summary: "Get capability, registration modes, limits, and safe reason codes for one provider"
+      tags:
+        - "Providers"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ProviderPath"
+        - $ref: "#/components/parameters/IncludeDiagnosticsQuery"
+      responses:
+        "200":
+          description: "Unified single-provider capability detail"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/applications":
+    get:
+      operationId: "listApplications"
+      summary: "List customer-registered integration applications (secrets redacted)"
+      tags:
+        - "Applications"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Redacted application summaries"
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: "createApplication"
+      summary: "Register a customer-owned integration application (write-only credentials)"
+      tags:
+        - "Applications"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApplicationRequest"
+      responses:
+        "201":
+          description: "Application registered with opaque ID and callback URL"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/applications/{id}":
+    get:
+      operationId: "getApplication"
+      summary: "Inspect a redacted customer application registration"
+      tags:
+        - "Applications"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+      responses:
+        "200":
+          description: "Redacted application summary"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: "updateApplication"
+      summary: "Update mutable non-secret metadata of a customer application"
+      tags:
+        - "Applications"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateApplicationRequest"
+      responses:
+        "200":
+          description: "Updated application summary"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: "deleteApplication"
+      summary: "Delete an unbound customer application registration (rejects if bound)"
+      tags:
+        - "Applications"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      responses:
+        "200":
+          description: "Application deleted"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationDeletionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/applications/{id}/rotate":
+    post:
+      operationId: "rotateApplication"
+      summary: "Rotate customer application credentials without duplicating existing Works"
+      tags:
+        - "Applications"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateApplicationRequest"
+      responses:
+        "200":
+          description: "Rotated application summary with incremented version"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/connections":
+    get:
+      operationId: "listConnections"
+      summary: "List creator-scoped connections with redacted health and grant metadata"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ProviderFilterQuery"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Redacted connection list"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: "createConnection"
+      summary: "Initiate OAuth connection (202) or verify direct key/token connection (201)"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConnectionRequest"
+      responses:
+        "201":
+          description: "Verified direct-credential connection created"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionSummary"
+        "202":
+          description: "Short-lived single-use OAuth authorization challenge issued"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionAuthorizationChallenge"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/connections/{id}":
+    get:
+      operationId: "getConnection"
+      summary: "Get redacted connection health, remote identity, and granted scopes"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+      responses:
+        "200":
+          description: "Redacted connection detail"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: "updateConnection"
+      summary: "Update mutable connection bindings or rotation settings (never auto-rebinds identity)"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateConnectionRequest"
+      responses:
+        "200":
+          description: "Updated connection detail"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: "disconnectConnection"
+      summary: "Fence local work immediately and begin remote grant revocation"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      responses:
+        "202":
+          description: "Disconnect accepted and queued for remote revocation cleanup"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisconnectResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/connections/{id}/reauthorize":
+    post:
+      operationId: "reauthorizeConnection"
+      summary: "Issue fresh single-use consent challenge for expanded scopes or client rotation"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReauthorizeConnectionRequest"
+      responses:
+        "202":
+          description: "Reauthorization challenge issued"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionAuthorizationChallenge"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/connections/{id}/destinations":
+    get:
+      operationId: "listConnectionDestinations"
+      summary: "Paginate authorized destinations (blogs, channels, albums, shows, boards, shops)"
+      tags:
+        - "Connections"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Authorized destination page"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestinationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/connections/{id}/inventories":
+    get:
+      operationId: "listConnectionInventories"
+      summary: "List bounded inventory snapshots for a connection"
+      tags:
+        - "Inventories"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Inventory snapshot summaries"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventorySnapshotListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: "startInventorySnapshot"
+      summary: "Start a bounded read-only inventory snapshot (never imports items automatically)"
+      tags:
+        - "Inventories"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartInventorySnapshotRequest"
+      responses:
+        "202":
+          description: "Inventory snapshot job accepted"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/inventories/{id}/items":
+    get:
+      operationId: "listInventoryItems"
+      summary: "Page inventory snapshot items by opaque cursor"
+      tags:
+        - "Inventories"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Paged inventory items"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItemListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/imports":
+    post:
+      operationId: "importInventoryItems"
+      summary: "Import explicitly selected inventory item IDs and versions"
+      tags:
+        - "Inventories"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportInventoryItemsRequest"
+      responses:
+        "202":
+          description: "Selective import job accepted"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/previews":
+    post:
+      operationId: "createPreview"
+      summary: "Prepare deterministic local transforms, digest, warnings, and policy requirements without remote mutation"
+      tags:
+        - "Previews"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaggedOperationRequest"
+      responses:
+        "201":
+          description: "Immutable preview digest created"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/previews/{id}":
+    get:
+      operationId: "getPreview"
+      summary: "Inspect a prepared preview digest, limits, expiry, and approval status"
+      tags:
+        - "Previews"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+      responses:
+        "200":
+          description: "Preview detail"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: "updatePreview"
+      summary: "Recompute preview with updated explicit intent (invalidates prior approvals)"
+      tags:
+        - "Previews"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaggedOperationRequest"
+      responses:
+        "200":
+          description: "Recomputed preview detail with fresh digest"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/previews/{id}/approvals":
+    post:
+      operationId: "approvePreview"
+      summary: "Record explicit product/organization approval bound to digest, Work revision, app, audience, and destination"
+      tags:
+        - "Previews"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovePreviewRequest"
+      responses:
+        "201":
+          description: "Bound approval record created"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/operations":
+    get:
+      operationId: "listOperations"
+      summary: "List submitted creator-scoped integration operations"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ProviderFilterQuery"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Submitted operations list"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: "submitOperation"
+      summary: "Submit a reviewed preview digest and explicit intent to commit job + outbox atomically"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/OptionalIfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitOperationRequest"
+      responses:
+        "202":
+          description: "Durable job and outbox record committed"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationSubmissionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/jobs":
+    get:
+      operationId: "listJobs"
+      summary: "List creator-scoped durable integration jobs"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ProviderFilterQuery"
+        - $ref: "#/components/parameters/JobStateFilterQuery"
+        - $ref: "#/components/parameters/WorkIdFilterQuery"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Paged job summaries"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/jobs/{id}":
+    get:
+      operationId: "getJob"
+      summary: "Get durable job state, separate remoteState, checkpoint progress, and safe failure/nextAction"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+      responses:
+        "200":
+          description: "Job detail"
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETagHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/jobs/{id}/cancel":
+    post:
+      operationId: "cancelJob"
+      summary: "Cooperatively cancel a queued or in-flight durable job"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobControlRequest"
+      responses:
+        "202":
+          description: "Cancellation requested or atomic cancel committed"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/jobs/{id}/reconcile":
+    post:
+      operationId: "reconcileJob"
+      summary: "Reconcile an uncertain or drifted job against remote provider state before any retry"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobControlRequest"
+      responses:
+        "202":
+          description: "Reconciliation step scheduled"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/jobs/{id}/retry":
+    post:
+      operationId: "retryJob"
+      summary: "Retry a failed or reconciled job after authority recheck (never skips reconcile on uncertain state)"
+      tags:
+        - "Operations"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobControlRequest"
+      responses:
+        "202":
+          description: "Job re-queued after reconciliation and authority checks"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/receipts/{id}":
+    get:
+      operationId: "getReceipt"
+      summary: "Inspect a verified redacted execution receipt and remote identity"
+      tags:
+        - "Receipts"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+      responses:
+        "200":
+          description: "Redacted receipt detail (zero private bearer links or secrets)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReceiptDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/v1/creators/{creatorId}/integrations/connections/{id}/activity":
+    get:
+      operationId: "listConnectionActivity"
+      summary: "Cursor-paginated audit activity for a connection (grants, edits, receipts, revocations)"
+      tags:
+        - "Receipts"
+      parameters:
+        - $ref: "#/components/parameters/CreatorIdPath"
+        - $ref: "#/components/parameters/ResourceIdPath"
+        - $ref: "#/components/parameters/CursorQuery"
+        - $ref: "#/components/parameters/LimitQuery"
+      responses:
+        "200":
+          description: "Activity event page"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityEventListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/oauth/integrations/{provider}/callback":
+    get:
+      operationId: "handleOAuthCallbackGet"
+      summary: "Public OAuth GET callback bound to single-use state and server-side token exchange"
+      tags:
+        - "PublicIngress"
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderPath"
+        - name: "state"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+        - name: "code"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "oauth_token"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "oauth_verifier"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "error"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "302":
+          description: "Redirects strictly to stored local Studio return path"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: "handleOAuthCallbackPost"
+      summary: "Public OAuth POST callback bound to single-use state and server-side token exchange"
+      tags:
+        - "PublicIngress"
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderPath"
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/OAuthCallbackPostPayload"
+      responses:
+        "303":
+          description: "Redirects strictly to stored local Studio return path"
+          headers:
+            Location:
+              $ref: "#/components/headers/LocationHeader"
+            Cache-Control:
+              $ref: "#/components/headers/NoStoreHeader"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  "/webhooks/{provider}":
+    get:
+      operationId: "verifyProviderWebhookChallenge"
+      summary: "Public webhook verification challenge endpoint"
+      tags:
+        - "PublicIngress"
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderPath"
+        - name: "hub.mode"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "hub.verify_token"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "hub.challenge"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Challenge token echoed after installation verification"
+          content:
+            text/plain:
+              schema:
+                type: "string"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: "ingestProviderWebhook"
+      summary: "Public raw-byte webhook ingress (preserves wire bytes for HMAC signature verification)"
+      tags:
+        - "PublicIngress"
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ProviderPath"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: "string"
+              format: "binary"
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+          application/x-www-form-urlencoded:
+            schema:
+              type: "object"
+              additionalProperties: true
+      responses:
+        "202":
+          description: "Webhook durably admitted to event inbox"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookIngressAck"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+
+  headers:
+    LocationHeader:
+      description: "Canonical local URI of created/accepted resource or stored local redirect path"
+      required: true
+      schema:
+        type: "string"
+        minLength: 1
+    ETagHeader:
+      description: "Opaque resource revision tag for conditional If-Match updates"
+      required: true
+      schema:
+        type: "string"
+        minLength: 1
+    RetryAfterHeader:
+      description: "Seconds or HTTP-date indicating when the caller may retry after throttling"
+      required: true
+      schema:
+        type: "string"
+        minLength: 1
+    NoStoreHeader:
+      description: "Prevents caching of credential and authorization flows"
+      required: true
+      schema:
+        type: "string"
+        enum:
+          - "no-store"
+
+  parameters:
+    CreatorIdPath:
+      name: "creatorId"
+      in: "path"
+      required: true
+      description: "Opaque creator identifier validated against trusted host context"
+      schema:
+        type: "string"
+        minLength: 1
+    ResourceIdPath:
+      name: "id"
+      in: "path"
+      required: true
+      description: "Opaque resource identifier"
+      schema:
+        type: "string"
+        minLength: 1
+    ProviderPath:
+      name: "provider"
+      in: "path"
+      required: true
+      description: "Canonical target provider slug (INT-01..INT-36)"
+      schema:
+        $ref: "#/components/schemas/TargetProviderSlug"
+    IdempotencyKeyHeader:
+      name: "Idempotency-Key"
+      in: "header"
+      required: true
+      description: "Required mutation idempotency key bound to canonical request digest (409 on mismatch)"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 256
+    IfMatchHeader:
+      name: "If-Match"
+      in: "header"
+      required: true
+      description: "Required revision precondition ETag for mutable state changes"
+      schema:
+        type: "string"
+        minLength: 1
+    OptionalIfMatchHeader:
+      name: "If-Match"
+      in: "header"
+      required: false
+      description: "Optional revision precondition ETag"
+      schema:
+        type: "string"
+        minLength: 1
+    CursorQuery:
+      name: "cursor"
+      in: "query"
+      required: false
+      schema:
+        type: "string"
+    LimitQuery:
+      name: "limit"
+      in: "query"
+      required: false
+      schema:
+        type: "integer"
+        minimum: 1
+        maximum: 100
+    PriorityFilterQuery:
+      name: "priority"
+      in: "query"
+      required: false
+      schema:
+        $ref: "#/components/schemas/PriorityTier"
+    IncludeDiagnosticsQuery:
+      name: "includeDiagnostics"
+      in: "query"
+      required: false
+      schema:
+        type: "boolean"
+    ProviderFilterQuery:
+      name: "provider"
+      in: "query"
+      required: false
+      schema:
+        $ref: "#/components/schemas/TargetProviderSlug"
+    JobStateFilterQuery:
+      name: "state"
+      in: "query"
+      required: false
+      schema:
+        $ref: "#/components/schemas/JobState"
+    WorkIdFilterQuery:
+      name: "workId"
+      in: "query"
+      required: false
+      schema:
+        type: "string"
+
+  responses:
+    BadRequest:
+      description: "Malformed request payload, unknown field, or invalid parameter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    Unauthorized:
+      description: "Unauthenticated caller or invalid webhook/OAuth signature"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    Forbidden:
+      description: "Policy, role, organization approval, adult assurance, or plan denial"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    NotFound:
+      description: "Inaccessible or nonexistent object within creator/tenant scope"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    Conflict:
+      description: "Stale revision precondition, Idempotency-Key digest mismatch, or conflicting state"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    UnprocessableEntity:
+      description: "Unsupported provider operation, capability mapping, or media constraint"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    TooManyRequests:
+      description: "Rate-limited by host or provider quota"
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+    ServiceUnavailable:
+      description: "Dependency or worker queue temporarily unavailable"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationError"
+
+  schemas:
+    IntegrationError:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "code"
+        - "message"
+        - "retryable"
+        - "requestId"
+        - "nextAction"
+      properties:
+        code:
+          type: "string"
+          minLength: 1
+        message:
+          type: "string"
+          minLength: 1
+        retryable:
+          type: "boolean"
+        requestId:
+          type: "string"
+          minLength: 1
+        nextAction:
+          type:
+            - "string"
+            - "null"
+
+    TargetProviderSlug:
+      type: "string"
+      description: "Canonical 36 target provider slugs (INT-01..INT-36; excludes ranks 37-65)"
+      enum:
+        - "vimeo"
+        - "wordpress"
+        - "tumblr"
+        - "deviantart"
+        - "ghost"
+        - "discord"
+        - "flickr"
+        - "smugmug"
+        - "youtube"
+        - "bluesky"
+        - "mastodon"
+        - "google_drive"
+        - "dropbox"
+        - "notion"
+        - "webflow"
+        - "blogger"
+        - "peertube"
+        - "patreon"
+        - "telegram"
+        - "kit"
+        - "mailchimp"
+        - "onedrive"
+        - "shopify"
+        - "box"
+        - "soundcloud"
+        - "pinterest"
+        - "instagram"
+        - "facebook_pages"
+        - "threads"
+        - "linkedin"
+        - "tiktok"
+        - "slack"
+        - "pixelfed"
+        - "micro_blog"
+        - "fourthwall"
+        - "transistor"
+
+    ProductCode:
+      type: "string"
+      enum:
+        - "UB"
+        - "ES"
+        - "NF"
+        - "BP"
+
+    ManifestProductCode:
+      type: "string"
+      enum:
+        - "UB"
+        - "ES"
+        - "NF"
+        - "BP"
+        - "COMMERCIAL"
+
+    PriorityTier:
+      type: "string"
+      enum:
+        - "P1"
+        - "P2"
+        - "P3"
+        - "P4"
+
+    FitRating:
+      type: "string"
+      enum:
+        - "High"
+        - "Useful"
+        - "Low"
+        - "Unrated"
+
+    OutcomeStatus:
+      type: "string"
+      enum:
+        - "Unassessed"
+        - "In progress"
+        - "Fixture pass"
+        - "Dev pass"
+        - "Live verified"
+        - "Blocked"
+        - "Excluded"
+
+    RegistrationMode:
+      type: "string"
+      enum:
+        - "managed_ubeeq_app"
+        - "creator_own_app"
+        - "personal_key"
+        - "site_password"
+        - "bot_token"
+        - "incoming_webhook_url"
+
+    OwnerModel:
+      type: "string"
+      enum:
+        - "creator"
+        - "user"
+        - "workspace"
+
+    AvailabilityState:
+      type: "string"
+      enum:
+        - "available"
+        - "conditional"
+        - "blocked"
+        - "excluded"
+
+    VisibilityLevel:
+      type: "string"
+      enum:
+        - "private"
+        - "unlisted"
+        - "subscribers"
+        - "public"
+        - "organization"
+        - "channel"
+
+    JobState:
+      type: "string"
+      enum:
+        - "prepared"
+        - "awaiting_approval"
+        - "scheduled"
+        - "queued"
+        - "running"
+        - "verifying"
+        - "succeeded"
+        - "retry_wait"
+        - "requires_action"
+        - "uncertain"
+        - "cancel_requested"
+        - "cancelled"
+        - "failed"
+        - "handed_off"
+
+    RemoteState:
+      type: "string"
+      enum:
+        - "draft"
+        - "processing"
+        - "private"
+        - "public"
+        - "withdrawn"
+        - "unknown"
+
+    StepOutcomeKind:
+      type: "string"
+      enum:
+        - "completed_with_receipt"
+        - "continue_with_checkpoint"
+        - "retry_after"
+        - "reconnect_required"
+        - "policy_blocked"
+        - "uncertain_outcome"
+        - "terminal_failure"
+
+    AssetReference:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "version"
+      properties:
+        id:
+          type: "string"
+          minLength: 1
+        version:
+          type: "string"
+          minLength: 1
+        role:
+          type: "string"
+          enum:
+            - "primary"
+            - "attachment"
+            - "thumbnail"
+            - "audio"
+            - "video"
+
+    ProviderLimits:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "maxFileBytes"
+        - "maxItemsPerBatch"
+        - "requestsPerMinute"
+      properties:
+        maxFileBytes:
+          type: "integer"
+          minimum: 0
+        maxItemsPerBatch:
+          type: "integer"
+          minimum: 1
+        maxCaptionChars:
+          type:
+            - "integer"
+            - "null"
+        requestsPerMinute:
+          type: "integer"
+          minimum: 1
+
+    OperatorDiagnostics:
+      type: "object"
+      additionalProperties: false
+      description: "Populated only when caller holds operator privileges; null otherwise"
+      required:
+        - "manifestId"
+        - "policyId"
+        - "exceptionIds"
+        - "blockingReasons"
+      properties:
+        manifestId:
+          type: "string"
+        policyId:
+          type: "string"
+        exceptionIds:
+          type: "array"
+          items:
+            type: "string"
+        blockingReasons:
+          type: "array"
+          items:
+            type: "string"
+        configuredRedirectUri:
+          type:
+            - "string"
+            - "null"
+
+    ProviderOperationCapability:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "operation"
+        - "enabled"
+        - "customerEnabled"
+        - "operatorVisible"
+        - "status"
+        - "policyGates"
+      properties:
+        operation:
+          type: "string"
+          minLength: 1
+        enabled:
+          type: "boolean"
+        customerEnabled:
+          type: "boolean"
+        operatorVisible:
+          type: "boolean"
+        status:
+          $ref: "#/components/schemas/OutcomeStatus"
+        policyGates:
+          type: "array"
+          items:
+            type: "string"
+        reasonCode:
+          type:
+            - "string"
+            - "null"
+        preservedExistingBehavior:
+          type: "boolean"
+
+    ProviderFeatureGates:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "discovery"
+        - "challenges"
+        - "organizations"
+        - "organizationApprovalGateDefault"
+        - "linkedinOrganizationPublishing"
+        - "adultAssuranceRequired"
+      properties:
+        discovery:
+          type: "boolean"
+        challenges:
+          type: "boolean"
+        organizations:
+          type: "boolean"
+        organizationApprovalGateDefault:
+          type: "boolean"
+        linkedinOrganizationPublishing:
+          type: "boolean"
+        adultAssuranceRequired:
+          type: "boolean"
+
+    ProviderCapabilitySummary:
+      type: "object"
+      additionalProperties: false
+      description: "Normalized HTTP projection unifying UB, Commercial, and ES/NF/BP capability manifests"
+      required:
+        - "providerId"
+        - "provider"
+        - "displayName"
+        - "priority"
+        - "productCode"
+        - "fit"
+        - "availability"
+        - "ownerModel"
+        - "registrationModes"
+        - "planEligibility"
+        - "featureGates"
+        - "limits"
+        - "acceptedMedia"
+        - "audiences"
+        - "readiness"
+        - "reasonCodes"
+        - "operations"
+        - "operatorDiagnostics"
+      properties:
+        providerId:
+          type: "string"
+          pattern: "^INT-[0-9]{2}$"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        displayName:
+          type: "string"
+        priority:
+          $ref: "#/components/schemas/PriorityTier"
+        productCode:
+          $ref: "#/components/schemas/ManifestProductCode"
+        fit:
+          $ref: "#/components/schemas/FitRating"
+        availability:
+          $ref: "#/components/schemas/AvailabilityState"
+        ownerModel:
+          $ref: "#/components/schemas/OwnerModel"
+        registrationModes:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/RegistrationMode"
+        planEligibility:
+          type: "object"
+          additionalProperties: false
+          required:
+            - "eligible"
+            - "requiresPaidPlanForOwnApp"
+            - "minimumPlanCode"
+          properties:
+            eligible:
+              type: "boolean"
+            requiresPaidPlanForOwnApp:
+              type: "boolean"
+            minimumPlanCode:
+              type:
+                - "string"
+                - "null"
+        featureGates:
+          $ref: "#/components/schemas/ProviderFeatureGates"
+        limits:
+          $ref: "#/components/schemas/ProviderLimits"
+        acceptedMedia:
+          type: "array"
+          items:
+            type: "string"
+        audiences:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/VisibilityLevel"
+        readiness:
+          type: "string"
+          enum:
+            - "ready"
+            - "requires_configuration"
+            - "pending_review"
+            - "policy_blocked"
+            - "excluded"
+        reasonCodes:
+          type: "array"
+          items:
+            type: "string"
+        operations:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ProviderOperationCapability"
+        operatorDiagnostics:
+          oneOf:
+            - $ref: "#/components/schemas/OperatorDiagnostics"
+            - type: "null"
+
+    ProviderCatalogResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "productCode"
+        - "providers"
+      properties:
+        productCode:
+          $ref: "#/components/schemas/ManifestProductCode"
+        providers:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ProviderCapabilitySummary"
+
+    ProviderDetailResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "provider"
+      properties:
+        provider:
+          $ref: "#/components/schemas/ProviderCapabilitySummary"
+
+    CreateApplicationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "provider"
+        - "label"
+        - "registrationMode"
+        - "clientId"
+        - "clientSecret"
+      properties:
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        label:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        registrationMode:
+          $ref: "#/components/schemas/RegistrationMode"
+        instanceUrl:
+          type:
+            - "string"
+            - "null"
+        clientId:
+          type: "string"
+          minLength: 1
+        clientSecret:
+          type: "string"
+          minLength: 1
+          writeOnly: true
+
+    UpdateApplicationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "label"
+      properties:
+        label:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+
+    RotateApplicationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "clientSecret"
+      properties:
+        clientId:
+          type: "string"
+          minLength: 1
+        clientSecret:
+          type: "string"
+          minLength: 1
+          writeOnly: true
+
+    ApplicationSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "provider"
+        - "label"
+        - "registrationMode"
+        - "version"
+        - "callbackUrl"
+        - "boundConnectionCount"
+        - "createdAt"
+        - "updatedAt"
+      properties:
+        id:
+          type: "string"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        label:
+          type: "string"
+        registrationMode:
+          $ref: "#/components/schemas/RegistrationMode"
+        version:
+          type: "integer"
+          minimum: 1
+        callbackUrl:
+          type: "string"
+        boundConnectionCount:
+          type: "integer"
+          minimum: 0
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+
+    ApplicationListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ApplicationSummary"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    ApplicationDeletionResult:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "deleted"
+      properties:
+        id:
+          type: "string"
+        deleted:
+          type: "boolean"
+
+    CreateConnectionRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "provider"
+        - "registrationMode"
+        - "requestedScopes"
+        - "returnPath"
+      properties:
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        registrationMode:
+          $ref: "#/components/schemas/RegistrationMode"
+        applicationId:
+          type:
+            - "string"
+            - "null"
+        instanceUrl:
+          type:
+            - "string"
+            - "null"
+        requestedScopes:
+          type: "array"
+          items:
+            type: "string"
+        returnPath:
+          type: "string"
+          pattern: "^/"
+        credentialSecret:
+          type:
+            - "string"
+            - "null"
+          writeOnly: true
+
+    UpdateConnectionRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "displayLabel"
+      properties:
+        displayLabel:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        sharedCreatorIds:
+          type: "array"
+          items:
+            type: "string"
+
+    ReauthorizeConnectionRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "requestedScopes"
+        - "returnPath"
+      properties:
+        requestedScopes:
+          type: "array"
+          items:
+            type: "string"
+        returnPath:
+          type: "string"
+          pattern: "^/"
+        applicationId:
+          type:
+            - "string"
+            - "null"
+
+    ConnectionSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "provider"
+        - "registrationMode"
+        - "health"
+        - "remoteSubjectId"
+        - "remoteHandle"
+        - "grantedScopes"
+        - "revision"
+        - "updatedAt"
+      properties:
+        id:
+          type: "string"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        registrationMode:
+          $ref: "#/components/schemas/RegistrationMode"
+        health:
+          type: "string"
+          enum:
+            - "healthy"
+            - "degraded"
+            - "blocked"
+            - "disconnected"
+            - "unknown"
+        remoteSubjectId:
+          type: "string"
+        remoteHandle:
+          type:
+            - "string"
+            - "null"
+        grantedScopes:
+          type: "array"
+          items:
+            type: "string"
+        revision:
+          type: "integer"
+          minimum: 1
+        lastVerifiedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+
+    ConnectionDetail:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "connection"
+        - "applicationId"
+        - "sharedCreatorCount"
+        - "remediation"
+      properties:
+        connection:
+          $ref: "#/components/schemas/ConnectionSummary"
+        applicationId:
+          type:
+            - "string"
+            - "null"
+        sharedCreatorCount:
+          type: "integer"
+          minimum: 1
+        remediation:
+          type: "array"
+          items:
+            type: "string"
+            enum:
+              - "reconnect"
+              - "grant_scopes"
+              - "wait_for_cooldown"
+              - "retry_sync"
+
+    ConnectionListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ConnectionSummary"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    ConnectionAuthorizationChallenge:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "attemptId"
+        - "provider"
+        - "authorizationUrl"
+        - "expiresAt"
+        - "scopes"
+      properties:
+        attemptId:
+          type: "string"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        authorizationUrl:
+          type: "string"
+          format: "uri"
+        expiresAt:
+          type: "string"
+          format: "date-time"
+        scopes:
+          type: "array"
+          items:
+            type: "string"
+
+    DisconnectResult:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "connectionId"
+        - "fenced"
+        - "revocationJobId"
+      properties:
+        connectionId:
+          type: "string"
+        fenced:
+          type: "boolean"
+        revocationJobId:
+          type:
+            - "string"
+            - "null"
+
+    DestinationSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "kind"
+        - "label"
+        - "audiences"
+        - "supportedOperations"
+        - "requiresOrgApproval"
+      properties:
+        id:
+          type: "string"
+        kind:
+          type: "string"
+        label:
+          type: "string"
+        audiences:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/VisibilityLevel"
+        supportedOperations:
+          type: "array"
+          items:
+            type: "string"
+        requiresOrgApproval:
+          type: "boolean"
+
+    DestinationListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/DestinationSummary"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    StartInventorySnapshotRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "maxItems"
+      properties:
+        destinationId:
+          type:
+            - "string"
+            - "null"
+        maxItems:
+          type: "integer"
+          minimum: 1
+          maximum: 5000
+        cursor:
+          type:
+            - "string"
+            - "null"
+
+    InventorySnapshotSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "connectionId"
+        - "status"
+        - "itemCount"
+        - "createdAt"
+      properties:
+        id:
+          type: "string"
+        connectionId:
+          type: "string"
+        status:
+          $ref: "#/components/schemas/JobState"
+        itemCount:
+          type: "integer"
+          minimum: 0
+        createdAt:
+          type: "string"
+          format: "date-time"
+
+    InventorySnapshotListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/InventorySnapshotSummary"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    InventoryItemSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "remoteId"
+        - "kind"
+        - "title"
+        - "remoteRevision"
+        - "importMode"
+      properties:
+        id:
+          type: "string"
+        remoteId:
+          type: "string"
+        kind:
+          type: "string"
+        title:
+          type: "string"
+        remoteRevision:
+          type: "string"
+        importMode:
+          type: "string"
+          enum:
+            - "reference_only"
+            - "approved_source_copy"
+
+    InventoryItemListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/InventoryItemSummary"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    ImportInventoryItemsRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "inventoryId"
+        - "items"
+        - "importMode"
+      properties:
+        inventoryId:
+          type: "string"
+          minLength: 1
+        items:
+          type: "array"
+          minItems: 1
+          items:
+            type: "object"
+            additionalProperties: false
+            required:
+              - "itemId"
+              - "remoteRevision"
+            properties:
+              itemId:
+                type: "string"
+              remoteRevision:
+                type: "string"
+        importMode:
+          type: "string"
+          enum:
+            - "reference_only"
+            - "approved_source_copy"
+
+    TaggedOperationBase:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+          minLength: 1
+        destinationId:
+          type: "string"
+          minLength: 1
+        workId:
+          type: "string"
+          minLength: 1
+        workRevision:
+          type: "string"
+          minLength: 1
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+
+    CreateOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "create"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    DraftOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "draft"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    PublishOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "publish"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    ScheduleOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "scheduledAt"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "schedule"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        scheduledAt:
+          type: "string"
+          format: "date-time"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    UpdateOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "remoteReceiptId"
+        - "expectedRemoteVersion"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "assets"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "update"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+          minLength: 1
+        expectedRemoteVersion:
+          type: "string"
+          minLength: 1
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    RemoteUpdateOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "remoteReceiptId"
+        - "expectedRemoteVersion"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "assets"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "remote_update"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+          minLength: 1
+        expectedRemoteVersion:
+          type: "string"
+          minLength: 1
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    WithdrawOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "remoteReceiptId"
+        - "expectedRemoteVersion"
+        - "confirmWithdraw"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "withdraw"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+          minLength: 1
+        expectedRemoteVersion:
+          type: "string"
+          minLength: 1
+        confirmWithdraw:
+          type: "boolean"
+
+    DeleteOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "remoteReceiptId"
+        - "expectedRemoteVersion"
+        - "confirmDelete"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "delete"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+          minLength: 1
+        expectedRemoteVersion:
+          type: "string"
+          minLength: 1
+        confirmDelete:
+          type: "boolean"
+
+    RemoteDeleteOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "remoteReceiptId"
+        - "expectedRemoteVersion"
+        - "confirmDelete"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "remote_delete"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+          minLength: 1
+        expectedRemoteVersion:
+          type: "string"
+          minLength: 1
+        confirmDelete:
+          type: "boolean"
+
+    HandoffOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "rightsConfirmed"
+        - "creatorConfirmed"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "handoff"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        rightsConfirmed:
+          type: "boolean"
+        creatorConfirmed:
+          type: "boolean"
+
+    CommentOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "remoteReceiptId"
+        - "body"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "comment"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+          minLength: 1
+        body:
+          type: "string"
+          minLength: 1
+
+    MembershipSyncOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "campaignId"
+        - "consentedIdentityMappingId"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "membership_sync"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        campaignId:
+          type: "string"
+        consentedIdentityMappingId:
+          type: "string"
+        dryRun:
+          type: "boolean"
+
+    AnnouncementImportOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "remoteIds"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "announcement_import"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        remoteIds:
+          type: "array"
+          minItems: 1
+          items:
+            type: "string"
+
+    EngagementReadOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "remoteReceiptId"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "engagement_read"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+
+    EngagementWriteOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "remoteReceiptId"
+        - "expectedRemoteVersion"
+        - "action"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "engagement_write"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        remoteReceiptId:
+          type: "string"
+        expectedRemoteVersion:
+          type: "string"
+        action:
+          type: "string"
+        payload:
+          type: "object"
+          additionalProperties: true
+
+    OrganizationPublishOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "organizationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "metadata"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "organization_publish"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        organizationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        metadata:
+          type: "object"
+          additionalProperties: true
+
+    NewsletterSendOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "confirmDelivery"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "newsletter_send"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        confirmDelivery:
+          type: "boolean"
+
+    DirectPostOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "assets"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "direct_post"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        assets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AssetReference"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+
+    ScheduleOrSendBroadcastOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "confirmBroadcastDelivery"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "schedule_or_send_broadcast"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        confirmBroadcastDelivery:
+          type: "boolean"
+
+    CampaignSendOrScheduleOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "workId"
+        - "workRevision"
+        - "visibility"
+        - "notify"
+        - "subscriberEmail"
+        - "confirmCampaignDelivery"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "campaign_send_or_schedule"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        workId:
+          type: "string"
+        workRevision:
+          type: "string"
+        visibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        notify:
+          type: "boolean"
+        subscriberEmail:
+          type: "boolean"
+        confirmCampaignDelivery:
+          type: "boolean"
+
+    CatalogueImportOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "inventoryId"
+        - "itemIds"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "catalogue_import"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        inventoryId:
+          type: "string"
+        itemIds:
+          type: "array"
+          minItems: 1
+          items:
+            type: "string"
+
+    SourceMigrationOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "schemaVersion"
+        - "operation"
+        - "provider"
+        - "connectionId"
+        - "destinationId"
+        - "inventoryId"
+        - "itemIds"
+        - "importMode"
+      properties:
+        schemaVersion:
+          type: "string"
+          enum:
+            - "1"
+        operation:
+          type: "string"
+          enum:
+            - "source_migration"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        connectionId:
+          type: "string"
+        destinationId:
+          type: "string"
+        inventoryId:
+          type: "string"
+        itemIds:
+          type: "array"
+          minItems: 1
+          items:
+            type: "string"
+        importMode:
+          type: "string"
+          enum:
+            - "reference_only"
+            - "approved_source_copy"
+
+    TaggedOperationRequest:
+      oneOf:
+        - $ref: "#/components/schemas/CreateOperationRequest"
+        - $ref: "#/components/schemas/DraftOperationRequest"
+        - $ref: "#/components/schemas/PublishOperationRequest"
+        - $ref: "#/components/schemas/ScheduleOperationRequest"
+        - $ref: "#/components/schemas/UpdateOperationRequest"
+        - $ref: "#/components/schemas/RemoteUpdateOperationRequest"
+        - $ref: "#/components/schemas/WithdrawOperationRequest"
+        - $ref: "#/components/schemas/DeleteOperationRequest"
+        - $ref: "#/components/schemas/RemoteDeleteOperationRequest"
+        - $ref: "#/components/schemas/HandoffOperationRequest"
+        - $ref: "#/components/schemas/CommentOperationRequest"
+        - $ref: "#/components/schemas/MembershipSyncOperationRequest"
+        - $ref: "#/components/schemas/AnnouncementImportOperationRequest"
+        - $ref: "#/components/schemas/EngagementReadOperationRequest"
+        - $ref: "#/components/schemas/EngagementWriteOperationRequest"
+        - $ref: "#/components/schemas/OrganizationPublishOperationRequest"
+        - $ref: "#/components/schemas/NewsletterSendOperationRequest"
+        - $ref: "#/components/schemas/DirectPostOperationRequest"
+        - $ref: "#/components/schemas/ScheduleOrSendBroadcastOperationRequest"
+        - $ref: "#/components/schemas/CampaignSendOrScheduleOperationRequest"
+        - $ref: "#/components/schemas/CatalogueImportOperationRequest"
+        - $ref: "#/components/schemas/SourceMigrationOperationRequest"
+      discriminator:
+        propertyName: "operation"
+        mapping:
+          create: "#/components/schemas/CreateOperationRequest"
+          draft: "#/components/schemas/DraftOperationRequest"
+          publish: "#/components/schemas/PublishOperationRequest"
+          schedule: "#/components/schemas/ScheduleOperationRequest"
+          update: "#/components/schemas/UpdateOperationRequest"
+          remote_update: "#/components/schemas/RemoteUpdateOperationRequest"
+          withdraw: "#/components/schemas/WithdrawOperationRequest"
+          delete: "#/components/schemas/DeleteOperationRequest"
+          remote_delete: "#/components/schemas/RemoteDeleteOperationRequest"
+          handoff: "#/components/schemas/HandoffOperationRequest"
+          comment: "#/components/schemas/CommentOperationRequest"
+          membership_sync: "#/components/schemas/MembershipSyncOperationRequest"
+          announcement_import: "#/components/schemas/AnnouncementImportOperationRequest"
+          engagement_read: "#/components/schemas/EngagementReadOperationRequest"
+          engagement_write: "#/components/schemas/EngagementWriteOperationRequest"
+          organization_publish: "#/components/schemas/OrganizationPublishOperationRequest"
+          newsletter_send: "#/components/schemas/NewsletterSendOperationRequest"
+          direct_post: "#/components/schemas/DirectPostOperationRequest"
+          schedule_or_send_broadcast: "#/components/schemas/ScheduleOrSendBroadcastOperationRequest"
+          campaign_send_or_schedule: "#/components/schemas/CampaignSendOrScheduleOperationRequest"
+          catalogue_import: "#/components/schemas/CatalogueImportOperationRequest"
+          source_migration: "#/components/schemas/SourceMigrationOperationRequest"
+
+    PreviewDetail:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "provider"
+        - "operation"
+        - "digest"
+        - "audience"
+        - "limits"
+        - "expiresAt"
+        - "warnings"
+        - "missingPermissions"
+        - "requiresApproval"
+        - "revision"
+      properties:
+        id:
+          type: "string"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        operation:
+          type: "string"
+        digest:
+          type: "string"
+        audience:
+          $ref: "#/components/schemas/VisibilityLevel"
+        limits:
+          $ref: "#/components/schemas/ProviderLimits"
+        expiresAt:
+          type: "string"
+          format: "date-time"
+        warnings:
+          type: "array"
+          items:
+            type: "string"
+        missingPermissions:
+          type: "array"
+          items:
+            type: "string"
+        requiresApproval:
+          type: "boolean"
+        approvalId:
+          type:
+            - "string"
+            - "null"
+        revision:
+          type: "integer"
+          minimum: 1
+
+    ApprovePreviewRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "digest"
+        - "organizationId"
+        - "workRevision"
+        - "applicationId"
+        - "audience"
+        - "destinationId"
+      properties:
+        digest:
+          type: "string"
+          minLength: 1
+        organizationId:
+          type:
+            - "string"
+            - "null"
+        workRevision:
+          type: "string"
+          minLength: 1
+        applicationId:
+          type:
+            - "string"
+            - "null"
+        audience:
+          $ref: "#/components/schemas/VisibilityLevel"
+        destinationId:
+          type: "string"
+          minLength: 1
+        note:
+          type:
+            - "string"
+            - "null"
+
+    ApprovalRecord:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "previewId"
+        - "digest"
+        - "organizationId"
+        - "workRevision"
+        - "destinationId"
+        - "audience"
+        - "approvedBy"
+        - "approvedAt"
+      properties:
+        id:
+          type: "string"
+        previewId:
+          type: "string"
+        digest:
+          type: "string"
+        organizationId:
+          type:
+            - "string"
+            - "null"
+        workRevision:
+          type: "string"
+        destinationId:
+          type: "string"
+        audience:
+          $ref: "#/components/schemas/VisibilityLevel"
+        approvedBy:
+          type: "string"
+        approvedAt:
+          type: "string"
+          format: "date-time"
+
+    SubmitOperationRequest:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "previewId"
+        - "digest"
+        - "intent"
+      properties:
+        previewId:
+          type: "string"
+          minLength: 1
+        digest:
+          type: "string"
+          minLength: 1
+        intent:
+          type: "string"
+          enum:
+            - "confirm"
+        approvalId:
+          type:
+            - "string"
+            - "null"
+        scheduledAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+
+    OperationSubmissionResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "jobId"
+        - "state"
+        - "operationId"
+        - "revision"
+      properties:
+        jobId:
+          type: "string"
+        state:
+          $ref: "#/components/schemas/JobState"
+        operationId:
+          type: "string"
+        revision:
+          type: "integer"
+          minimum: 1
+
+    OperationListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/OperationSubmissionResponse"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    JobAcceptedResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "jobId"
+        - "state"
+        - "revision"
+      properties:
+        jobId:
+          type: "string"
+        state:
+          $ref: "#/components/schemas/JobState"
+        revision:
+          type: "integer"
+          minimum: 1
+
+    JobControlRequest:
+      type: "object"
+      additionalProperties: false
+      properties:
+        reason:
+          type:
+            - "string"
+            - "null"
+
+    JobDetail:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "jobId"
+        - "provider"
+        - "operation"
+        - "state"
+        - "remoteState"
+        - "lastOutcome"
+        - "revision"
+        - "receiptId"
+        - "nextAction"
+        - "updatedAt"
+      properties:
+        jobId:
+          type: "string"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        operation:
+          type: "string"
+        state:
+          $ref: "#/components/schemas/JobState"
+        remoteState:
+          $ref: "#/components/schemas/RemoteState"
+        lastOutcome:
+          oneOf:
+            - $ref: "#/components/schemas/StepOutcomeKind"
+            - type: "null"
+        revision:
+          type: "integer"
+          minimum: 1
+        receiptId:
+          type:
+            - "string"
+            - "null"
+        safeError:
+          oneOf:
+            - $ref: "#/components/schemas/IntegrationError"
+            - type: "null"
+        nextAction:
+          type:
+            - "string"
+            - "null"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+
+    JobListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/JobDetail"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    ReceiptDetail:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "provider"
+        - "operation"
+        - "remoteId"
+        - "remoteVersion"
+        - "observedRemoteState"
+        - "observedVisibility"
+        - "verifiedAt"
+      properties:
+        id:
+          type: "string"
+        provider:
+          $ref: "#/components/schemas/TargetProviderSlug"
+        operation:
+          type: "string"
+        remoteId:
+          type: "string"
+        remoteVersion:
+          type:
+            - "string"
+            - "null"
+        observedRemoteState:
+          $ref: "#/components/schemas/RemoteState"
+        observedVisibility:
+          $ref: "#/components/schemas/VisibilityLevel"
+        verifiedAt:
+          type: "string"
+          format: "date-time"
+
+    ActivityEventSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "connectionId"
+        - "eventType"
+        - "occurredAt"
+        - "summary"
+      properties:
+        id:
+          type: "string"
+        connectionId:
+          type: "string"
+        eventType:
+          type: "string"
+        occurredAt:
+          type: "string"
+          format: "date-time"
+        summary:
+          type: "string"
+
+    ActivityEventListResponse:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "items"
+        - "nextCursor"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ActivityEventSummary"
+        nextCursor:
+          type:
+            - "string"
+            - "null"
+
+    OAuthCallbackPostPayload:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "state"
+      properties:
+        state:
+          type: "string"
+          minLength: 1
+        code:
+          type: "string"
+        error:
+          type: "string"
+
+    WebhookIngressAck:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "accepted"
+        - "deduplicated"
+        - "deliveryId"
+        - "receivedAt"
+      properties:
+        accepted:
+          type: "boolean"
+        deduplicated:
+          type: "boolean"
+        deliveryId:
+          type: "string"
+        receivedAt:
+          type: "string"
+          format: "date-time"

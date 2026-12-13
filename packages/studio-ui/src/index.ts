@@ -10,3 +10,4 @@ export * from "./views/WebsitesView.js";
 export * from "./views/ConnectorsView.js";
 export * from "./views/IdentitiesView.js";
 export * from "./views/SettingsView.js";
+export * from "./generated/index.js";

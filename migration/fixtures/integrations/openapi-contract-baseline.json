@@ -1,0 +1,1240 @@
+{
+  "schemaVersion": 1,
+  "openapiVersion": "3.1.0",
+  "targetProviderSlugs": [
+    "vimeo",
+    "wordpress",
+    "tumblr",
+    "deviantart",
+    "ghost",
+    "discord",
+    "flickr",
+    "smugmug",
+    "youtube",
+    "bluesky",
+    "mastodon",
+    "google_drive",
+    "dropbox",
+    "notion",
+    "webflow",
+    "blogger",
+    "peertube",
+    "patreon",
+    "telegram",
+    "kit",
+    "mailchimp",
+    "onedrive",
+    "shopify",
+    "box",
+    "soundcloud",
+    "pinterest",
+    "instagram",
+    "facebook_pages",
+    "threads",
+    "linkedin",
+    "tiktok",
+    "slack",
+    "pixelfed",
+    "micro_blog",
+    "fourthwall",
+    "transistor"
+  ],
+  "jobStates": [
+    "prepared",
+    "awaiting_approval",
+    "scheduled",
+    "queued",
+    "running",
+    "verifying",
+    "succeeded",
+    "retry_wait",
+    "requires_action",
+    "uncertain",
+    "cancel_requested",
+    "cancelled",
+    "failed",
+    "handed_off"
+  ],
+  "remoteStates": [
+    "draft",
+    "processing",
+    "private",
+    "public",
+    "withdrawn",
+    "unknown"
+  ],
+  "stepOutcomes": [
+    "completed_with_receipt",
+    "continue_with_checkpoint",
+    "retry_after",
+    "reconnect_required",
+    "policy_blocked",
+    "uncertain_outcome",
+    "terminal_failure"
+  ],
+  "errorEnvelopeRequiredFields": [
+    "code",
+    "message",
+    "retryable",
+    "requestId",
+    "nextAction"
+  ],
+  "taggedOperations": {
+    "announcement_import": {
+      "required": [
+        "connectionId",
+        "destinationId",
+        "operation",
+        "provider",
+        "remoteIds",
+        "schemaVersion"
+      ]
+    },
+    "campaign_send_or_schedule": {
+      "required": [
+        "confirmCampaignDelivery",
+        "connectionId",
+        "destinationId",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "catalogue_import": {
+      "required": [
+        "connectionId",
+        "destinationId",
+        "inventoryId",
+        "itemIds",
+        "operation",
+        "provider",
+        "schemaVersion"
+      ]
+    },
+    "comment": {
+      "required": [
+        "body",
+        "connectionId",
+        "destinationId",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion"
+      ]
+    },
+    "create": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "metadata",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "delete": {
+      "required": [
+        "confirmDelete",
+        "connectionId",
+        "destinationId",
+        "expectedRemoteVersion",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "direct_post": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "draft": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "metadata",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "engagement_read": {
+      "required": [
+        "connectionId",
+        "destinationId",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion"
+      ]
+    },
+    "engagement_write": {
+      "required": [
+        "action",
+        "connectionId",
+        "destinationId",
+        "expectedRemoteVersion",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion"
+      ]
+    },
+    "handoff": {
+      "required": [
+        "assets",
+        "connectionId",
+        "creatorConfirmed",
+        "destinationId",
+        "notify",
+        "operation",
+        "provider",
+        "rightsConfirmed",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "membership_sync": {
+      "required": [
+        "campaignId",
+        "connectionId",
+        "consentedIdentityMappingId",
+        "destinationId",
+        "operation",
+        "provider",
+        "schemaVersion"
+      ]
+    },
+    "newsletter_send": {
+      "required": [
+        "confirmDelivery",
+        "connectionId",
+        "destinationId",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "organization_publish": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "metadata",
+        "notify",
+        "operation",
+        "organizationId",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "publish": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "metadata",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "remote_delete": {
+      "required": [
+        "confirmDelete",
+        "connectionId",
+        "destinationId",
+        "expectedRemoteVersion",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "remote_update": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "expectedRemoteVersion",
+        "metadata",
+        "notify",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "schedule": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "metadata",
+        "notify",
+        "operation",
+        "provider",
+        "scheduledAt",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "schedule_or_send_broadcast": {
+      "required": [
+        "confirmBroadcastDelivery",
+        "connectionId",
+        "destinationId",
+        "notify",
+        "operation",
+        "provider",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "source_migration": {
+      "required": [
+        "connectionId",
+        "destinationId",
+        "importMode",
+        "inventoryId",
+        "itemIds",
+        "operation",
+        "provider",
+        "schemaVersion"
+      ]
+    },
+    "update": {
+      "required": [
+        "assets",
+        "connectionId",
+        "destinationId",
+        "expectedRemoteVersion",
+        "metadata",
+        "notify",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion",
+        "subscriberEmail",
+        "visibility",
+        "workId",
+        "workRevision"
+      ]
+    },
+    "withdraw": {
+      "required": [
+        "confirmWithdraw",
+        "connectionId",
+        "destinationId",
+        "expectedRemoteVersion",
+        "operation",
+        "provider",
+        "remoteReceiptId",
+        "schemaVersion",
+        "workId",
+        "workRevision"
+      ]
+    }
+  },
+  "endpoints": {
+    "GET /oauth/integrations/{provider}/callback": {
+      "operationId": "handleOAuthCallbackGet",
+      "securityScope": "public_ingress",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "302",
+        "400",
+        "401",
+        "403",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "302": [
+          "Cache-Control",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /oauth/integrations/{provider}/callback": {
+      "operationId": "handleOAuthCallbackPost",
+      "securityScope": "public_ingress",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "303",
+        "400",
+        "401",
+        "403",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "303": [
+          "Cache-Control",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/applications": {
+      "operationId": "listApplications",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "Cache-Control"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/applications": {
+      "operationId": "createApplication",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key"
+      ],
+      "statusCodes": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "201": [
+          "Cache-Control",
+          "ETag",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/applications/{id}": {
+      "operationId": "getApplication",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "Cache-Control",
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "PATCH /v1/creators/{creatorId}/integrations/applications/{id}": {
+      "operationId": "updateApplication",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "Cache-Control",
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "DELETE /v1/creators/{creatorId}/integrations/applications/{id}": {
+      "operationId": "deleteApplication",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/applications/{id}/rotate": {
+      "operationId": "rotateApplication",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "Cache-Control",
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/connections": {
+      "operationId": "listConnections",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/connections": {
+      "operationId": "createConnection",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key"
+      ],
+      "statusCodes": [
+        "201",
+        "202",
+        "400",
+        "401",
+        "403",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "201": [
+          "Cache-Control",
+          "ETag",
+          "Location"
+        ],
+        "202": [
+          "Cache-Control",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/connections/{id}": {
+      "operationId": "getConnection",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "Cache-Control",
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "PATCH /v1/creators/{creatorId}/integrations/connections/{id}": {
+      "operationId": "updateConnection",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "Cache-Control",
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "DELETE /v1/creators/{creatorId}/integrations/connections/{id}": {
+      "operationId": "disconnectConnection",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/connections/{id}/activity": {
+      "operationId": "listConnectionActivity",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/connections/{id}/destinations": {
+      "operationId": "listConnectionDestinations",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/connections/{id}/inventories": {
+      "operationId": "listConnectionInventories",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/connections/{id}/inventories": {
+      "operationId": "startInventorySnapshot",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/connections/{id}/reauthorize": {
+      "operationId": "reauthorizeConnection",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Cache-Control",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/imports": {
+      "operationId": "importInventoryItems",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/inventories/{id}/items": {
+      "operationId": "listInventoryItems",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/jobs": {
+      "operationId": "listJobs",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/jobs/{id}": {
+      "operationId": "getJob",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/jobs/{id}/cancel": {
+      "operationId": "cancelJob",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/jobs/{id}/reconcile": {
+      "operationId": "reconcileJob",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/jobs/{id}/retry": {
+      "operationId": "retryJob",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/operations": {
+      "operationId": "listOperations",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/operations": {
+      "operationId": "submitOperation",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key"
+      ],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "202": [
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/previews": {
+      "operationId": "createPreview",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key"
+      ],
+      "statusCodes": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "201": [
+          "ETag",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/previews/{id}": {
+      "operationId": "getPreview",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "PATCH /v1/creators/{creatorId}/integrations/previews/{id}": {
+      "operationId": "updatePreview",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "200": [
+          "ETag"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /v1/creators/{creatorId}/integrations/previews/{id}/approvals": {
+      "operationId": "approvePreview",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [
+        "Idempotency-Key",
+        "If-Match"
+      ],
+      "statusCodes": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "201": [
+          "ETag",
+          "Location"
+        ],
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/providers": {
+      "operationId": "listProviders",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/providers/{provider}": {
+      "operationId": "getProvider",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /v1/creators/{creatorId}/integrations/receipts/{id}": {
+      "operationId": "getReceipt",
+      "securityScope": "creator_scoped",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "GET /webhooks/{provider}": {
+      "operationId": "verifyProviderWebhookChallenge",
+      "securityScope": "public_ingress",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    },
+    "POST /webhooks/{provider}": {
+      "operationId": "ingestProviderWebhook",
+      "securityScope": "public_ingress",
+      "requiredHeaders": [],
+      "statusCodes": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "503"
+      ],
+      "responseHeaders": {
+        "429": [
+          "Retry-After"
+        ]
+      }
+    }
+  }
+}

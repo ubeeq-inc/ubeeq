@@ -33,7 +33,7 @@
     "package.json",
     "package-lock.json"
   ],
-  "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+  "dependencyFingerprint": "9926f13d4b0204a030bdf0ee62dd95f51db5ab8b74d6d25f07a4de69c57ea4ac",
   "nodeRemovalAuthorized": false,
   "entries": [
     {
@@ -48,7 +48,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+        "dependencyFingerprint": "9926f13d4b0204a030bdf0ee62dd95f51db5ab8b74d6d25f07a4de69c57ea4ac",
         "command": "node scripts/verify-customer-scope-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-rust-parity.mjs",

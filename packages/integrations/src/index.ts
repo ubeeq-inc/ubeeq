@@ -368,4 +368,6 @@ export * from './persistentMessagingWorker.js';
 export * from './externalSyncEngine.js';
 export * from './integrationPreflight.js';
 export * from './integrationReconciliation.js';
+export * from './generated/index.js';
+
 
