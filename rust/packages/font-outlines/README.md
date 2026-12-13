@@ -46,3 +46,19 @@ The dependency and this crate each retain their own license. This additive crate
 changes no existing package contract or consumer pin. Consumers must explicitly
 pin and qualify it against their own fonts and configured application boundary
 before replacing an existing renderer.
+
+## Tracked glyph runs
+
+Use `Font::tracked_width(text, size, tracking)` and
+`Font::tracked_path(text, x, baseline, size, tracking)` together when a
+caller lays out individual glyphs. Both use the direct `glyphs` query with
+its ligature settings. Tracking is a signed distance in output units between
+successive shaped glyphs, including spaces. A single glyph receives no
+extra spacing. Zero tracking retains this shaping mode, so it can produce
+different results from `path` and `advance_width`.
+
+Width accumulates advances and kerning in font units before scaling. Paths
+position each glyph using its scaled advance, tracking and pair kerning in
+that order. The entire run shares the configured command budget. Non-finite
+inputs, widths and generated positions are rejected. Existing APIs and
+serialized command shapes are unchanged.
