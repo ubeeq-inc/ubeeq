@@ -62,6 +62,8 @@ struct Api {
     join_pair: JoinPair,
     composite: Composite,
     composite_many: CompositeMany,
+    double_array: unsafe extern "C" fn(*const f64, c_int) -> *mut c_void,
+    flatten: Unary,
     int_array: IntArray,
     area_unref: unsafe extern "C" fn(*mut c_void),
     replicate: Replicate,
@@ -233,6 +235,8 @@ impl Vips {
             join_pair: sym!(library, "vips_bandjoin2"),
             composite: sym!(library, "vips_composite2"),
             composite_many: sym!(library, "vips_composite"),
+            double_array: sym!(library, "vips_array_double_new"),
+            flatten: sym!(library, "vips_flatten"),
             int_array: sym!(library, "vips_array_int_new"),
             area_unref: sym!(library, "vips_area_unref"),
             replicate: sym!(library, "vips_replicate"),
@@ -582,6 +586,42 @@ impl Image {
     pub(super) fn first_band(&self) -> Result<Self, Error> {
         self.with_int(self.api.extract_band, 0)
     }
+    pub(super) fn has_alpha(&self) -> bool {
+        unsafe { (self.api.has_alpha)(self.raw()) != 0 }
+    }
+    pub(super) fn flatten_rgb(&self, rgb: [u8; 3]) -> Result<Self, Error> {
+        let interpretation = unsafe { (self.api.interpretation)(self.raw()) };
+        let factor = if interpretation
+            == self
+                .api
+                .enum_value(self.api.interpretation_type, c"rgb16")?
+            || interpretation
+                == self
+                    .api
+                    .enum_value(self.api.interpretation_type, c"grey16")?
+        {
+            256.
+        } else {
+            1.
+        };
+        let values = rgb.map(|v| f64::from(v) * factor);
+        // libvips copies the three doubles. Release our boxed array reference
+        // on both paths before propagating the operation result.
+        let array = NonNull::new(unsafe { (self.api.double_array)(values.as_ptr(), 3) })
+            .ok_or("Missing native flatten background")?;
+        let mut out = ptr::null_mut();
+        let status = unsafe {
+            (self.api.flatten)(
+                self.raw(),
+                &mut out,
+                c"background".as_ptr(),
+                array.as_ptr(),
+                ptr::null::<c_char>(),
+            )
+        };
+        unsafe { (self.api.area_unref)(array.as_ptr()) };
+        self.derived(status, out)
+    }
     pub(super) fn ensure_alpha(mut self) -> Result<Self, Error> {
         if unsafe { (self.api.has_alpha)(self.raw()) } == 0 {
             self = self.unary(self.api.add_alpha)?;
@@ -786,6 +826,15 @@ impl Image {
         quality: u8,
         maximum: usize,
     ) -> Result<Vec<u8>, Error> {
+        self.encode_with_subsampling(format, quality, maximum, true)
+    }
+    pub(super) fn encode_with_subsampling(
+        &self,
+        format: super::raster::Format,
+        quality: u8,
+        maximum: usize,
+        subsample: bool,
+    ) -> Result<Vec<u8>, Error> {
         use super::raster::Format;
         if matches!(format, Format::Png) {
             return self.png(maximum);
@@ -805,7 +854,7 @@ impl Image {
                     c"interlace".as_ptr(),
                     0 as c_int,
                     c"subsample_mode".as_ptr(),
-                    1 as c_int,
+                    if subsample { 1 as c_int } else { 2 as c_int },
                     c"trellis_quant".as_ptr(),
                     0 as c_int,
                     c"quant_table".as_ptr(),
