@@ -481,11 +481,72 @@ impl<'a> Font<'a> {
         }
         Ok(x)
     }
+    /// Measure a direct glyph query, adding tracking in output units between
+    /// shaped glyphs. Sum advances in font units before scaling the line.
+    pub fn tracked_width(&self, text: &str, size: f64, tracking: f64) -> Result<f64> {
+        let glyphs = self.glyphs(text)?;
+        let mut units = 0.;
+        for (i, &g) in glyphs.iter().enumerate() {
+            units += self.face.glyph_hor_advance(g).unwrap_or(0) as f64;
+            if i > 0 {
+                units += self.kerning(glyphs[i - 1], g);
+            }
+        }
+        let width = units / self.units_per_em() as f64 * size
+            + glyphs.len().saturating_sub(1) as f64 * tracking;
+        if !width.is_finite() {
+            return Err("Non-finite tracked text width.".into());
+        }
+        Ok(width)
+    }
+    /// Outline the direct glyph query used by tracked_width. Zero tracking
+    /// still uses this query's ligature settings, which can differ from path.
+    pub fn tracked_path(
+        &self,
+        text: &str,
+        x: f64,
+        y: f64,
+        size: f64,
+        tracking: f64,
+    ) -> Result<Vec<Command>> {
+        let commands = self.outline(text, x, y, size, Some(tracking))?;
+        for command in &commands {
+            let finite = match *command {
+                Command::M { x, y } | Command::L { x, y } => x.is_finite() && y.is_finite(),
+                Command::Q { x1, y1, x, y } => [x1, y1, x, y].into_iter().all(f64::is_finite),
+                Command::C {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => [x1, y1, x2, y2, x, y].into_iter().all(f64::is_finite),
+            };
+            if !finite {
+                return Err("Non-finite tracked outline coordinate.".into());
+            }
+        }
+        Ok(commands)
+    }
     pub fn path(&self, text: &str, x: f64, y: f64, size: f64) -> Result<Vec<Command>> {
-        if ![x, y, size].iter().all(|v| v.is_finite()) {
+        self.outline(text, x, y, size, None)
+    }
+    fn outline(
+        &self,
+        text: &str,
+        x: f64,
+        y: f64,
+        size: f64,
+        tracking: Option<f64>,
+    ) -> Result<Vec<Command>> {
+        if ![x, y, size, tracking.unwrap_or_default()]
+            .iter()
+            .all(|v| v.is_finite())
+        {
             return Err("This lettering could not be rendered: non-finite coordinate.".into());
         }
-        let glyphs = self.layout(text, false)?;
+        let glyphs = self.layout(text, tracking.is_some())?;
         let scale = 1. / self.face.units_per_em() as f64 * size;
         let mut path = Path {
             commands: vec![],
@@ -556,9 +617,23 @@ impl<'a> Font<'a> {
             if path.overflow {
                 return Err("Font outlines exceed their execution budget.".into());
             }
-            path.x += self.face.glyph_hor_advance(g).unwrap_or(0) as f64 * scale;
-            if let Some(&next) = glyphs.get(i + 1) {
-                path.x += self.kerning(g, next) * scale;
+            let advance = self.face.glyph_hor_advance(g).unwrap_or(0) as f64;
+            if let Some(spacing) = tracking {
+                // Retain the original evaluation order for individually
+                // positioned glyphs, including decimal half cases.
+                let em = self.units_per_em() as f64;
+                if let Some(&next) = glyphs.get(i + 1) {
+                    path.x += advance / em * size + spacing;
+                    path.x += self.kerning(g, next) / em * size;
+                    if !path.x.is_finite() {
+                        return Err("Non-finite tracked glyph position.".into());
+                    }
+                }
+            } else {
+                path.x += advance * scale;
+                if let Some(&next) = glyphs.get(i + 1) {
+                    path.x += self.kerning(g, next) * scale;
+                }
             }
         }
         Ok(path.commands)

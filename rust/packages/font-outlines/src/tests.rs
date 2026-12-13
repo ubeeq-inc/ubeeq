@@ -174,3 +174,45 @@ fn corrupt_locations_and_truncated_contours_do_not_return_success() {
     assert!(font.path("A", 0., 0., 72.).is_err());
     assert!(Font::new(&[0; 20], Options::default(), Limits::default()).is_err());
 }
+
+#[test]
+fn tracked_positions_count_spaces_and_only_inter_glyph_gaps() {
+    let bytes = fixture();
+    let font = Font::new(&bytes, Options::default(), Limits::default()).unwrap();
+    assert_eq!(font.tracked_width("", 100., 5.).unwrap(), 0.);
+    assert_eq!(font.tracked_width("A", 100., 5.).unwrap(), 100.);
+    assert_eq!(font.tracked_width("A V", 100., -2.5).unwrap(), 180.);
+    let mut expected = font.path("A", 10., 100., 100.).unwrap();
+    expected.extend(font.path("V", 130., 100., 100.).unwrap());
+    assert_eq!(
+        font.tracked_path("A V", 10., 100., 100., -2.5).unwrap(),
+        expected
+    );
+    assert_eq!(
+        font.tracked_path("AV", 10., 100., 100., 0.).unwrap(),
+        font.path("AV", 10., 100., 100.).unwrap()
+    );
+}
+
+#[test]
+fn tracked_lines_share_the_outline_budget_and_reject_invalid_metrics() {
+    let bytes = fixture();
+    let font = Font::new(
+        &bytes,
+        Options::default(),
+        Limits {
+            max_outline_commands: 4,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    assert!(font.tracked_path("A", 0., 0., 12., 1.).is_ok());
+    assert!(font.tracked_path("AA", 0., 0., 12., 1.).is_err());
+    assert!(font.tracked_path("A", 0., 0., 12., f64::NAN).is_err());
+    assert!(font.tracked_width("AA", f64::MAX, 0.).is_err());
+    assert!(font.tracked_path("A", f64::MAX, 0., f64::MAX, 0.).is_err());
+    assert!(
+        font.tracked_path("AA", f64::MAX, 0., 12., f64::MAX)
+            .is_err()
+    );
+}
