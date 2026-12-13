@@ -1,0 +1,1072 @@
+{
+  "cases": [
+    {
+      "id": "owned-image-adoption",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "owned-second-page",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "456"
+          ],
+          "nextCursor": "next"
+        },
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "scope-denied",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "failAuthorizeAt": 1
+    },
+    {
+      "id": "revoked-before-commit",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "failAuthorizeAt": 2
+    },
+    {
+      "id": "list-failure",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "listError": true
+    },
+    {
+      "id": "get-failure",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "getError": true
+    },
+    {
+      "id": "ambiguous-commit-no-retry",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false,
+      "commitError": true
+    },
+    {
+      "id": "unowned",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "repeated-cursor",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [],
+          "nextCursor": "same"
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "oversized-page",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123",
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "unbounded-pages",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [],
+          "nextCursor": "0"
+        },
+        {
+          "ids": [],
+          "nextCursor": "1"
+        },
+        {
+          "ids": [],
+          "nextCursor": "2"
+        },
+        {
+          "ids": [],
+          "nextCursor": "3"
+        },
+        {
+          "ids": [],
+          "nextCursor": "4"
+        },
+        {
+          "ids": [],
+          "nextCursor": "5"
+        },
+        {
+          "ids": [],
+          "nextCursor": "6"
+        },
+        {
+          "ids": [],
+          "nextCursor": "7"
+        },
+        {
+          "ids": [],
+          "nextCursor": "8"
+        },
+        {
+          "ids": [],
+          "nextCursor": "9"
+        },
+        {
+          "ids": [],
+          "nextCursor": "10"
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "malformed-catalogue",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            123
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "remote-id-conflict",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "456",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "caption-conflict",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "other",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "shape-conflict",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "VIDEO"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "caption-malformed",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": {},
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "confirmation-required",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": false
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "malformed-scope",
+      "input": {
+        "scope": {},
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "unsafe-revision",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 9007199254740992,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "invalid-placement",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "unknown",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "unconfirmed-attempt",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": false,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "live-replay",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "live",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c",
+          "remoteId": "123"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "live-other-id",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "live",
+          "publishingConfirmed": true,
+          "placement": "IMAGE",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c",
+          "remoteId": "456"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "IMAGE"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": false
+    },
+    {
+      "id": "owned-carousel",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "CAROUSEL",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "CAROUSEL_ALBUM"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "owned-reel",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "REEL",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "VIDEO",
+        "placement": "REELS"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": true
+    },
+    {
+      "id": "owned-story",
+      "input": {
+        "scope": {
+          "tenantId": "tenant",
+          "creatorId": "creator",
+          "cellId": "cell"
+        },
+        "actorId": "actor",
+        "operationId": "recovery",
+        "publication": {
+          "id": "publication",
+          "workId": "work",
+          "accountId": "account",
+          "revision": 1,
+          "status": "unknown",
+          "publishingConfirmed": true,
+          "placement": "STORY",
+          "captionSha256": "176ca52906b001daa816562988464d2af4e18590a85bc7090e28ad3faccb7f8c"
+        },
+        "remoteMediaId": "123",
+        "confirmed": true
+      },
+      "media": {
+        "id": "123",
+        "caption": "caption",
+        "mediaType": "VIDEO",
+        "placement": "STORY"
+      },
+      "pages": [
+        {
+          "ids": [
+            "123"
+          ]
+        }
+      ],
+      "expectedOk": true
+    }
+  ],
+  "node": {
+    "source": "packages/integrations/src/instagram-recovery.ts",
+    "export": "recoverInstagramPublication"
+  },
+  "rust": {
+    "manifest": "rust/integrations/instagram-recovery/Cargo.toml",
+    "productionSource": "rust/integrations/instagram-recovery/src/lib.rs",
+    "bin": "parity-fixtures"
+  }
+}
