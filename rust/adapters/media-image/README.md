@@ -130,6 +130,11 @@ persistent state. Existing rendition and transform entry points keep their
 encoding settings; the new JPEG encoder uses ordinary Sharp-compatible settings
 rather than changing the existing mozjpeg rendition encoder.
 
+Use `Processor::process_png(bytes, options, level)` to select lossless PNG
+compression from 0 through 9. It requires `Format::Png` and applies the same
+limits as `process`. The original `process` method keeps PNG level 6. Changing
+the level can change the encoded length and checksum.
+
 The processor preserves density and SVG shrink-on-load, centered cover resizing,
 alpha/color conversion and the original format settings. Output dimensions are
 bounded before rendering. Encoded-byte rejection happens after native encoding;

@@ -780,6 +780,9 @@ impl Image {
         self.derived(status, out)?.extract(0, 0, width, height)
     }
     pub(super) fn png(&self, maximum: usize) -> Result<Vec<u8>, Error> {
+        self.png_compressed(maximum, 6)
+    }
+    pub(super) fn png_compressed(&self, maximum: usize, level: u8) -> Result<Vec<u8>, Error> {
         let mut buffer = ptr::null_mut();
         let mut length = 0;
         let status = unsafe {
@@ -792,7 +795,7 @@ impl Image {
                 c"interlace".as_ptr(),
                 0 as c_int,
                 c"compression".as_ptr(),
-                6 as c_int,
+                level as c_int,
                 c"filter".as_ptr(),
                 8 as c_int,
                 c"palette".as_ptr(),
