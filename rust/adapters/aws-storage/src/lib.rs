@@ -1,6 +1,7 @@
 //! Recoverable, conditional S3 direct uploads. Caller scopes are restrictions;
 //! derive them from current trusted ownership, never from an upload identifier.
 //! There is no product policy, quota decision or in-memory authoritative state.
+pub mod delivery;
 pub mod document;
 pub mod native;
 pub mod reads;

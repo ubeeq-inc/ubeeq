@@ -92,3 +92,22 @@ The fixture constructs body chunks incrementally and uses synthetic credentials.
 No application or live-provider qualification is implied. Consumer adoption
 requires an explicit reviewed Rust pin and its own composed lifecycle proof;
 this change updates no downstream compatibility manifest or Node entry point.
+
+## Signed S3 downloads
+
+`delivery::PresignedDelivery` signs a GET request using a host-supplied client,
+physical bucket and optional cell restriction. Supply a trusted cell for
+cell-scoped storage. The caller must authorize the exact object, pass its
+version ID for immutable reads and check current access before releasing the
+result. Treat the returned URL as a bearer credential.
+
+The adapter accepts an RFC 3339 expiration and a trusted signing time. It
+preserves the requested deadline and rounds the signature lifetime down to
+whole seconds, clamped to one second through seven days. Reject expired
+requests before calling if the application requires a hard cutoff.
+
+Run `node adapters/aws/scripts/verify-s3-delivery-rust-parity.mjs` after building.
+The comparison checks both SDK signatures with synthetic credentials, verifies
+version selection and expiration, and exercises cell and path rejection.
+It makes no storage requests. Set `S3_DELIVERY_PARITY_RECEIPT` for a record
+of fixture, source and result hashes without the signed URLs.
