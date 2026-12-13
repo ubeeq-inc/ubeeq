@@ -2673,7 +2673,7 @@
         "BP-02",
         "END-01"
       ],
-      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
       "blocker": null,
       "decision_ref": "EXC-INT-30-UB"
     },
@@ -2692,9 +2692,28 @@
         "BP-02",
         "END-01"
       ],
-      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
       "blocker": null,
       "decision_ref": "EXC-INT-30-ES"
+    },
+    {
+      "ledger_entry_id": "INT-30-ES.organization_publish",
+      "row_id": "INT-30-ES",
+      "provider_id": "INT-30",
+      "product": "ES",
+      "operation_id": "INT-30-ES.organization_publish",
+      "status": "Excluded",
+      "default_enabled": false,
+      "operator_visible": true,
+      "customer_enabled": false,
+      "puddle_cases": [
+        "BP-01",
+        "BP-02",
+        "END-01"
+      ],
+      "evidence": "ES product policy enforces organizations=true and linkedinOrganizationPublishing=false.",
+      "blocker": null,
+      "decision_ref": "EXC-INT-30-ES-ORG-PUBLISH"
     },
     {
       "ledger_entry_id": "INT-30-NF",
@@ -2730,7 +2749,7 @@
         "BP-02",
         "END-01"
       ],
-      "evidence": "NF product pack enforces organizations=false and linkedinOrganizationPublishing=false.",
+      "evidence": "NF product policy enforces organizations=false and linkedinOrganizationPublishing=false.",
       "blocker": null,
       "decision_ref": "EXC-INT-30-NF-ORG-PUBLISH"
     },
@@ -2749,7 +2768,7 @@
         "BP-02",
         "END-01"
       ],
-      "evidence": "M1b operation expansion generated from rust-acceptance.csv (9 operations); awaiting R1-R5 qualification.",
+      "evidence": "M1b operation expansion generated from rust-acceptance.csv (10 operations); awaiting R1-R5 qualification.",
       "blocker": null,
       "decision_ref": "EXC-INT-30-BP"
     },

@@ -39,6 +39,87 @@ export const TARGET_PROVIDER_IDS: readonly string[] = Array.from(
   (_, index) => `INT-${String(index + 1).padStart(2, "0")}`
 );
 
+export const TARGET_PROVIDER_PLATFORMS: Readonly<Record<string, string>> = {
+  "INT-01": "vimeo",
+  "INT-02": "wordpress",
+  "INT-03": "tumblr",
+  "INT-04": "deviantart",
+  "INT-05": "ghost",
+  "INT-06": "discord",
+  "INT-07": "flickr",
+  "INT-08": "smugmug",
+  "INT-09": "youtube",
+  "INT-10": "bluesky",
+  "INT-11": "mastodon",
+  "INT-12": "google_drive",
+  "INT-13": "dropbox",
+  "INT-14": "notion",
+  "INT-15": "webflow",
+  "INT-16": "blogger",
+  "INT-17": "peertube",
+  "INT-18": "patreon",
+  "INT-19": "telegram",
+  "INT-20": "kit",
+  "INT-21": "mailchimp",
+  "INT-22": "onedrive",
+  "INT-23": "shopify",
+  "INT-24": "box",
+  "INT-25": "soundcloud",
+  "INT-26": "pinterest",
+  "INT-27": "instagram",
+  "INT-28": "facebook_pages",
+  "INT-29": "threads",
+  "INT-30": "linkedin",
+  "INT-31": "tiktok",
+  "INT-32": "slack",
+  "INT-33": "pixelfed",
+  "INT-34": "micro_blog",
+  "INT-35": "fourthwall",
+  "INT-36": "transistor"
+};
+
+export const POTENTIAL_ROADMAP_BUCKETS = ["Reserve", "Specialist", "Revisit"] as const;
+export type PotentialRoadmapBucket = (typeof POTENTIAL_ROADMAP_BUCKETS)[number];
+
+export const POTENTIAL_ROADMAP_PLATFORMS: readonly string[] = [
+  "Google Photos",
+  "beehiiv",
+  "WhatsApp Business",
+  "Mixcloud",
+  "X / Twitter",
+  "Dailymotion",
+  "Piwigo",
+  "Buttondown",
+  "Audius",
+  "itch.io",
+  "Printful",
+  "Buzzsprout",
+  "Sketchfab",
+  "Auphonic",
+  "Lulu Print API",
+  "Weasyl",
+  "Freesound",
+  "Gumroad",
+  "Ko-fi",
+  "Twitch",
+  "Dribbble",
+  "Reddit",
+  "Fanvue",
+  "Spotify",
+  "Substack",
+  "Bandcamp",
+  "Behance",
+  "ArtStation",
+  "Medium"
+];
+
+const normalizePlatformKey = (value: string): string =>
+  value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+const POTENTIAL_PLATFORM_KEY_SET = new Set(
+  POTENTIAL_ROADMAP_PLATFORMS.map((platform) => normalizePlatformKey(platform))
+);
+
 export const EXTRA_RETAINED_PROVIDER_IDS = [
   "bunny",
   "fanvue",
@@ -232,6 +313,21 @@ export const validateIntegrationCapabilityManifest = (
     }
     seenTargetIds.add(provider.provider_id);
 
+    if (!isNonEmptyString(provider.platform)) {
+      throw new Error(`${label}: provider.platform must be a non-empty string.`);
+    }
+    if (POTENTIAL_PLATFORM_KEY_SET.has(normalizePlatformKey(provider.platform))) {
+      throw new Error(
+        `${label}: cannot slot Potential roadmap platform "${provider.platform}" under target provider "${provider.provider_id}".`
+      );
+    }
+    const expectedPlatform = TARGET_PROVIDER_PLATFORMS[provider.provider_id];
+    if (provider.platform !== expectedPlatform) {
+      throw new Error(
+        `${label}: provider.platform "${provider.platform}" does not match canonical target "${expectedPlatform}" for "${provider.provider_id}".`
+      );
+    }
+
     if (!FIT_RATINGS.includes(provider.fit)) {
       throw new Error(`${label}: invalid fit "${String(provider.fit)}".`);
     }
@@ -320,6 +416,9 @@ export const validateIntegrationCapabilityManifest = (
     }
     if (!isNonEmptyString(item.platform)) {
       throw new Error(`${manifest.manifest_id}: roadmap rank ${item.rank} missing platform.`);
+    }
+    if (!POTENTIAL_ROADMAP_BUCKETS.includes(item.bucket)) {
+      throw new Error(`${manifest.manifest_id}: roadmap rank ${item.rank} invalid bucket "${String(item.bucket)}".`);
     }
   }
 
@@ -417,6 +516,7 @@ export interface ExpandedOperationCase {
   side_effect: string;
   persistence_keys: readonly string[];
   current_rust_status: "none" | "partial_crate" | "partial_lambda" | "host_gate_only" | "parity_verified";
+  existing_rust_refs: readonly string[];
   missing_behavior: readonly string[];
   puddle_fixture_ref: PuddleFixtureReference;
   outcome_status: OutcomeStatus;
@@ -568,6 +668,26 @@ export const validateOperationExpansion144 = (
       if (!Array.isArray(op.persistence_keys) || op.persistence_keys.length === 0) {
         throw new Error(`${op.operation_id}: persistence_keys must be non-empty.`);
       }
+      if (!Array.isArray(op.existing_rust_refs) || op.existing_rust_refs.some((ref: unknown) => !isNonEmptyString(ref))) {
+        throw new Error(`${op.operation_id}: existing_rust_refs must be an array of non-empty strings.`);
+      }
+      if (op.current_rust_status === "none" && op.existing_rust_refs.length !== 0) {
+        throw new Error(`${op.operation_id}: existing_rust_refs must be empty when current_rust_status is "none".`);
+      }
+      if (op.current_rust_status !== "none" && op.existing_rust_refs.length === 0) {
+        throw new Error(`${op.operation_id}: existing_rust_refs must be non-empty when current_rust_status is "${op.current_rust_status}".`);
+      }
+      if (row.product === "UB") {
+        for (const legacyPath of op.legacy_paths) {
+          if (
+            legacyPath.includes("/vimeo/publications") ||
+            legacyPath.includes("/wordpress/publications") ||
+            legacyPath.includes("/studio/integrations/")
+          ) {
+            throw new Error(`${op.operation_id}: UB row cannot claim non-UB legacy_path "${legacyPath}".`);
+          }
+        }
+      }
       if (!Array.isArray(op.missing_behavior) || op.missing_behavior.length === 0) {
         throw new Error(`${op.operation_id}: missing_behavior must be non-empty.`);
       }
@@ -611,6 +731,29 @@ export const validateOperationExpansion144 = (
   if (!Array.isArray(doc.potential_roadmap_providers) || doc.potential_roadmap_providers.length !== 29) {
     throw new Error("Expected all 29 potential_roadmap_providers.");
   }
+  const seenRoadmapRanks = new Set<number>();
+  for (const item of doc.potential_roadmap_providers) {
+    if (!POTENTIAL_ROADMAP_RANKS.includes(item.rank) || seenRoadmapRanks.has(item.rank)) {
+      throw new Error(`Invalid or duplicate roadmap rank ${String(item.rank)} in operation expansion.`);
+    }
+    seenRoadmapRanks.add(item.rank);
+    if (item.target_scope !== "potential_29" || item.promoted_to_target !== false) {
+      throw new Error(
+        `Roadmap rank ${item.rank} (${item.platform}) must remain target_scope="potential_29" and promoted_to_target=false.`
+      );
+    }
+    if (!isNonEmptyString(item.platform)) {
+      throw new Error(`Roadmap rank ${item.rank} missing platform.`);
+    }
+    if (!POTENTIAL_ROADMAP_BUCKETS.includes(item.bucket)) {
+      throw new Error(`Roadmap rank ${item.rank} invalid bucket "${String(item.bucket)}".`);
+    }
+  }
+  for (const rank of POTENTIAL_ROADMAP_RANKS) {
+    if (!seenRoadmapRanks.has(rank)) {
+      throw new Error(`Missing contiguous roadmap rank ${rank} in operation expansion.`);
+    }
+  }
   if (!Array.isArray(doc.extra_retained_providers) || doc.extra_retained_providers.length !== 7) {
     throw new Error("Expected all 7 extra_retained_providers.");
   }
@@ -631,12 +774,61 @@ export const validateOutcomeLedger = (
   if (rowEntries.length !== 144) {
     throw new Error(`Expected 144 row-level rollup entries in outcome ledger, got ${rowEntries.length}.`);
   }
+
+  const expectedRowIds = new Set<string>();
+  for (const targetId of TARGET_PROVIDER_IDS) {
+    for (const product of PRODUCT_CODES) {
+      expectedRowIds.add(`${targetId}-${product}`);
+    }
+  }
+  const seenRowIds = new Set<string>();
+  const talliedCounts: Record<OutcomeStatus, number> = {
+    "Unassessed": 0,
+    "In progress": 0,
+    "Fixture pass": 0,
+    "Dev pass": 0,
+    "Live verified": 0,
+    "Blocked": 0,
+    "Excluded": 0
+  };
+  for (const rowEntry of rowEntries) {
+    if (!expectedRowIds.has(rowEntry.row_id) || seenRowIds.has(rowEntry.row_id)) {
+      throw new Error(`Invalid or duplicate row_id "${rowEntry.row_id}" in outcome ledger rollups.`);
+    }
+    seenRowIds.add(rowEntry.row_id);
+    if (!OUTCOME_STATUSES.includes(rowEntry.status)) {
+      throw new Error(`${rowEntry.ledger_entry_id}: invalid status "${String(rowEntry.status)}".`);
+    }
+    talliedCounts[rowEntry.status] += 1;
+  }
+  for (const expectedId of expectedRowIds) {
+    if (!seenRowIds.has(expectedId)) {
+      throw new Error(`Missing row_id "${expectedId}" in outcome ledger rollups.`);
+    }
+  }
+  if (!ledger.status_counts || typeof ledger.status_counts !== "object") {
+    throw new Error("Outcome ledger status_counts is required.");
+  }
+  for (const status of OUTCOME_STATUSES) {
+    if (ledger.status_counts[status] !== talliedCounts[status]) {
+      throw new Error(
+        `Outcome ledger status_counts["${status}"]=${String(ledger.status_counts[status])} does not match tallied row-level count ${talliedCounts[status]}.`
+      );
+    }
+  }
+
   for (const entry of ledger.entries) {
     if (!OUTCOME_STATUSES.includes(entry.status)) {
       throw new Error(`${entry.ledger_entry_id}: invalid status "${String(entry.status)}".`);
     }
     if (entry.default_enabled !== false || entry.customer_enabled !== false || entry.operator_visible !== true) {
       throw new Error(`${entry.ledger_entry_id}: must default off and remain operator_visible.`);
+    }
+    if (entry.status === "Blocked" && !isNonEmptyString(entry.blocker)) {
+      throw new Error(`${entry.ledger_entry_id}: Blocked entry requires a non-empty blocker.`);
+    }
+    if (entry.status === "Excluded" && !isNonEmptyString(entry.decision_ref)) {
+      throw new Error(`${entry.ledger_entry_id}: Excluded entry requires a non-empty decision_ref.`);
     }
   }
   return ledger;

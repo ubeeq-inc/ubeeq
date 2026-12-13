@@ -10,7 +10,7 @@
   - Expands all 144 rows (`INT-01-UB`..`INT-36-BP`, 36 target providers × 4 products) across the full integration lifecycle (`provider_discovery`, `application_admin`, `connection_setup`, `destination_discovery`, `inventory_snapshot`, `import_items`, `preview`, `approval`, `execute_operation`, `job_control`, `receipt_and_activity`, `webhook_ingress`, `disconnect_cleanup`) plus all mapped legacy capabilities and the `P4-SCENARIO-FOURTHWALL-TRANSISTOR` cross-provider scenario.
   - Records all 6 logical persistence records (`registration_authorization_binding`, `inventory_source_mapping`, `intent_and_approval`, `attempt_outbox_lease`, `receipt_and_event_inbox`, `membership_projection`), legacy persistence tables (`integrationAccounts`, `integrationJobs`, `integration_holds`, per-provider SQLite/DynamoDB tables), `required_authority` (always enforcing `discovery: false` and `challenges: false`), `current_rust_status`, `missing_behavior`, and Puddle Almanac fixture bindings (`R01`–`R06`, `KIT-01`..`END-01`, `APP-01`–`APP-08`).
 - **Outcome Status Ledger:** `migration/fixtures/integrations/outcome-ledger.json`
-  - Tracks all 144 row-level rollup statuses (initially `Unassessed`) plus operation-level `Excluded` entries (such as TikTok Direct Post, Mailchimp send/schedule, Kit send/schedule, Patreon post publishing, Ghost newsletter send, SoundCloud source audio download, and `NF` LinkedIn organization publish).
+  - Tracks all 144 row-level rollup statuses (initially `Unassessed`) plus 29 operation-level `Excluded` entries (TikTok Direct Post, Mailchimp send/schedule, Kit send/schedule, Patreon post publishing, Ghost newsletter send, SoundCloud source audio download, Tumblr managed app connect, and `ES`/`NF` LinkedIn organization publish).
 - **`UB` Capability Manifests:**
   - `manifests/ub-self-hosted.capability-manifest.json` (`deployment_kind: "self_hosted"`, `billing_independent: true`, independent of hosted commercial plans/billing).
   - `manifests/ub-reference.capability-manifest.json` (`deployment_kind: "reference"`, `billing_independent: true`).
@@ -39,5 +39,5 @@
 
 ## 4. Extra Retained Providers (7) & Roadmap Providers (29)
 
-- **7 Extra Retained Providers (outside the 36-provider target matrix, preserved across host manifests):** `bunny`, `fanvue` (roadmap rank 59), `reddit` (roadmap rank 58), `whatsapp` (roadmap rank 39), `paypal`, `website-hosting`, `ubeeq-compatible`.
+- **7 Extra Retained Providers (outside the 36-provider target matrix, preserved across applicable host manifests):** `bunny` (`Commercial`/`ES`/`NF`/`BP`; `applicable_to_product: false` in `UB`), `fanvue` (roadmap rank 59; `applicable_to_product: false` in `UB`), `reddit` (roadmap rank 58), `whatsapp` (roadmap rank 39), `paypal`, `website-hosting`, `ubeeq-compatible`.
 - **29 `Potential` Providers (ranks 37–65 in `integration-research/roadmap.csv`):** Explicitly retained in `potential_roadmap_providers` with `target_scope: "potential_29"` and `promoted_to_target: false`.

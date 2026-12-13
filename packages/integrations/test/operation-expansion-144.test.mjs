@@ -119,4 +119,54 @@ test("validates 144-row operation expansion, outcome ledger, and UB manifests", 
   assert.equal(Object.keys(reference.providers).length, TARGET_PROVIDER_IDS.length);
   assert.equal(ledger.total_rows, 144);
   assert.equal(ledger.status_counts.Unassessed, 144);
+
+  // Verify INT-01-UB per-operation current_rust_status, transport, and existing_rust_refs
+  const vimeoUb = expansion.rows.find((r) => r.row_id === "INT-01-UB");
+  const vimeoPublish = vimeoUb.operations.find((o) => o.operation_name === "publish");
+  const vimeoReconcile = vimeoUb.operations.find((o) => o.operation_name === "reconcile");
+  const vimeoConnect = vimeoUb.operations.find((o) => o.operation_name === "connect");
+  const vimeoWebhook = vimeoUb.operations.find((o) => o.operation_name === "webhook_receive");
+  const vimeoDisconnect = vimeoUb.operations.find((o) => o.operation_name === "disconnect");
+  assert.equal(vimeoPublish.current_rust_status, "partial_crate");
+  assert.equal(vimeoPublish.transport, "http_tus_resumable");
+  assert.ok(vimeoPublish.existing_rust_refs.includes("rust/integrations/vimeo/src/upload.rs"));
+  assert.equal(vimeoReconcile.current_rust_status, "partial_crate");
+  assert.equal(vimeoConnect.current_rust_status, "none");
+  assert.equal(vimeoConnect.transport, "http_oauth2_pkce");
+  assert.deepEqual(vimeoConnect.existing_rust_refs, []);
+  assert.equal(vimeoWebhook.current_rust_status, "none");
+  assert.equal(vimeoWebhook.transport, "webhook_signed_raw");
+  assert.deepEqual(vimeoWebhook.existing_rust_refs, []);
+  assert.equal(vimeoDisconnect.current_rust_status, "none");
+  assert.deepEqual(vimeoDisconnect.existing_rust_refs, []);
+
+  // Verify INT-09-ES YouTube publish is none (reads-only external_accounts.rs is partial_lambda)
+  const youtubeEs = expansion.rows.find((r) => r.row_id === "INT-09-ES");
+  assert.equal(youtubeEs.operations.find((o) => o.operation_name === "publish").current_rust_status, "none");
+  assert.deepEqual(youtubeEs.operations.find((o) => o.operation_name === "publish").existing_rust_refs, []);
+  assert.equal(youtubeEs.operations.find((o) => o.operation_name === "provider_discovery").current_rust_status, "partial_lambda");
+
+  // Verify UB rows never claim Commercial/ES legacy_paths
+  for (const ubRow of expansion.rows.filter((r) => r.product === "UB")) {
+    for (const op of ubRow.operations) {
+      for (const lp of op.legacy_paths) {
+        assert.equal(lp.includes("/vimeo/publications"), false);
+        assert.equal(lp.includes("/wordpress/publications"), false);
+        assert.equal(lp.includes("/studio/integrations/"), false);
+      }
+    }
+  }
+
+  // Verify INT-30 LinkedIn publish vs organization_publish split and 29 Excluded ledger entries
+  const linkedinEs = expansion.rows.find((r) => r.row_id === "INT-30-ES");
+  const linkedinNf = expansion.rows.find((r) => r.row_id === "INT-30-NF");
+  const linkedinBp = expansion.rows.find((r) => r.row_id === "INT-30-BP");
+  assert.equal(linkedinEs.operations.find((o) => o.operation_name === "publish").outcome_status, "Unassessed");
+  assert.equal(linkedinEs.operations.find((o) => o.operation_name === "organization_publish").outcome_status, "Excluded");
+  assert.equal(linkedinNf.operations.find((o) => o.operation_name === "organization_publish").outcome_status, "Excluded");
+  assert.equal(linkedinBp.operations.find((o) => o.operation_name === "publish").outcome_status, "Unassessed");
+  assert.equal(linkedinBp.operations.find((o) => o.operation_name === "organization_publish").outcome_status, "Unassessed");
+  const excludedLedgerOps = ledger.entries.filter((e) => e.operation_id !== null && e.status === "Excluded");
+  assert.equal(excludedLedgerOps.length, 29);
+  assert.ok(excludedLedgerOps.some((e) => e.operation_id === "INT-30-ES.organization_publish"));
 });
