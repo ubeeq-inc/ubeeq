@@ -27,13 +27,14 @@
     "migrationControlApi",
     "web",
     "createCustomerIssuedScopeHandler",
-    "createReferenceHandler"
+    "createReferenceHandler",
+    "addScopedCollectionMembers"
   ],
   "fingerprintFiles": [
     "package.json",
     "package-lock.json"
   ],
-  "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+  "dependencyFingerprint": "b295384dd16410e173054ec06a0a2fd001d54bfc7a5994b99eded21b90f8437a",
   "nodeRemovalAuthorized": false,
   "entries": [
     {
@@ -48,7 +49,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "f1ccec98e4d24c3c5e078f34770db2e044478675ad904d0deac136976bdf07b0",
+        "dependencyFingerprint": "b295384dd16410e173054ec06a0a2fd001d54bfc7a5994b99eded21b90f8437a",
         "command": "node scripts/verify-customer-scope-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-rust-parity.mjs",
@@ -257,6 +258,88 @@
         "A Rust target or unit-test count alone does not establish behavioral parity.",
         "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
       ]
+    },
+    {
+      "id": "packages/core/src/collection-membership-cas.ts#addScopedCollectionMembers",
+      "nodePath": "packages/core/src/collection-membership-cas.ts",
+      "nodeExport": "addScopedCollectionMembers",
+      "nodeSha256": "2dfc20828701d5642c17912a55f4abaed90206c2c18bea01c511292c2e5d4afa",
+      "status": "local-parity",
+      "rust": {
+        "manifest": "rust/contracts/collection-membership/Cargo.toml",
+        "source": "rust/contracts/collection-membership/src/lib.rs"
+      },
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "b295384dd16410e173054ec06a0a2fd001d54bfc7a5994b99eded21b90f8437a",
+        "command": "node scripts/verify-collection-membership-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-collection-membership-rust-parity.mjs",
+          "sha256": "dd236f643d01dc9c080bcd4a416aa4211772c92194c0de339ef6a25a7751dee9"
+        },
+        "fixtures": [
+          {
+            "path": "migration/collection-membership-parity.json",
+            "sha256": "e91463b4a912f098710f3ae5da82cb9234afbcc8c8c64acaa9057c31fba174b8"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "rust/contracts/collection-membership/src/lib.rs",
+            "sha256": "849eea01dfa9e9e0283acbb71db1c372051f8270ddf15320158ba88dbb9b391a"
+          },
+          {
+            "path": "rust/contracts/collection-membership/src/bin/parity-fixtures.rs",
+            "sha256": "59281a5d714c1e8fa271af808ebc67d36cb9ff424676144992ac2899f8b1d4fb"
+          },
+          {
+            "path": "rust/contracts/collection-membership/Cargo.toml",
+            "sha256": "8ef3153defa1025c57d331138f1a6a5b8478190196efd43f2151ceb6d45cb186"
+          },
+          {
+            "path": "rust/contracts/collection-membership/Cargo.lock",
+            "sha256": "c78c5ec0a1307924cd7991388c8cd9d41e6ee5fafd8e739295878dae20c990d3"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "add-members",
+              "no-removal",
+              "concurrent-add-preserved"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "missing-scope",
+              "duplicate-additions",
+              "unsafe-revision"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "scope-denied",
+              "revoked-after-conflict"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "replayed-receipt"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "conflicts-exhausted",
+              "read-failure"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "ambiguous-commit-no-retry"
+            ]
+          }
+        }
+      }
     }
   ],
   "retainedEntryBaseline": [
@@ -269,6 +352,7 @@
     "apps/reference-api/src/lambda.ts#web",
     "apps/reference-api/src/lambda.ts#worker",
     "apps/web-reference/src/server.mjs#createReferenceHandler",
-    "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler"
+    "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler",
+    "packages/core/src/collection-membership-cas.ts#addScopedCollectionMembers"
   ]
 }

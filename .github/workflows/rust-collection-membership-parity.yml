@@ -1,0 +1,32 @@
+name: Rust collection-membership parity
+on:
+  pull_request:
+    paths:
+      - 'rust/contracts/collection-membership/**'
+      - 'migration/collection-membership-parity.json'
+      - 'migration/parity-tooling/**'
+      - 'scripts/verify-collection-membership-rust-parity.mjs'
+      - 'packages/core/src/collection-membership-cas.ts'
+      - '.github/workflows/rust-collection-membership-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: rustfmt, clippy
+      - run: npm ci --prefix migration/parity-tooling
+      - run: cargo fetch --locked --manifest-path rust/contracts/collection-membership/Cargo.toml
+      - run: cargo fmt --manifest-path rust/contracts/collection-membership/Cargo.toml --check
+      - run: cargo clippy --locked --offline --manifest-path rust/contracts/collection-membership/Cargo.toml --all-targets -- -D warnings
+      - run: node scripts/verify-collection-membership-rust-parity.mjs
