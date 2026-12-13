@@ -99,16 +99,26 @@ fn main() -> Result<(), Error> {
                     Some("webp") => ubeeq_media_image::vips::raster::Format::Webp,
                     _ => return Err("Expected raster format".into()),
                 };
-                processor.process(
-                    c["svg"].as_str().ok_or("Expected SVG")?.as_bytes().to_vec(),
-                    ubeeq_media_image::vips::raster::Options {
-                        width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
-                        height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
-                        density: c["density"].as_f64().unwrap_or(72.),
-                        format,
-                        quality: c["quality"].as_u64().unwrap_or(90).try_into()?,
-                    },
-                )?
+                let bytes = c["svg"].as_str().ok_or("Expected SVG")?.as_bytes().to_vec();
+                let options = ubeeq_media_image::vips::raster::Options {
+                    width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
+                    height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
+                    density: c["density"].as_f64().unwrap_or(72.),
+                    format,
+                    quality: c["quality"].as_u64().unwrap_or(90).try_into()?,
+                };
+                if let Some(level) = c.get("compressionLevel") {
+                    processor.process_png(
+                        bytes,
+                        options,
+                        level
+                            .as_u64()
+                            .ok_or("Expected compression level")?
+                            .try_into()?,
+                    )?
+                } else {
+                    processor.process(bytes, options)?
+                }
             };
             let decoded = image::load_from_memory(&output.bytes)?;
             if (decoded.width(), decoded.height()) != (output.width, output.height) {

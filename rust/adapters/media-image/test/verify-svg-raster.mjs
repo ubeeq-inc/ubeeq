@@ -77,6 +77,46 @@ for (const [i, svg] of images.entries())
           expected.push({ id, ok: false, error: e.message });
         }
       }
+for (const [i, svg] of images.entries()) {
+  for (const compressionLevel of [0, 1, 6, 9]) {
+    const id = "png-" + i + "-" + compressionLevel;
+    const width = 127,
+      height = 79;
+    cases.push({ id, svg, width, height, format: "png", compressionLevel });
+    const bytes = await sharp(Buffer.from(svg))
+      .png({ compressionLevel })
+      .toBuffer();
+    expected.push({
+      id,
+      ok: true,
+      bytes: [...bytes],
+      sha256: hash(bytes),
+      width,
+      height,
+      mimeType: "image/png",
+    });
+  }
+}
+for (const [format, compressionLevel] of [
+  ["png", 10],
+  ["jpeg", 9],
+  ["webp", 0],
+]) {
+  const id = "invalid-" + format;
+  cases.push({
+    id,
+    svg: images[0],
+    width: 127,
+    height: 79,
+    format,
+    compressionLevel,
+  });
+  expected.push({
+    id,
+    ok: false,
+    error: "Expected PNG format and compression level 0 through 9",
+  });
+}
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const actual = JSON.parse(
   execFileSync(

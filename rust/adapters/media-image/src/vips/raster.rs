@@ -49,6 +49,29 @@ impl Processor {
         Ok(Self { vips, limits })
     }
     pub fn process(&self, bytes: Vec<u8>, options: Options) -> Result<Output, Error> {
+        self.process_inner(bytes, options, None)
+    }
+
+    /// Set the lossless PNG compression level (0 through 9). The ordinary
+    /// process method retains its original level and output bytes.
+    pub fn process_png(
+        &self,
+        bytes: Vec<u8>,
+        options: Options,
+        level: u8,
+    ) -> Result<Output, Error> {
+        if !matches!(options.format, Format::Png) || level > 9 {
+            return Err("Expected PNG format and compression level 0 through 9".into());
+        }
+        self.process_inner(bytes, options, Some(level))
+    }
+
+    fn process_inner(
+        &self,
+        bytes: Vec<u8>,
+        options: Options,
+        compression: Option<u8>,
+    ) -> Result<Output, Error> {
         if bytes.is_empty() || bytes.len() > self.limits.max_source_bytes {
             return Err("SVG source exceeds byte budget".into());
         }
@@ -111,11 +134,15 @@ impl Processor {
                 options.height,
             )?;
         }
-        let encoded = image.encode_raster(
-            options.format,
-            options.quality,
-            self.limits.max_output_bytes,
-        )?;
+        let encoded = if let Some(level) = compression {
+            image.png_compressed(self.limits.max_output_bytes, level)?
+        } else {
+            image.encode_raster(
+                options.format,
+                options.quality,
+                self.limits.max_output_bytes,
+            )?
+        };
         Ok(Output {
             bytes: encoded,
             width: options.width,
