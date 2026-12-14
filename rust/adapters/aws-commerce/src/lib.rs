@@ -329,3 +329,6 @@ impl Repository for Blocking<'_> {
 
 #[cfg(test)]
 mod password_tests;
+
+#[cfg(feature = "cognito")]
+pub mod cognito;
