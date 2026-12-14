@@ -258,12 +258,12 @@
         "command": "node scripts/verify-migration-operator-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-migration-operator-rust-parity.mjs",
-          "sha256": "81a3564844d5eba924e0dd275b4ccd3fda601d10c143213527a0d637ab93a17b"
+          "sha256": "5b450f1346898af0aa632ccb4e9e1319195c80d5456a090273f7b5f5acda3ec9"
         },
         "fixtures": [
           {
             "path": "migration/migration-operator-parity.json",
-            "sha256": "be70384000b9b2bd9ca4d034a3fc86888a74421369f06585b0365f8295dede18"
+            "sha256": "d211212c21d4b8212e384acf57923790e5d1f2c63999c019009dd0dfa68f9791"
           }
         ],
         "rustSources": [

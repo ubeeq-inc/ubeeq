@@ -11,6 +11,7 @@ on:
       - rust/adapters/media-image/**
       - apps/reference-api/src/lambda.ts
       - adapters/aws/src/index.ts
+      - adapters/aws/scripts/migration-fixture.mjs
       - packages/deployment-platform/src/index.ts
       - scripts/verify-migration-operator-rust-parity.mjs
       - migration/migration-operator-parity.json
@@ -26,6 +27,7 @@ on:
       - rust/adapters/media-image/**
       - apps/reference-api/src/lambda.ts
       - adapters/aws/src/index.ts
+      - adapters/aws/scripts/migration-fixture.mjs
       - packages/deployment-platform/src/index.ts
       - scripts/verify-migration-operator-rust-parity.mjs
       - migration/migration-operator-parity.json

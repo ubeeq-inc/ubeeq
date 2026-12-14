@@ -6,25 +6,22 @@ import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
-import {DynamoDBClient,CreateTableCommand,DeleteTableCommand} from '@aws-sdk/client-dynamodb';
-import {DynamoDBDocumentClient,PutCommand,DeleteCommand} from '@aws-sdk/lib-dynamodb';
+import {migrationTable} from '../adapters/aws/scripts/migration-fixture.mjs';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const fixture = JSON.parse(readFileSync(new URL('../migration/migration-operator-parity.json',import.meta.url)));
 assert.deepEqual(fixture.node,{source:'apps/reference-api/src/lambda.ts',export:'migrationControlApi'});
 assert.equal(fixture.rust.manifest,'deployments/aws-serverless/migration-control-rust/Cargo.toml');
-const endpoint = new URL(process.env.TEST_DYNAMODB_ENDPOINT);
-assert.equal(endpoint.href,'http://127.0.0.1:'+endpoint.port+'/');
+const helper = readFileSync(new URL('../adapters/aws/scripts/migration-fixture.mjs',import.meta.url));
+assert.equal(createHash('sha256').update(helper).digest('hex'),fixture.adapterSha256);
+const local = migrationTable(process.env.TEST_DYNAMODB_ENDPOINT);
+const {table,region,endpoint,credentials,put} = local;
 const build = execFileSync('cargo',['+1.100.0','build','--locked','--offline',
   '--manifest-path',fixture.rust.manifest,'--bin','bootstrap','--message-format=json'],
   {cwd:root,encoding:'utf8',maxBuffer:32*1024*1024});
 const binary = build.trim().split('\n').map(line=>JSON.parse(line))
   .find(row=>row.target?.name==='bootstrap' && row.executable).executable;
-const region = 'us-east-1';
-const table = 'operator-'+randomUUID();
 const operator = 'arn:aws:iam::123456789012:role/team/operator';
-const credentials = {accessKeyId:'DUMMYLOCALTEST',secretAccessKey:'DUMMYLOCALTEST'};
-const db = DynamoDBDocumentClient.from(new DynamoDBClient({endpoint:endpoint.origin,region,credentials}));
 const key = {pk:'route',sk:'z'};
 const now = '2026-01-01T00:00:00Z';
 const source = {homeCellId:'a',homeRegion:region,endpoint:'https://a.example.test',routingRevision:1};
@@ -32,7 +29,6 @@ const destination = {cellId:'b',region:'us-east-2',endpoint:'https://b.example.t
 const routes = ['a','b'].map(creatorId=>({creatorId,...source,state:'active',updatedAt:now}));
 const checkpoint = {id:'job',creatorId:'a',source,destination,state:'requested',createdAt:now,updatedAt:now};
 const cell = {...destination,state:'active',registeredAt:now,updatedAt:now};
-const put = Item=>db.send(new PutCommand({TableName:table,Item}));
 async function seed() {
   for (const route of routes) await put({pk:'route',sk:route.creatorId,route});
   await put({pk:'migration',sk:checkpoint.id,checkpoint});
@@ -84,7 +80,7 @@ async function event(c) {
     body:encoded?Buffer.from('{"rollbackWindowSeconds":120,"ignore":"private"}').toString('base64'):c.body};
 }
 async function verify(c,response) {
-  if (c.corrupt) await db.send(new DeleteCommand({TableName:table,Key:key}));
+  if (c.corrupt) await local.remove(key);
   const body=JSON.parse(response.body);
   assert.equal(response.statusCode,c.status,c.id);
   assert.equal(response.headers['cache-control'],'no-store');
@@ -109,12 +105,9 @@ async function verify(c,response) {
   return {status:c.status,headers:response.headers,body,sent};
 }
 
-let child,timer,created=false;
+let child,timer;
 try {
-  await db.send(new CreateTableCommand({TableName:table,BillingMode:'PAY_PER_REQUEST',
-    KeySchema:[{AttributeName:'pk',KeyType:'HASH'},{AttributeName:'sk',KeyType:'RANGE'}],
-    AttributeDefinitions:['pk','sk'].map(AttributeName=>({AttributeName,AttributeType:'S'}))}));
-  created=true;
+  await local.open();
   await seed();
   const sqs='http://'+await listen(queue);
   for (const key of Object.keys(process.env)) {
@@ -164,6 +157,5 @@ try {
   clearTimeout(timer);
   child?.kill();
   for(const server of servers){server.closeAllConnections();server.close();}
-  try { if(created) await db.send(new DeleteTableCommand({TableName:table})); }
-  finally {db.destroy();}
+  await local.close();
 }
