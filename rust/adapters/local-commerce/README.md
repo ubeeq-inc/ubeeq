@@ -1,5 +1,12 @@
 # Local Commerce access
 
+The default `access` feature preserves JSON insertion order for collection
+revisions and gift identities. Account-only hosts that require sorted JSON
+maps for other persisted hashes should set `default-features = false` on
+both Commerce crates. Cargo unifies features across the dependency graph.
+Do not enable `access` elsewhere in a host that depends on sorted maps.
+
+
 Use an existing database initialized by the local Commerce adapter. Each
 operation takes a mutable SQLite connection and opens an immediate transaction.
 The clock is sampled after the write lock is acquired. The adapter uses the
@@ -82,3 +89,9 @@ notices and private object descriptors. Race and rollback tests check
 that a concurrent publisher wins and that retries after a failed audit
 use the same private object identities. The test storage is a recording
 fixture. Live object storage and provider delivery are outside this test.
+
+For an HTTP binding, pass a typed `AccountRequest` to
+`PasswordAccounts::handle` inside the host's operation guard. Use trusted
+connection metadata for the source. Keep the same rate action key across
+workers and versions. Keep credentials, passwords and successful sign-in
+responses out of logs and shared caches.

@@ -5,9 +5,13 @@ edition = "2024"
 publish = false
 license-file = "LICENSE"
 
+[features]
+default = ["access"]
+access = ["ubeeq-commerce/access"]
+
 [dependencies]
-ubeeq-commerce = { path = "../../packages/commerce" }
-serde_json = { version = "1", features = ["preserve_order"] }
+ubeeq-commerce = { path = "../../packages/commerce", default-features = false }
+serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 time = "0.3"
 ring = "0.17.14"
@@ -16,3 +20,7 @@ base64 = "0.22"
 scrypt = { version = "0.11", default-features = false }
 subtle = "2.6"
 zeroize = "1"
+
+[[test]]
+name = "access"
+required-features = ["access"]

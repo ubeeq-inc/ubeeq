@@ -89,6 +89,7 @@ impl Transaction for Local<'_> {
 
 /// Run after authentication and optional dynamic collection refresh. The
 /// subject is the resolved Commerce identity, not an HTTP parameter.
+#[cfg(feature = "access")]
 pub fn my_access(
     db: &mut Connection,
     deployment: &str,
@@ -135,6 +136,7 @@ fn atomic<T>(
 
 /// Storage and policy callbacks must use the supplied deployment, owner and
 /// environment. The guard is held until the prepared version commits or fails.
+#[cfg(feature = "access")]
 pub trait CollectionSource {
     type Guard;
     fn lock(&mut self, scope: &Value) -> Result<Self::Guard>;
@@ -145,6 +147,7 @@ pub trait CollectionSource {
 /// Match CommerceService.myAccess when a collection source is configured.
 /// Preparation runs outside SQLite. A failed refresh is reported in its own
 /// transaction before access is resolved against the last committed contents.
+#[cfg(feature = "access")]
 pub fn access_with_refresh(
     db: &mut Connection,
     deployment: &str,
@@ -183,3 +186,14 @@ pub fn access_with_refresh(
 }
 pub mod identity;
 pub use members::PasswordAccounts;
+
+#[cfg(test)]
+#[test]
+fn feature_profile_preserves_expected_json_order() {
+    let record = serde_json::json!({"z":1,"a":2});
+    if cfg!(feature = "access") {
+        assert_eq!(record.to_string(), r#"{"z":1,"a":2}"#);
+    } else {
+        assert_eq!(record.to_string(), r#"{"a":2,"z":1}"#);
+    }
+}

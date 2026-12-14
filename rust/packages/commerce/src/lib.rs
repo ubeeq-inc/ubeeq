@@ -3,11 +3,16 @@
 #![forbid(unsafe_code)]
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
-use time::{Date, Month, OffsetDateTime, macros::format_description};
+#[cfg(feature = "access")]
+use time::{Date, Month};
+use time::{OffsetDateTime, macros::format_description};
 use uuid::Uuid;
+#[cfg(feature = "access")]
 pub mod contents;
+#[cfg(feature = "access")]
 mod gift;
 pub mod member;
+#[cfg(feature = "access")]
 pub mod refresh;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -168,6 +173,7 @@ pub fn attach_account_customer(
 
 /// Use the resolved Commerce subject, never a client-supplied user ID.
 /// Only return the result after the enclosing transaction commits.
+#[cfg(feature = "access")]
 pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Result<V> {
     let now = stamp(at)?;
     let member = customer(tx, subject, &now)?;
@@ -205,6 +211,7 @@ pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Re
     Ok(json!({"entitlements":grants,"assets":assets}))
 }
 
+#[cfg(feature = "access")]
 fn active(grant: &V, now: &str) -> Result<bool> {
     Ok(grant["state"] == "active"
         && string(&grant["startsAt"])? <= now

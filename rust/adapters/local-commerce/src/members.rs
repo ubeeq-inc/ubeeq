@@ -257,3 +257,85 @@ impl<A: PasswordAuthority> PasswordAccounts<'_, A> {
         .update(credential, previous, next, clock)
     }
 }
+
+impl<A: PasswordAuthority> PasswordAccounts<'_, A> {
+    /// Handle one request under the host's operation guard. Supply the
+    /// deployment's existing rate action key for the trusted network source.
+    pub fn handle(
+        self,
+        request: session::AccountRequest<'_>,
+        source_rate_key: &str,
+        clock: impl Fn() -> OffsetDateTime,
+    ) -> Result<Value> {
+        use session::AccountRequest::*;
+        match request {
+            SignOut { credential } => {
+                revoke_session(self.db, self.deployment, credential)?;
+                Ok(json!({"signedOut":true}))
+            }
+            Read { credential } => {
+                let mut store = Store {
+                    db: self.db,
+                    deployment: self.deployment,
+                    cipher: Cipher::new(self.keys.encryption)?,
+                };
+                session::account_for_session(
+                    &mut store,
+                    self.authority,
+                    self.config,
+                    credential,
+                    clock,
+                )
+            }
+            SignIn {
+                source,
+                email,
+                password,
+            } => {
+                let mut store = Store {
+                    db: self.db,
+                    deployment: self.deployment,
+                    cipher: Cipher::new(self.keys.encryption)?,
+                };
+                session::credentials::login_source_limit(
+                    &mut store,
+                    source_rate_key,
+                    source,
+                    &clock,
+                )?;
+                self.sign_in(
+                    email.ok_or(Error::InvalidCredentials)?,
+                    password.ok_or(Error::InvalidCredentials)?,
+                    clock,
+                )
+            }
+            SetPassword {
+                credential,
+                password,
+            } => self.update(credential, None, password.unwrap_or_default(), clock),
+            ChangePassword {
+                credential,
+                current: Some(previous),
+                next,
+            } => self.update(credential, Some(previous), next.unwrap_or_default(), clock),
+            ChangePassword {
+                credential,
+                current: None,
+                ..
+            } => {
+                // Preserve the authentication check before reporting a malformed change.
+                resolve_auth(
+                    self.db,
+                    self.deployment,
+                    self.keys.encryption,
+                    self.authority,
+                    self.config,
+                    credential,
+                    clock,
+                )?
+                .ok_or(Error::AuthenticationRequired)?;
+                Err(Error::PasswordRequirements)
+            }
+        }
+    }
+}

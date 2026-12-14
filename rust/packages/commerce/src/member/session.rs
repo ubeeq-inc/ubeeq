@@ -199,20 +199,11 @@ pub fn resolve_auth<R: Repository>(
 where
     for<'a> R::Tx<'a>: Revocation,
 {
-    let Some(mut before) = repo.transaction(|tx| snapshot(tx, config, credential, clock()))? else {
+    let Some((member, subject, _)) =
+        authenticated_member(repo, authority, config, credential, clock)?
+    else {
         return Ok(None);
     };
-    before.2 = refresh(repo, authority, config, before.2, &clock)?;
-    let member = &before.2;
-    check_profile(authority, string(&member["userId"])?)?;
-    let subject = verified(authority, config, member)?;
-    if repo
-        .transaction(|tx| snapshot(tx, config, credential, clock()))?
-        .as_ref()
-        != Some(&before)
-    {
-        return Ok(None);
-    }
     Ok(Some(extend(
         subject,
         json!({"id":member["userId"],"roles":[],"scopes":["commerce.customer"],"accountScope":"customer_account","email":member["email"],"emailVerified":true}),
@@ -363,4 +354,75 @@ where
         return Err(Error::PasswordRecoveryRequired);
     }
     Ok(member)
+}
+
+/// Current member, live subject and profile from a session that is still
+/// valid after all external reads. Never serialize this internal tuple.
+fn authenticated_member<R: Repository>(
+    repo: &mut R,
+    authority: &mut impl SessionAuthority,
+    config: &Config<'_>,
+    credential: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<Option<(V, V, V)>>
+where
+    for<'a> R::Tx<'a>: Revocation,
+{
+    let Some(mut before) = repo.transaction(|tx| snapshot(tx, config, credential, clock()))? else {
+        return Ok(None);
+    };
+    before.2 = refresh(repo, authority, config, before.2, &clock)?;
+    let member = &before.2;
+    let profile = check_profile(authority, string(&member["userId"])?)?;
+    let subject = verified(authority, config, member)?;
+    if repo
+        .transaction(|tx| snapshot(tx, config, credential, clock()))?
+        .as_ref()
+        != Some(&before)
+    {
+        return Ok(None);
+    }
+    Ok(Some((before.2, subject, profile)))
+}
+
+/// Return only the public customer account fields for the session.
+pub fn account_for_session<R: Repository>(
+    repo: &mut R,
+    authority: &mut impl SessionAuthority,
+    config: &Config<'_>,
+    credential: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<V>
+where
+    for<'a> R::Tx<'a>: Revocation,
+{
+    let (member, _, profile) = authenticated_member(repo, authority, config, credential, clock)?
+        .ok_or(Error::AuthenticationRequired)?;
+    credentials::account_dto(&member, &profile)
+}
+
+/// Transport-neutral customer operations. The caller supplies a trusted
+/// source for sign-in and passes missing or non-string fields as None.
+/// No caller-selected account IDs, groups or roles are accepted.
+pub enum AccountRequest<'a> {
+    Read {
+        credential: &'a str,
+    },
+    SignOut {
+        credential: &'a str,
+    },
+    SignIn {
+        source: &'a str,
+        email: Option<&'a str>,
+        password: Option<&'a str>,
+    },
+    SetPassword {
+        credential: &'a str,
+        password: Option<&'a str>,
+    },
+    ChangePassword {
+        credential: &'a str,
+        current: Option<&'a str>,
+        next: Option<&'a str>,
+    },
 }
