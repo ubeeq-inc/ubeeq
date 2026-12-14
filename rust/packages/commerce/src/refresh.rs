@@ -174,13 +174,7 @@ pub fn apply(
     old["published"] = json!(false);
     tx.update("offer", &old)?;
     tx.insert("offer", &next, None)?;
-    for (kind, state) in [("purchase", "active"), ("gift", "claimed")] {
-        for record in tx.list(kind)? {
-            if record["state"] == state && same(&record, &next) {
-                reconcile(tx, &next, kind, record, &now)?;
-            }
-        }
-    }
+    update_access(tx, &next, &now)?;
     audit(
         tx,
         &next,
@@ -194,6 +188,17 @@ pub fn apply(
         .any(|b| b["type"] == "package")
     {
         gift::package(tx, &next, &key(json!(["package", id])), &now)?;
+    }
+    Ok(())
+}
+
+pub(super) fn update_access(tx: &impl Transaction, next: &V, now: &str) -> Result<()> {
+    for (kind, state) in [("purchase", "active"), ("gift", "claimed")] {
+        for record in tx.list(kind)? {
+            if record["state"] == state && same(&record, next) {
+                reconcile(tx, next, kind, record, now)?;
+            }
+        }
     }
     Ok(())
 }

@@ -467,3 +467,16 @@ impl Records<'_> {
         manager.with_connections(self, &state["connections"], &state["audits"])
     }
 }
+
+#[cfg(feature = "management")]
+impl Records<'_> {
+    pub fn publish_offer(
+        &self,
+        manager: &ubeeq_commerce::management::Manager<'_>,
+        command: &V,
+        now: time::OffsetDateTime,
+    ) -> Result<ubeeq_commerce::management::publication::Response> {
+        let connections = self.state.borrow()["connections"].clone();
+        manager.publish(self, &connections, command, now)
+    }
+}
