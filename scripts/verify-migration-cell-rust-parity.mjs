@@ -97,7 +97,7 @@ async function seed(db,repository,id,fields={}){
   await db.put({pk:repository+'#'+id,sk:'record',repository,id,revision:1,value:{...home,id,...fields}});
 }
 async function run(env,migrationCell,validateCreatorExport){
-  const a=migrationTable(endpoint.origin,{regional:true}),b=migrationTable(endpoint.origin,{regional:true});
+  const a=migrationTable(endpoint.origin,{regional:true}),b=migrationTable(endpoint.origin,{regional:true,region:destination.region});
   const results=[];
   body=undefined;
   try{

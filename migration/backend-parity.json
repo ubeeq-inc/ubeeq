@@ -243,12 +243,12 @@
         "command": "node scripts/verify-migration-cell-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-migration-cell-rust-parity.mjs",
-          "sha256": "37ad4f4a3600549e1ea0b77f352d025705dd93ac9ea1ad94b2070d1d5061eebf"
+          "sha256": "b54e046025bf0376ca155b5af0d9a122859e03dd00ac9033fc73ff9ebe2cd3f8"
         },
         "fixtures": [
           {
             "path": "migration/migration-cell-parity.json",
-            "sha256": "7a6bbd6ae5f9e882991186450f047b9dba0f54bd0d9d299e22edac98a61bf9ab"
+            "sha256": "c27d494a75a5969bebbb0ccc04888a84b5409643eba1b4a03b9be8f8367a211d"
           }
         ],
         "rustSources": [
@@ -375,7 +375,7 @@
         "fixtures": [
           {
             "path": "migration/migration-operator-parity.json",
-            "sha256": "f423de2e78b078b2ed5ffe82c97b68846e50f1543d135c88370bb874dd05a2fb"
+            "sha256": "d65447a97a9d7f18d3d2f49cfeeb1f1aba8d121e957d7d2ede463be3d7eca51a"
           }
         ],
         "rustSources": [
@@ -472,7 +472,7 @@
         "fixtures": [
           {
             "path": "migration/migration-worker-parity.json",
-            "sha256": "ccf66570acd7b4e330cd881583fd1c8fc72d3a9a17f966d5ce438947d6cf4084"
+            "sha256": "b3bffd6828c062a091bb6acc7d6332d0253bbfc53068bf67b02d091c5b6a9f9f"
           }
         ],
         "rustSources": [
@@ -661,7 +661,7 @@
         "fixtures": [
           {
             "path": "migration/reference-worker-parity.json",
-            "sha256": "8500bcfd17d2ce6e470e82b58ab14ad8d885b629d3e976183780acbadd6bec57"
+            "sha256": "b03aa211736a0f377db75ae6136632c4ebb3a2c35dbd04138580664f86aef7ae"
           }
         ],
         "rustSources": [
