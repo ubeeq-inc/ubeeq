@@ -320,6 +320,7 @@ struct TextEdit {
     replacement: String,
     preserve_trailing_sq_escape: bool,
     paired_dq_open: Option<usize>,
+    from_unclosed_quote: bool,
 }
 
 /// Maps UTF-8 byte offsets in `unescaped` back to UTF-8 char-boundary offsets in `raw`.
@@ -678,6 +679,8 @@ struct BareLineCache {
     sq_fail_until: usize,
     bare_dq_fail_until: usize,
     bare_sq_fail_until: usize,
+    unesc_dq: Option<(usize, usize, String, SpanMap)>,
+    unesc_sq: Option<(usize, usize, String, SpanMap)>,
 }
 
 fn is_strictly_inside_skipped_span(spans: &[(usize, usize)], pos: usize) -> bool {
@@ -1169,15 +1172,58 @@ impl BareLineCache {
             } else {
                 ScanMode::InsideSingleQuotedString
             };
-            let (unesc, span_map) = if q == b'"' {
-                unescape_json_with_spans(raw_slice)
+            let can_use_line_cache =
+                limit == line_end || s.as_bytes().get(limit - 1) != Some(&b'\\');
+            let unesc_slot = if q == b'"' {
+                &mut self.unesc_dq
             } else {
-                unescape_single_with_spans(raw_slice)
+                &mut self.unesc_sq
+            };
+            let reuse = can_use_line_cache
+                && unesc_slot.as_ref().is_some_and(|(bs, le, _, _)| {
+                    *le == line_end
+                        && inner_start >= *bs
+                        && (inner_start == *bs
+                            || matches!(s.as_bytes().get(inner_start - 1), Some(b'"' | b'\'')))
+                });
+            let (base_start, u_start, owned_tmp);
+            let (unesc, span_map): (&str, &SpanMap) = if can_use_line_cache {
+                if !reuse {
+                    let raw_line = &s[inner_start..line_end];
+                    let (u, sm) = if q == b'"' {
+                        unescape_json_with_spans(raw_line)
+                    } else {
+                        unescape_single_with_spans(raw_line)
+                    };
+                    *unesc_slot = Some((inner_start, line_end, u.into_owned(), sm));
+                }
+                let (bs, _, ref u, ref sm) = *unesc_slot.as_ref().unwrap();
+                base_start = bs;
+                u_start = if inner_start == bs {
+                    0
+                } else {
+                    map_raw_to_unesc(sm, inner_start - bs)
+                };
+                let u_limit = if limit == line_end {
+                    u.len()
+                } else {
+                    map_raw_to_unesc(sm, limit - bs)
+                };
+                (&u[..u_limit], sm)
+            } else {
+                base_start = inner_start;
+                u_start = 0;
+                owned_tmp = if q == b'"' {
+                    unescape_json_with_spans(raw_slice)
+                } else {
+                    unescape_single_with_spans(raw_slice)
+                };
+                (owned_tmp.0.as_ref(), &owned_tmp.1)
             };
             let mut unesc_cache = BareLineCache::default();
             let mut skipped_spans = Vec::new();
             let mut just_redacted_at: Option<usize> = None;
-            let mut u_pos = 0usize;
+            let mut u_pos = u_start;
             let mut backslashes = 0usize;
             let mut blocker = limit + 1;
             let mut found_blocker = false;
@@ -1191,25 +1237,25 @@ impl BareLineCache {
                     || (ch == '"' && backslashes.is_multiple_of(2))
                     || (ch == '\''
                         && backslashes.is_multiple_of(2)
-                        && is_single_quote_opener(&unesc, u_pos, just_redacted_at == Some(u_pos)))
+                        && is_single_quote_opener(unesc, u_pos, just_redacted_at == Some(u_pos)))
                 {
                     let (r_pos, _) = span_map.map_range(u_pos, u_pos);
-                    blocker = inner_start + r_pos;
+                    blocker = base_start + r_pos;
                     found_blocker = true;
                     break;
                 }
 
                 if b == b'\\'
-                    && backslashes == 0
+                    && backslashes.is_multiple_of(2)
                     && depth + 1 < MAX_REDACTION_DEPTH
                     && let Some(&q_in) = u_bytes.get(u_pos + 1)
                     && matches!(q_in, b'"' | b'\'')
                 {
                     let inner_u = u_pos + 2;
                     if let Some((inner_end_u, _)) =
-                        unesc_cache.next_strict_closer(&unesc, inner_u, q_in, true)
+                        unesc_cache.next_strict_closer(unesc, inner_u, q_in, true)
                         && find_colon_after_key(
-                            &unesc,
+                            unesc,
                             inner_end_u + 2,
                             &unesc[inner_u..inner_end_u],
                             q_in,
@@ -1217,7 +1263,7 @@ impl BareLineCache {
                         .is_none()
                     {
                         let (raw_b, crossed, _) = unesc_cache.next_raw_blocker_info(
-                            &unesc,
+                            unesc,
                             inner_u,
                             q_in,
                             sub_mode,
@@ -1228,7 +1274,7 @@ impl BareLineCache {
                         if !crossed
                             && inner_end_u < raw_b
                             && find_inline_secret_prefix_before_open_quote(
-                                &unesc,
+                                unesc,
                                 inner_u,
                                 inner_end_u,
                             )
@@ -1236,8 +1282,8 @@ impl BareLineCache {
                         {
                             if unesc[inner_u..inner_end_u].contains('\\') {
                                 let (rs, re) = span_map.map_range(u_pos, inner_end_u + 2);
-                                let abs = inner_start + rs;
-                                let clamped_end = (inner_start + re).min(limit);
+                                let abs = base_start + rs;
+                                let clamped_end = (base_start + re).min(limit);
                                 if clamped_end > abs {
                                     skipped_spans.push((abs, clamped_end));
                                 }
@@ -1251,11 +1297,11 @@ impl BareLineCache {
                 }
 
                 if b == b'v'
-                    && let Some(v_end) = match_v1_envelope_end(&unesc, u_pos, sub_mode)
+                    && let Some(v_end) = match_v1_envelope_end(unesc, u_pos, sub_mode)
                 {
                     let (rs, re) = span_map.map_range(u_pos, v_end);
-                    let abs = inner_start + rs;
-                    let clamped_end = (inner_start + re).min(limit);
+                    let abs = base_start + rs;
+                    let clamped_end = (base_start + re).min(limit);
                     if clamped_end > abs {
                         skipped_spans.push((abs, clamped_end));
                     }
@@ -1266,19 +1312,19 @@ impl BareLineCache {
                 }
 
                 if let Some((tok_start, quoted_kv_delims)) =
-                    match_inline_secret_value_start(&unesc, u_pos, true)
+                    match_inline_secret_value_start(unesc, u_pos, true)
                 {
                     if tok_start < unesc.len() {
                         let tb = u_bytes[tok_start];
                         if (tb == b'"'
-                            || (tb == b'\'' && is_single_quote_opener(&unesc, tok_start, false)))
+                            || (tb == b'\'' && is_single_quote_opener(unesc, tok_start, false)))
                             && {
                                 let (r_pos, r_end) = span_map.map_range(tok_start, tok_start + 1);
                                 r_end - r_pos <= 2
                             }
                         {
                             let (r_pos, _) = span_map.map_range(tok_start, tok_start);
-                            blocker = inner_start + r_pos;
+                            blocker = base_start + r_pos;
                             found_blocker = true;
                             break;
                         }
@@ -1294,14 +1340,14 @@ impl BareLineCache {
                             let (r_pos, r_end) =
                                 span_map.map_range(tok_start + bs_u, tok_start + bs_u + 1);
                             if r_end - r_pos <= 2 {
-                                blocker = inner_start + r_pos;
+                                blocker = base_start + r_pos;
                                 found_blocker = true;
                                 break;
                             }
                         }
                     }
                     let (next_u, will_end_with_redacted) = redact_token_at_span(
-                        &unesc,
+                        unesc,
                         tok_start,
                         sub_mode,
                         quoted_kv_delims,
@@ -1311,8 +1357,8 @@ impl BareLineCache {
                         None,
                     );
                     let (rs, re) = span_map.map_range(u_pos, next_u);
-                    let abs = inner_start + rs;
-                    let clamped_end = (inner_start + re).min(limit);
+                    let abs = base_start + rs;
+                    let clamped_end = (base_start + re).min(limit);
                     if clamped_end > abs {
                         skipped_spans.push((abs, clamped_end));
                     }
@@ -1400,6 +1446,8 @@ fn is_bare_key_colon_at(s: &str, bs_pos: usize, q: u8, line_end: usize) -> bool 
         unescape_single_with_spans(&s[key_start..key_end])
     };
     !key_unesc.is_empty()
+        && key_unesc != "[REDACTED]"
+        && key_unesc != "v1.[REDACTED]"
         && (!key_unesc.chars().any(char::is_whitespace)
             || prev_non_json_ws_char(s, bs_pos) == Some('{'))
 }
@@ -1449,6 +1497,8 @@ fn starts_with_quoted_key_colon(s: &str, quote_pos: usize, q: u8) -> bool {
         unescape_single_with_spans(&s[key_start..key_end])
     };
     !key_unesc.is_empty()
+        && key_unesc != "[REDACTED]"
+        && key_unesc != "v1.[REDACTED]"
         && (!key_unesc.chars().any(char::is_whitespace)
             || prev_non_json_ws_char(s, quote_pos) == Some('{'))
 }
@@ -1520,30 +1570,44 @@ fn find_inline_secret_prefix_before_open_quote(
 
     let match_auth_prefix_before_scheme = |scheme_abs_start: usize| -> Option<usize> {
         let before_scheme = &s[inner_start..scheme_abs_start];
-        if before_scheme.len() >= 14 {
-            let eq_abs = scheme_abs_start - 14;
-            if s.get(eq_abs..scheme_abs_start)
-                .is_some_and(|sub| sub.eq_ignore_ascii_case("authorization="))
-                && check_boundary(eq_abs)
-            {
-                return Some(eq_abs);
+        for field_eq in ["proxy-authorization=", "x-authorization=", "authorization="] {
+            if before_scheme.len() >= field_eq.len() {
+                let eq_abs = scheme_abs_start - field_eq.len();
+                if s.get(eq_abs..scheme_abs_start)
+                    .is_some_and(|sub| sub.eq_ignore_ascii_case(field_eq))
+                    && check_boundary(eq_abs)
+                {
+                    return Some(eq_abs);
+                }
             }
         }
         let before_ws = before_scheme.trim_end_matches([' ', '\t']);
-        if before_ws.len() >= 14 {
-            let colon_abs = inner_start + before_ws.len() - 14;
-            if s.get(colon_abs..inner_start + before_ws.len())
-                .is_some_and(|sub| sub.eq_ignore_ascii_case("authorization:"))
-                && check_auth_colon_boundary(colon_abs)
-            {
-                return Some(colon_abs);
+        for hdr in ["proxy-authorization:", "x-authorization:", "authorization:"] {
+            if before_ws.len() >= hdr.len() {
+                let colon_abs = inner_start + before_ws.len() - hdr.len();
+                if s.get(colon_abs..inner_start + before_ws.len())
+                    .is_some_and(|sub| sub.eq_ignore_ascii_case(hdr))
+                    && if hdr == "authorization:" {
+                        check_auth_colon_boundary(colon_abs)
+                    } else {
+                        check_boundary(colon_abs)
+                    }
+                {
+                    return Some(colon_abs);
+                }
             }
         }
         None
     };
 
     if trimmed.ends_with(':') {
-        for hdr in ["authorization:", "x-api-key:", "api-key:"] {
+        for hdr in [
+            "proxy-authorization:",
+            "x-authorization:",
+            "authorization:",
+            "x-api-key:",
+            "api-key:",
+        ] {
             if trimmed.len() >= hdr.len() {
                 let abs_start = trimmed_abs_end - hdr.len();
                 if s.get(abs_start..trimmed_abs_end)
@@ -1634,18 +1698,25 @@ fn find_truncation_end_skipping_redacted_until<F>(
     is_stop: F,
 ) -> usize
 where
-    F: Fn(char) -> bool,
+    F: Fn(char, usize) -> bool,
 {
     let end = limit.min(s.len());
     let mut cursor = start;
+    let mut backslashes = 0usize;
     while cursor < end {
         if s[cursor..end].starts_with("[REDACTED]") {
             cursor += "[REDACTED]".len();
+            backslashes = 0;
             continue;
         }
         let ch = s[cursor..].chars().next().unwrap();
-        if is_stop(ch) {
+        if is_stop(ch, backslashes) {
             return cursor;
+        }
+        if ch == '\\' {
+            backslashes += 1;
+        } else {
+            backslashes = 0;
         }
         cursor += ch.len_utf8();
     }
@@ -1756,6 +1827,7 @@ fn emit_edit_if_changed(s: &str, start: usize, end: usize, rep: &str, edits: &mu
             replacement: rep.to_string(),
             preserve_trailing_sq_escape: false,
             paired_dq_open: None,
+            from_unclosed_quote: false,
         });
     }
 }
@@ -1774,6 +1846,7 @@ fn emit_paired_quote_edit(
             replacement: "[REDACTED]".to_string(),
             preserve_trailing_sq_escape: false,
             paired_dq_open: (q == b'"').then(|| inner_start - 1),
+            from_unclosed_quote: false,
         });
     }
 }
@@ -1792,7 +1865,14 @@ fn emit_edit_preserving_sq_escape(
             replacement: rep.to_string(),
             preserve_trailing_sq_escape: true,
             paired_dq_open: None,
+            from_unclosed_quote: false,
         });
+    }
+}
+
+fn mark_last_edit_unclosed(edits: &mut [TextEdit], prev_len: usize) {
+    for e in &mut edits[prev_len..] {
+        e.from_unclosed_quote = true;
     }
 }
 
@@ -1913,6 +1993,20 @@ fn redact_token_at_span(
                 && !matches!(first, ',' | '}' | ']' | ')' | ';')
                 && first != qchar
             {
+                let is_trunc_stop = |c: char| {
+                    (!allow_newlines && matches!(c, '\n' | '\r'))
+                        || matches!(c, '}')
+                        || c == qchar
+                        || (quoted_kv_delims && matches!(c, ',' | ';' | '&'))
+                };
+                if s[inner_start..].starts_with("[REDACTED]")
+                    && s[inner_start + "[REDACTED]".len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(is_trunc_stop)
+                {
+                    return (inner_start + "[REDACTED]".len(), true);
+                }
                 let mut closing =
                     cache.find_closed_bare_escaped_cached(s, inner_start, quote, allow_newlines);
                 if let Some(v_end) = closing
@@ -1944,16 +2038,15 @@ fn redact_token_at_span(
                     quoted_kv_delims,
                 );
                 if let Some(ref mut e) = edits {
+                    let prev_len = e.len();
                     if quote == b'\'' {
                         emit_edit_preserving_sq_escape(s, inner_start, end, "[REDACTED]", e);
                     } else {
                         emit_edit_if_changed(s, inner_start, end, "[REDACTED]", e);
                     }
+                    mark_last_edit_unclosed(e, prev_len);
                 }
-                return (
-                    end.max(next_char_boundary(s, inner_start)),
-                    end > inner_start,
-                );
+                return (end, end > inner_start);
             }
         }
         return (inner_start.min(scan_end), false);
@@ -1991,33 +2084,70 @@ fn redact_token_at_span(
             }
             return (inner_end + 1, false);
         }
-        let is_stop = |c: char| {
+        let is_stop = |c: char, backslashes: usize| {
             matches!(c, '\n' | '\r' | '}')
-                || (mode == ScanMode::TopLevel && q == b'\'' && c == '"')
+                || (mode == ScanMode::TopLevel
+                    && q == b'\''
+                    && c == '"'
+                    && backslashes.is_multiple_of(2))
                 || (quoted_kv_delims && matches!(c, ',' | ';' | '&'))
         };
         if s[inner_start..].starts_with("[REDACTED]")
             && s[inner_start + "[REDACTED]".len()..]
                 .chars()
                 .next()
-                .is_none_or(is_stop)
+                .is_none_or(|c| is_stop(c, 0))
         {
             return (inner_start + "[REDACTED]".len(), true);
         }
         let end = find_truncation_end_skipping_redacted_until(s, inner_start, scan_end, is_stop);
         if let Some(ref mut e) = edits {
+            let prev_len = e.len();
             emit_edit_if_changed(s, inner_start, end, "[REDACTED]", e);
+            mark_last_edit_unclosed(e, prev_len);
         }
-        return (
-            end.max(next_char_boundary(s, inner_start)),
-            end > inner_start,
-        );
+        return (end, end > inner_start);
     }
 
     // Case C: Unquoted token
     let tok_end = find_unquoted_token_end_until(s, tok_start, scan_end, mode);
     if let Some(ref mut e) = edits {
         emit_edit_preserving_sq_escape(s, tok_start, tok_end, "[REDACTED]", e);
+    }
+    if scan_limit.is_none() && tok_end < scan_end {
+        let quote_pos = if s[tok_start..tok_end].ends_with(':') {
+            skip_horiz_ws(s, tok_end)
+        } else {
+            tok_end
+        };
+        if quote_pos < scan_end
+            && matches!(bytes.get(quote_pos), Some(b'"' | b'\''))
+            && find_inline_secret_prefix_before_open_quote(s, tok_start, quote_pos).is_some()
+        {
+            if bytes[quote_pos] == b'"'
+                && cache
+                    .find_closed_quote_cached(s, quote_pos + 1, b'"', allow_newlines)
+                    .is_none()
+            {
+                let v_inner = quote_pos + 1;
+                let trunc_end = if allow_newlines {
+                    scan_end
+                } else {
+                    s[v_inner..scan_end]
+                        .find(['\n', '\r'])
+                        .map_or(scan_end, |r| v_inner + r)
+                };
+                if let Some(ref mut e) = edits {
+                    let prev_len = e.len();
+                    emit_edit_if_changed(s, v_inner, trunc_end, "[REDACTED]", e);
+                    mark_last_edit_unclosed(e, prev_len);
+                }
+                return (trunc_end.max(v_inner), trunc_end > v_inner);
+            }
+            return redact_token_at_span(
+                s, quote_pos, mode, false, depth, scan_limit, cache, edits,
+            );
+        }
     }
     (
         tok_end.max(next_char_boundary(s, tok_start)),
@@ -2096,70 +2226,116 @@ fn scan_v1_envelope(
     Some(end)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_mapped_edits(
     raw_slice: &str,
+    unesc: &str,
     raw_offset: usize,
     span_map: &SpanMap,
     sub_edits: Vec<TextEdit>,
     mode: ScanMode,
+    is_bare_escaped_sq: bool,
     edits: &mut Vec<TextEdit>,
 ) {
     let bytes = raw_slice.as_bytes();
+    let u_bytes = unesc.as_bytes();
     for e in sub_edits {
         let (rs, mut re) = span_map.map_range(e.start, e.end);
         let mut rep = json_escape_fragment(&e.replacement, mode);
-        if re > rs {
+        if re > rs && e.end <= u_bytes.len() {
+            let unesc_bs = count_trailing_bs(&u_bytes[..e.end]);
             match mode {
                 ScanMode::InsideJsonString => {
-                    if bytes.get(re) == Some(&b'\'') && bytes[re - 1] == b'\\' {
-                        let total_bs = count_trailing_bs(&bytes[..re]);
-                        if !total_bs.is_multiple_of(2) {
-                            if total_bs % 4 == 3 {
-                                re += 1;
-                                rep.push_str("\\u0027");
-                            } else {
-                                re -= 1;
+                    if bytes.get(re) == Some(&b'\'') {
+                        if unesc_bs.is_multiple_of(2) {
+                            if bytes[re - 1] == b'\\' {
+                                let raw_bs = count_trailing_bs(&bytes[..re]);
+                                if !raw_bs.is_multiple_of(2) {
+                                    re += 1;
+                                    rep.push_str("\\u0027");
+                                }
                             }
+                        } else if bytes[re - 1] == b'\\' {
+                            re -= 1;
+                        } else if re >= rs + 6 && &bytes[re - 6..re] == b"\\u005c" {
+                            re -= 6;
                         }
-                    } else if bytes.get(re) == Some(&b'\\')
-                        && bytes.get(re + 1) == Some(&b'"')
-                        && bytes[re - 1] == b'\\'
+                    } else if bytes.get(re..re + 6) == Some(b"\\u0027")
+                        && !unesc_bs.is_multiple_of(2)
                     {
-                        let bs_before = count_trailing_bs(&bytes[..re]);
-                        let total_bs = bs_before + 1;
-                        if !total_bs.is_multiple_of(2) && total_bs >= 5 && total_bs % 4 == 1 {
-                            let keep_json_dq = is_bare_escaped_end_delimiter(raw_slice, re + 2)
-                                && e.paired_dq_open.is_some_and(|open_u| {
-                                    let (ors, ore) = span_map.map_range(open_u, open_u + 1);
-                                    ore - ors == 2
-                                        && raw_slice.get(ors..ore) == Some("\\\"")
-                                        && (ors == 0 || bytes[ors - 1] != b'\\')
-                                });
-                            if !keep_json_dq {
-                                re += 2;
+                        if bytes[re - 1] == b'\\' {
+                            re -= 1;
+                        } else if re >= rs + 6 && &bytes[re - 6..re] == b"\\u005c" {
+                            re -= 6;
+                        }
+                    } else if bytes.get(re) == Some(&b'\\') && bytes.get(re + 1) == Some(&b'"') {
+                        if unesc_bs.is_multiple_of(2) {
+                            if unesc_bs >= 2 {
+                                let keep_json_dq = is_bare_escaped_end_delimiter(raw_slice, re + 2)
+                                    && e.paired_dq_open.is_some_and(|open_u| {
+                                        let (ors, ore) = span_map.map_range(open_u, open_u + 1);
+                                        ore - ors == 2
+                                            && raw_slice.get(ors..ore) == Some("\\\"")
+                                            && (ors == 0 || bytes[ors - 1] != b'\\')
+                                    });
+                                if !keep_json_dq {
+                                    re += 2;
+                                    rep.push_str("\\u0022");
+                                }
+                            }
+                        } else if re >= rs + 2 && &bytes[re - 2..re] == b"\\\\" {
+                            re -= 2;
+                        } else if re >= rs + 6 && &bytes[re - 6..re] == b"\\u005c" {
+                            re -= 6;
+                        }
+                    } else if bytes.get(re) == Some(&b'"') {
+                        if unesc_bs.is_multiple_of(2) {
+                            if unesc_bs >= 2 {
+                                re += 1;
                                 rep.push_str("\\u0022");
                             }
+                        } else if re >= rs + 2 && &bytes[re - 2..re] == b"\\\\" {
+                            re -= 2;
+                        } else if re >= rs + 6 && &bytes[re - 6..re] == b"\\u005c" {
+                            re -= 6;
+                        }
+                    } else if bytes.get(re..re + 6) == Some(b"\\u0022")
+                        && !unesc_bs.is_multiple_of(2)
+                    {
+                        if re >= rs + 2 && &bytes[re - 2..re] == b"\\\\" {
+                            re -= 2;
+                        } else if re >= rs + 6 && &bytes[re - 6..re] == b"\\u005c" {
+                            re -= 6;
                         }
                     }
                 }
                 ScanMode::InsideSingleQuotedString => {
-                    if bytes.get(re) == Some(&b'"') && bytes[re - 1] == b'\\' {
-                        let total_bs = count_trailing_bs(&bytes[..re]);
-                        if !total_bs.is_multiple_of(2) {
-                            if total_bs >= 3 && total_bs % 4 == 3 {
-                                re -= 3;
-                            } else {
-                                re -= 1;
+                    if bytes.get(re) == Some(&b'"') {
+                        if unesc_bs.is_multiple_of(2) {
+                            if bytes[re - 1] == b'\\' {
+                                let raw_bs = count_trailing_bs(&bytes[..re]);
+                                if !raw_bs.is_multiple_of(2) {
+                                    re -= raw_bs.min(re - rs);
+                                }
                             }
+                        } else if bytes[re - 1] == b'\\' {
+                            re -= 1;
                         }
-                    } else if bytes.get(re) == Some(&b'\\')
-                        && bytes.get(re + 1) == Some(&b'\'')
-                        && bytes[re - 1] == b'\\'
-                    {
-                        let bs_before = count_trailing_bs(&bytes[..re]);
-                        let total_bs = bs_before + 1;
-                        if !total_bs.is_multiple_of(2) && total_bs >= 5 && total_bs % 4 == 1 {
-                            re -= 4;
+                    } else if bytes.get(re) == Some(&b'\'') {
+                        if !unesc_bs.is_multiple_of(2)
+                            && re >= rs + 2
+                            && &bytes[re - 2..re] == b"\\\\"
+                        {
+                            re -= 2;
+                        }
+                    } else if bytes.get(re) == Some(&b'\\') && bytes.get(re + 1) == Some(&b'\'') {
+                        if unesc_bs.is_multiple_of(2) {
+                            if unesc_bs >= 2 && is_bare_escaped_sq {
+                                re += 2;
+                                rep.push('\'');
+                            }
+                        } else if re >= rs + 2 && &bytes[re - 2..re] == b"\\\\" {
+                            re -= 2;
                         }
                     }
                 }
@@ -2173,6 +2349,7 @@ fn push_mapped_edits(
                 replacement: rep,
                 preserve_trailing_sq_escape: e.preserve_trailing_sq_escape,
                 paired_dq_open: None,
+                from_unclosed_quote: e.from_unclosed_quote,
             });
         }
     }
@@ -2236,20 +2413,26 @@ fn redact_sensitive_quoted_value(
         emit_paired_quote_edit(input, v_inner, v_end, q_val, edits);
         return v_end + 1;
     }
-    let is_stop = |c: char| {
-        matches!(c, '\n' | '\r' | '}') || (mode == ScanMode::TopLevel && q_val == b'\'' && c == '"')
+    let is_stop = |c: char, backslashes: usize| {
+        matches!(c, '\n' | '\r' | '}')
+            || (mode == ScanMode::TopLevel
+                && q_val == b'\''
+                && c == '"'
+                && backslashes.is_multiple_of(2))
     };
     if input[v_inner..].starts_with("[REDACTED]")
         && input[v_inner + "[REDACTED]".len()..]
             .chars()
             .next()
-            .is_none_or(is_stop)
+            .is_none_or(|c| is_stop(c, 0))
     {
         return v_inner + "[REDACTED]".len();
     }
     let trunc_end =
         find_truncation_end_skipping_redacted_until(input, v_inner, input.len(), is_stop);
+    let prev_len = edits.len();
     emit_edit_if_changed(input, v_inner, trunc_end, "[REDACTED]", edits);
+    mark_last_edit_unclosed(edits, prev_len);
     trunc_end.max(v_inner)
 }
 
@@ -2289,11 +2472,13 @@ fn redact_sensitive_bare_escaped_value(
     }
     let trunc_end =
         find_bare_truncation_end_until(input, v_inner, input.len(), char::from(q_val), false);
+    let prev_len = edits.len();
     if q_val == b'\'' {
         emit_edit_preserving_sq_escape(input, v_inner, trunc_end, "[REDACTED]", edits);
     } else {
         emit_edit_if_changed(input, v_inner, trunc_end, "[REDACTED]", edits);
     }
+    mark_last_edit_unclosed(edits, prev_len);
     trunc_end.max(v_inner)
 }
 
@@ -2303,6 +2488,7 @@ fn redact_non_sensitive_key_inner(
     inner_end: usize,
     q: u8,
     depth: usize,
+    is_bare_escaped_sq: bool,
     edits: &mut Vec<TextEdit>,
 ) {
     if depth < MAX_REDACTION_DEPTH && inner_end > inner_start {
@@ -2320,126 +2506,469 @@ fn redact_non_sensitive_key_inner(
         let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
         push_mapped_edits(
             raw_slice,
+            &unesc,
             inner_start,
             &span_map,
             sub_edits,
             sub_mode,
+            is_bare_escaped_sq,
             edits,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn try_reconcile_rejected_bare_span(
-    input: &str,
+#[derive(Debug, Clone, Copy)]
+struct PendingBare {
+    open_pos: usize,
     inner_start: usize,
     inner_end: usize,
     q: u8,
-    mode: ScanMode,
     reject_standalone: bool,
-    depth: usize,
-    blocker: usize,
-    bare_cache: &mut BareLineCache,
-    edits: &mut Vec<TextEdit>,
-) -> Option<usize> {
-    if !input[inner_start..inner_end].contains('\\') {
-        return None;
+    edits_start_idx: usize,
+}
+
+fn find_unquoted_token_end_memoized(
+    s: &str,
+    start: usize,
+    prev_case_c: &mut Option<(usize, usize)>,
+) -> usize {
+    let end = s.len();
+    let mut cursor = start;
+    let mut body_start = start;
+    if s[cursor..end].starts_with("[REDACTED]") {
+        cursor += "[REDACTED]".len();
+        let rest = s[cursor..].trim_start_matches('\\');
+        if rest.is_empty() || rest.starts_with(['"', '\'']) {
+            return cursor;
+        }
+        body_start = cursor;
     }
-    let (raw_blocker, crossed_limit, covered_blocker) =
-        bare_cache.next_raw_blocker_info(input, inner_start, q, mode, depth, inner_end, blocker);
-    if raw_blocker <= inner_end || crossed_limit || !covered_blocker {
-        return None;
+    if let Some((ps, pe)) = *prev_case_c
+        && body_start >= ps
+        && body_start < pe
+    {
+        return pe;
     }
-    if inner_end - inner_start > 512 && blocker - inner_start < 256 {
-        let mut probe_limit = (blocker + 256).min(inner_end);
-        while probe_limit < inner_end
-            && (!input.is_char_boundary(probe_limit) || input.as_bytes()[probe_limit - 1] == b'\\')
+    while cursor < end {
+        if let Some((ps, pe)) = *prev_case_c
+            && cursor >= ps
+            && cursor < pe
         {
-            probe_limit += 1;
+            *prev_case_c = Some((body_start, pe));
+            return pe;
         }
-        let mut probe_cache = BareLineCache::default();
-        let mut probe_edits = Vec::new();
-        let (probe_raw_blocker, _, _, probe_max_end) = probe_cache.next_blocker_raw(
-            input,
-            inner_start,
+        if s[cursor..end].starts_with("[REDACTED]") {
+            cursor += "[REDACTED]".len();
+            continue;
+        }
+        let ch = s[cursor..].chars().next().unwrap();
+        if ch.is_whitespace() || matches!(ch, ',' | ';' | '&' | '}' | ']') {
+            if cursor > body_start {
+                *prev_case_c = Some((body_start, cursor));
+            }
+            return cursor;
+        }
+        cursor += ch.len_utf8();
+    }
+    if end > body_start {
+        *prev_case_c = Some((body_start, end));
+    }
+    end
+}
+
+#[allow(clippy::too_many_arguments)]
+fn is_unesc_unblocked_memoized(
+    unesc: &str,
+    span_map: &SpanMap,
+    u_start: usize,
+    sub_mode: ScanMode,
+    sub_depth: usize,
+    unesc_cache: &mut BareLineCache,
+    visited_memo: &mut [u8],
+    prev_case_c: &mut Option<(usize, usize)>,
+) -> bool {
+    let u_bytes = unesc.as_bytes();
+    let mut u_pos = u_start;
+    let mut backslashes = 0usize;
+    let mut just_redacted_at: Option<usize> = None;
+    let mut path: Vec<usize> = Vec::new();
+    let mut found_blocker = false;
+
+    while u_pos < unesc.len() {
+        let b = u_bytes[u_pos];
+        let ch = unesc[u_pos..].chars().next().unwrap();
+        let clean_state = backslashes == 0 && !(ch == '\'' && just_redacted_at == Some(u_pos));
+        if clean_state && visited_memo[u_pos] != 0 {
+            found_blocker = visited_memo[u_pos] == 1;
+            break;
+        }
+        if clean_state {
+            path.push(u_pos);
+        }
+
+        if ch == '{'
+            || (ch == '"' && backslashes.is_multiple_of(2))
+            || (ch == '\''
+                && backslashes.is_multiple_of(2)
+                && is_single_quote_opener(unesc, u_pos, just_redacted_at == Some(u_pos)))
+        {
+            found_blocker = true;
+            break;
+        }
+
+        if b == b'\\'
+            && backslashes.is_multiple_of(2)
+            && sub_depth < MAX_REDACTION_DEPTH
+            && let Some(&q_in) = u_bytes.get(u_pos + 1)
+            && matches!(q_in, b'"' | b'\'')
+        {
+            let inner_u = u_pos + 2;
+            if let Some((inner_end_u, _)) =
+                unesc_cache.next_strict_closer(unesc, inner_u, q_in, true)
+                && find_colon_after_key(unesc, inner_end_u + 2, &unesc[inner_u..inner_end_u], q_in)
+                    .is_none()
+            {
+                let (raw_b, crossed, _) = unesc_cache.next_raw_blocker_info(
+                    unesc,
+                    inner_u,
+                    q_in,
+                    sub_mode,
+                    sub_depth,
+                    inner_end_u,
+                    inner_end_u,
+                );
+                if !crossed
+                    && inner_end_u < raw_b
+                    && find_inline_secret_prefix_before_open_quote(unesc, inner_u, inner_end_u)
+                        .is_none()
+                {
+                    just_redacted_at = None;
+                    u_pos = inner_end_u + 2;
+                    backslashes = 0;
+                    continue;
+                }
+            }
+        }
+
+        if b == b'v'
+            && let Some(v_end) = match_v1_envelope_end(unesc, u_pos, sub_mode)
+        {
+            just_redacted_at = Some(v_end);
+            u_pos = v_end.max(u_pos + 1);
+            backslashes = 0;
+            continue;
+        }
+
+        if let Some((tok_start, quoted_kv_delims)) =
+            match_inline_secret_value_start(unesc, u_pos, true)
+        {
+            if tok_start < unesc.len() {
+                let tb = u_bytes[tok_start];
+                if (tb == b'"' || (tb == b'\'' && is_single_quote_opener(unesc, tok_start, false)))
+                    && {
+                        let (r_pos, r_end) = span_map.map_range(tok_start, tok_start + 1);
+                        r_end - r_pos <= 2
+                    }
+                {
+                    found_blocker = true;
+                    break;
+                }
+                let bs_u = u_bytes[tok_start..]
+                    .iter()
+                    .take_while(|&&b| b == b'\\')
+                    .count();
+                if bs_u >= 2
+                    && bs_u.is_multiple_of(2)
+                    && tok_start + bs_u < unesc.len()
+                    && matches!(u_bytes.get(tok_start + bs_u), Some(b'"' | b'\''))
+                {
+                    let (r_pos, r_end) = span_map.map_range(tok_start + bs_u, tok_start + bs_u + 1);
+                    if r_end - r_pos <= 2 {
+                        found_blocker = true;
+                        break;
+                    }
+                }
+            }
+            let use_case_c_memo = tok_start < unesc.len() && {
+                let bs = u_bytes[tok_start..]
+                    .iter()
+                    .take_while(|&&b| b == b'\\')
+                    .count();
+                let is_case_b = !bs.is_multiple_of(2)
+                    && matches!(u_bytes.get(tok_start + bs), Some(b'"' | b'\''));
+                let is_case_a = matches!(u_bytes[tok_start], b'"' | b'\'');
+                !is_case_b && !is_case_a
+            };
+            let (next_u, will_end_with_redacted) = if use_case_c_memo {
+                let tok_end = find_unquoted_token_end_memoized(unesc, tok_start, prev_case_c);
+                (
+                    tok_end.max(next_char_boundary(unesc, tok_start)),
+                    tok_end > tok_start,
+                )
+            } else {
+                redact_token_at_span(
+                    unesc,
+                    tok_start,
+                    sub_mode,
+                    quoted_kv_delims,
+                    sub_depth,
+                    Some(unesc.len()),
+                    unesc_cache,
+                    None,
+                )
+            };
+            just_redacted_at = will_end_with_redacted.then_some(next_u);
+            u_pos = next_u.max(u_pos + 1);
+            backslashes = 0;
+            continue;
+        }
+
+        if ch == '\\' {
+            backslashes += 1;
+        } else {
+            backslashes = 0;
+        }
+        u_pos += ch.len_utf8();
+    }
+
+    let mark = if found_blocker { 1u8 } else { 2u8 };
+    for u in path {
+        visited_memo[u] = mark;
+    }
+    !found_blocker
+}
+
+fn map_raw_to_unesc(span_map: &SpanMap, raw_pos: usize) -> usize {
+    match span_map {
+        SpanMap::Identity => raw_pos,
+        SpanMap::Mapped(entries) => {
+            let idx = entries.partition_point(|&(_, r)| r < raw_pos);
+            entries
+                .get(idx)
+                .map_or_else(|| entries.last().map_or(0, |&(u, _)| u), |&(u, _)| u)
+        }
+    }
+}
+
+fn reconcile_bare_group(
+    stack: &mut Vec<PendingBare>,
+    other_stack: &mut Vec<PendingBare>,
+    input: &str,
+    mode: ScanMode,
+    depth: usize,
+    pos: &mut usize,
+    edits: &mut Vec<TextEdit>,
+) -> bool {
+    let target_end = stack.last().unwrap().inner_end;
+    let mut group = Vec::new();
+    while stack.last().is_some_and(|p| p.inner_end == target_end) {
+        group.push(stack.pop().unwrap());
+    }
+    group.reverse();
+    let q = group[0].q;
+    let base_idx = group[0].edits_start_idx;
+
+    if edits[base_idx..].iter().any(|e| {
+        (e.start < target_end + 2 && e.end > target_end)
+            || (e.end == target_end && e.replacement.ends_with('\\'))
+    }) {
+        return false;
+    }
+
+    let rel_split = edits[base_idx..].partition_point(|e| e.end <= target_end);
+    let split_idx = base_idx + rel_split;
+    if split_idx == base_idx {
+        return false;
+    }
+    let in_span_edits = &edits[base_idx..split_idx];
+    let max_edit_end = in_span_edits.last().unwrap().end;
+
+    // Build `mid_full` once for `[group[0].inner_start..target_end]` and map each `p.inner_start`.
+    let mut mid_full = String::with_capacity(target_end - group[0].inner_start);
+    let mut mid_starts: Vec<Option<usize>> = vec![None; group.len()];
+    let mut cursor = group[0].inner_start;
+    let mut g_idx = 0usize;
+    let mut prev_ended_with_bs_at: Option<usize> = None;
+
+    for e in in_span_edits {
+        while g_idx < group.len() && group[g_idx].inner_start <= e.start {
+            let p = &group[g_idx];
+            let bs_broken = prev_ended_with_bs_at == Some(p.open_pos);
+            if !bs_broken && max_edit_end > p.inner_start {
+                mid_starts[g_idx] = Some(mid_full.len() + (p.inner_start - cursor));
+            }
+            g_idx += 1;
+        }
+        while g_idx < group.len() && group[g_idx].open_pos < e.end {
+            g_idx += 1;
+        }
+        mid_full.push_str(&input[cursor..e.start]);
+        mid_full.push_str(&e.replacement);
+        prev_ended_with_bs_at = e.replacement.ends_with('\\').then_some(e.end);
+        cursor = e.end;
+    }
+    while g_idx < group.len() {
+        let p = &group[g_idx];
+        let bs_broken = prev_ended_with_bs_at == Some(p.open_pos);
+        if !bs_broken && max_edit_end > p.inner_start {
+            mid_starts[g_idx] = Some(mid_full.len() + (p.inner_start - cursor));
+        }
+        g_idx += 1;
+    }
+    mid_full.push_str(&input[cursor..target_end]);
+
+    let eligible_count = mid_starts.iter().filter(|s| s.is_some()).count();
+    if eligible_count == 0 {
+        return false;
+    }
+
+    let tail_end = next_char_boundary(input, (target_end + 2).min(input.len()));
+    let closer_tail = &input[target_end..tail_end];
+
+    let mut try_accept = |i: usize, ms: usize| -> bool {
+        let p = &group[i];
+        let mid_slice = &mid_full[ms..];
+        let mid_for_scan = format!("{mid_slice}{closer_tail}");
+        let mut mid_edits = Vec::new();
+        let next_pos = scan_paired_quote_span(
+            &mid_for_scan,
+            0,
+            mid_slice.len(),
             q,
-            mode,
+            2,
+            p.reject_standalone,
             depth,
-            probe_limit,
-            Some(&mut probe_edits),
+            &mut mid_edits,
         );
-        if probe_raw_blocker <= probe_limit {
-            return None;
+
+        if next_pos == mid_slice.len() + 2 {
+            let final_slice = apply_edits(mid_slice, &mid_edits);
+            let pre_end = edits[base_idx..split_idx].partition_point(|e| e.end <= p.open_pos);
+            edits.truncate(base_idx + pre_end);
+            emit_edit_if_changed(input, p.inner_start, target_end, &final_slice, edits);
+            other_stack.retain(|o| o.open_pos < p.open_pos);
+            *pos = (target_end + 2).min(input.len());
+            return true;
         }
-        if probe_max_end <= probe_limit {
-            let shifted_probe: Vec<TextEdit> = probe_edits
-                .into_iter()
-                .map(|e| TextEdit {
-                    start: e.start - inner_start,
-                    end: e.end - inner_start,
-                    replacement: e.replacement,
-                    preserve_trailing_sq_escape: e.preserve_trailing_sq_escape,
-                    paired_dq_open: None,
-                })
-                .collect();
-            let prefix_mid = apply_edits(&input[inner_start..probe_limit], &shifted_probe);
-            let mut prefix_cache = BareLineCache::default();
-            let prefix_blocker =
-                prefix_cache.next_blocker(&prefix_mid, 0, q, mode, depth, prefix_mid.len());
-            if prefix_blocker < prefix_mid.len() {
-                return None;
+
+        if next_pos <= mid_slice.len() {
+            let tail_len = mid_slice.len() - next_pos;
+            if target_end >= p.inner_start + tail_len {
+                let raw_resume_pos = target_end - tail_len;
+                let tail_untouched = input[raw_resume_pos..target_end] == mid_slice[next_pos..]
+                    && !edits[base_idx..split_idx]
+                        .iter()
+                        .any(|e| e.start < target_end && e.end > raw_resume_pos);
+                if tail_untouched {
+                    let final_prefix = apply_edits(&mid_slice[..next_pos], &mid_edits);
+                    let pre_end =
+                        edits[base_idx..split_idx].partition_point(|e| e.end <= p.open_pos);
+                    edits.truncate(base_idx + pre_end);
+                    emit_edit_if_changed(
+                        input,
+                        p.inner_start,
+                        raw_resume_pos,
+                        &final_prefix,
+                        edits,
+                    );
+                    other_stack.retain(|o| o.open_pos < p.open_pos);
+                    *pos = raw_resume_pos;
+                    return true;
+                }
+            }
+        }
+        false
+    };
+
+    if eligible_count == 1 {
+        if let Some((i, ms)) = mid_starts
+            .iter()
+            .enumerate()
+            .find_map(|(i, s)| s.map(|ms| (i, ms)))
+        {
+            let mut mid_cache = BareLineCache::default();
+            let mid_blocker = mid_cache.next_blocker(&mid_full, ms, q, mode, depth, mid_full.len());
+            if mid_blocker > mid_full.len() {
+                return try_accept(i, ms);
+            }
+        }
+        return false;
+    }
+
+    // Multiple surviving openers (`K > 1`) sharing `(q, target_end)`: O(N) single unescape + memoized scan.
+    let sub_mode = if q == b'"' {
+        ScanMode::InsideJsonString
+    } else {
+        ScanMode::InsideSingleQuotedString
+    };
+    let (mid_unesc, span_map) = if q == b'"' {
+        unescape_json_with_spans(&mid_full)
+    } else {
+        unescape_single_with_spans(&mid_full)
+    };
+    let mut unesc_cache = BareLineCache::default();
+    let mut visited_memo = vec![0u8; mid_unesc.len() + 1];
+    let mut prev_case_c = None;
+
+    for (i, ms_opt) in mid_starts.iter().enumerate() {
+        let Some(ms) = *ms_opt else {
+            continue;
+        };
+        let u_start = map_raw_to_unesc(&span_map, ms);
+        if is_unesc_unblocked_memoized(
+            &mid_unesc,
+            &span_map,
+            u_start,
+            sub_mode,
+            depth + 1,
+            &mut unesc_cache,
+            &mut visited_memo,
+            &mut prev_case_c,
+        ) && try_accept(i, ms)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn flush_pending_bare(
+    pending_dq: &mut Vec<PendingBare>,
+    pending_sq: &mut Vec<PendingBare>,
+    input: &str,
+    mode: ScanMode,
+    depth: usize,
+    pos: &mut usize,
+    edits: &mut Vec<TextEdit>,
+) -> bool {
+    let mut accepted = false;
+    loop {
+        let flush_dq = pending_dq.last().is_some_and(|p| *pos >= p.inner_end);
+        let flush_sq = pending_sq.last().is_some_and(|p| *pos >= p.inner_end);
+        match (flush_dq, flush_sq) {
+            (false, false) => break,
+            (true, false) => {
+                accepted |=
+                    reconcile_bare_group(pending_dq, pending_sq, input, mode, depth, pos, edits);
+            }
+            (false, true) => {
+                accepted |=
+                    reconcile_bare_group(pending_sq, pending_dq, input, mode, depth, pos, edits);
+            }
+            (true, true) => {
+                if pending_dq.last().unwrap().inner_end <= pending_sq.last().unwrap().inner_end {
+                    accepted |= reconcile_bare_group(
+                        pending_dq, pending_sq, input, mode, depth, pos, edits,
+                    );
+                } else {
+                    accepted |= reconcile_bare_group(
+                        pending_sq, pending_dq, input, mode, depth, pos, edits,
+                    );
+                }
             }
         }
     }
-    let mut raw_cache = BareLineCache::default();
-    let mut raw_edits = Vec::new();
-    let (full_raw_blocker, _, _, max_skipped_end) = raw_cache.next_blocker_raw(
-        input,
-        inner_start,
-        q,
-        mode,
-        depth,
-        inner_end,
-        Some(&mut raw_edits),
-    );
-    if full_raw_blocker <= inner_end || max_skipped_end > inner_end || raw_edits.is_empty() {
-        return None;
-    }
-    let shifted_raw: Vec<TextEdit> = raw_edits
-        .into_iter()
-        .map(|e| TextEdit {
-            start: e.start - inner_start,
-            end: e.end - inner_start,
-            replacement: e.replacement,
-            preserve_trailing_sq_escape: e.preserve_trailing_sq_escape,
-            paired_dq_open: None,
-        })
-        .collect();
-    let mid_slice = apply_edits(&input[inner_start..inner_end], &shifted_raw);
-    let mut mid_cache = BareLineCache::default();
-    let mid_blocker = mid_cache.next_blocker(&mid_slice, 0, q, mode, depth, mid_slice.len());
-    if mid_blocker <= mid_slice.len() {
-        return None;
-    }
-    let tail_end = next_char_boundary(input, (inner_end + 2).min(input.len()));
-    let mid_for_scan = format!("{mid_slice}{}", &input[inner_end..tail_end]);
-    let mut mid_edits = Vec::new();
-    let next_pos = scan_paired_quote_span(
-        &mid_for_scan,
-        0,
-        mid_slice.len(),
-        q,
-        2,
-        reject_standalone,
-        depth,
-        &mut mid_edits,
-    );
-    if next_pos != mid_slice.len() + 2 {
-        return None;
-    }
-    let final_slice = apply_edits(&mid_slice, &mid_edits);
-    emit_edit_if_changed(input, inner_start, inner_end, &final_slice, edits);
-    Some(inner_end + 2)
+    accepted
 }
 
 fn expand_inline_secret_split_pos(input: &str, inner_start: usize, mut split_pos: usize) -> usize {
@@ -2476,7 +3005,13 @@ fn expand_inline_secret_split_pos(input: &str, inner_start: usize, mut split_pos
             ws_start -= 1;
         }
         let mut expanded = None;
-        for hdr in ["authorization:", "x-api-key:", "api-key:"] {
+        for hdr in [
+            "proxy-authorization:",
+            "x-authorization:",
+            "authorization:",
+            "x-api-key:",
+            "api-key:",
+        ] {
             if ws_start >= inner_start + hdr.len() {
                 let p_start = ws_start - hdr.len();
                 if input.is_char_boundary(p_start)
@@ -2531,6 +3066,35 @@ fn expand_inline_secret_split_pos(input: &str, inner_start: usize, mut split_pos
     split_pos
 }
 
+fn is_opp_quote_opener_in_span(input: &str, inner_start: usize, opp_pos: usize, opp_q: u8) -> bool {
+    let qchar = char::from(opp_q);
+    let mut opp_open = false;
+    let mut backslashes = 0usize;
+    for (rel, ch) in input[inner_start..=opp_pos].char_indices() {
+        let abs = inner_start + rel;
+        if ch == qchar && backslashes.is_multiple_of(2) {
+            if opp_open {
+                if abs == opp_pos {
+                    return false;
+                }
+                opp_open = false;
+            } else {
+                let opens = opp_q == b'"' || is_single_quote_opener(input, abs, false);
+                if abs == opp_pos {
+                    return opens;
+                }
+                opp_open = opens;
+            }
+        }
+        if ch == '\\' {
+            backslashes += 1;
+        } else {
+            backslashes = 0;
+        }
+    }
+    false
+}
+
 fn find_inline_secret_opp_quote_crossing(
     input: &str,
     inner_start: usize,
@@ -2544,6 +3108,9 @@ fn find_inline_secret_opp_quote_crossing(
         return None;
     }
     let opp_pos = inner_end - 1;
+    if !is_opp_quote_opener_in_span(input, inner_start, opp_pos, opp_q) {
+        return None;
+    }
     let raw_split_pos =
         match find_inline_secret_prefix_before_open_quote(input, inner_start, opp_pos)? {
             InlineQuotePrefix::SplitAt(p) | InlineQuotePrefix::BearerAfterApiKey(p) => p,
@@ -2554,11 +3121,43 @@ fn find_inline_secret_opp_quote_crossing(
     }
     let split_pos = expand_inline_secret_split_pos(input, inner_start, raw_split_pos);
     let mut split_edits = Vec::new();
-    redact_non_sensitive_key_inner(input, inner_start, split_pos, q, depth, &mut split_edits);
-    if split_edits.iter().any(|e| e.end >= split_pos) {
+    redact_non_sensitive_key_inner(
+        input,
+        inner_start,
+        split_pos,
+        q,
+        depth,
+        false,
+        &mut split_edits,
+    );
+    if split_edits
+        .iter()
+        .any(|e| e.end >= split_pos && e.from_unclosed_quote)
+    {
         return None;
     }
-    Some((split_pos, split_edits))
+    let touches_split = split_edits.iter().any(|e| e.end >= split_pos);
+    let mut outer_prefix_edits = false;
+    if !touches_split && split_pos < raw_split_pos {
+        let mut check_edits = Vec::new();
+        redact_non_sensitive_key_inner(
+            input,
+            split_pos,
+            opp_pos,
+            q,
+            depth,
+            false,
+            &mut check_edits,
+        );
+        outer_prefix_edits = !check_edits.is_empty();
+    }
+    if !touches_split && !outer_prefix_edits {
+        return Some((split_pos, split_edits));
+    }
+    let mut opp_edits = Vec::new();
+    redact_non_sensitive_key_inner(input, inner_start, opp_pos, q, depth, false, &mut opp_edits);
+    emit_edit_if_changed(input, opp_pos + 1, opp_end, "[REDACTED]", &mut opp_edits);
+    Some((opp_end + 1, opp_edits))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2577,6 +3176,7 @@ fn scan_paired_quote_span(
     } else {
         ScanMode::InsideSingleQuotedString
     };
+    let is_bare_escaped_sq = q == b'\'' && quote_len == 2;
     let prefix = if is_key_opener {
         Some(InlineQuotePrefix::SplitAt(inner_end))
     } else {
@@ -2594,10 +3194,12 @@ fn scan_paired_quote_span(
                 let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
                 push_mapped_edits(
                     raw_slice,
+                    &unesc,
                     inner_start,
                     &span_map,
                     sub_edits,
                     sub_mode,
+                    is_bare_escaped_sq,
                     edits,
                 );
             }
@@ -2615,10 +3217,12 @@ fn scan_paired_quote_span(
                 let mut mapped = Vec::with_capacity(sub_edits.len());
                 push_mapped_edits(
                     raw_slice,
+                    &unesc,
                     inner_start,
                     &span_map,
                     sub_edits,
                     sub_mode,
+                    is_bare_escaped_sq,
                     &mut mapped,
                 );
                 let covered = mapped
@@ -2647,10 +3251,12 @@ fn scan_paired_quote_span(
                 let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
                 push_mapped_edits(
                     raw_slice,
+                    &unesc,
                     inner_start,
                     &span_map,
                     sub_edits,
                     sub_mode,
+                    is_bare_escaped_sq,
                     edits,
                 );
             }
@@ -2738,7 +3344,10 @@ fn match_inline_secret_value_start(
             raw_val_start
         };
         let mut tok_start = val_start;
-        if field.eq_ignore_ascii_case("authorization") {
+        if field.eq_ignore_ascii_case("authorization")
+            || field.eq_ignore_ascii_case("proxy-authorization")
+            || field.eq_ignore_ascii_case("x-authorization")
+        {
             for scheme in ["bearer", "basic", "token"] {
                 if s.get(tok_start..tok_start + scheme.len())
                     .is_some_and(|sub| sub.eq_ignore_ascii_case(scheme))
@@ -2763,40 +3372,242 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
     let allow_newlines = mode != ScanMode::TopLevel;
     let mut pos = 0usize;
     let mut bare_cache = BareLineCache::default();
+    let mut pending_dq: Vec<PendingBare> = Vec::new();
+    let mut pending_sq: Vec<PendingBare> = Vec::new();
 
-    while pos < input.len() {
-        let b = bytes[pos];
+    loop {
+        while pos < input.len() {
+            flush_pending_bare(
+                &mut pending_dq,
+                &mut pending_sq,
+                input,
+                mode,
+                depth,
+                &mut pos,
+                &mut edits,
+            );
+            if pos >= input.len() {
+                break;
+            }
+            let b = bytes[pos];
 
-        // 1. Backslash escapes & bare escaped-JSON fragments across all modes
-        if b == b'\\' {
-            if pos + 1 < bytes.len() && bytes[pos + 1] == b'\\' {
-                pos += 2;
+            // 1. Backslash escapes & bare escaped-JSON fragments across all modes
+            if b == b'\\' {
+                if pos + 1 < bytes.len() && bytes[pos + 1] == b'\\' {
+                    pos += 2;
+                    continue;
+                }
+                if pos + 1 < bytes.len() && matches!(bytes[pos + 1], b'"' | b'\'') {
+                    let q = bytes[pos + 1];
+                    let inner_start = pos + 2;
+                    if let Some((inner_end, reject_standalone)) =
+                        bare_cache.next_strict_closer(input, inner_start, q, allow_newlines)
+                    {
+                        if let Some((colon_pos, key_unesc)) = find_colon_after_key(
+                            input,
+                            inner_end + 2,
+                            &input[inner_start..inner_end],
+                            q,
+                        ) {
+                            let val_start = skip_json_ws(input, colon_pos + 1);
+                            let crossed_newline =
+                                input[colon_pos + 1..val_start].contains(['\n', '\r']);
+                            if is_sensitive_field(&key_unesc) {
+                                if crossed_newline
+                                    && (starts_with_quoted_key_colon(input, val_start, b'"')
+                                        || starts_with_quoted_key_colon(input, val_start, b'\'')
+                                        || starts_with_bare_escaped_key_colon(input, val_start))
+                                {
+                                    pos = val_start;
+                                    continue;
+                                }
+                                let bs = bytes[val_start..]
+                                    .iter()
+                                    .take_while(|&&b| b == b'\\')
+                                    .count();
+                                if !bs.is_multiple_of(2)
+                                    && matches!(bytes.get(val_start + bs), Some(b'"' | b'\''))
+                                {
+                                    pos = redact_sensitive_bare_escaped_value(
+                                        input,
+                                        val_start,
+                                        bs,
+                                        mode,
+                                        depth,
+                                        &mut bare_cache,
+                                        &mut edits,
+                                    );
+                                    continue;
+                                }
+                                if matches!(bytes.get(val_start), Some(b'"' | b'\'')) {
+                                    pos = redact_sensitive_quoted_value(
+                                        input,
+                                        val_start,
+                                        mode,
+                                        depth,
+                                        &mut bare_cache,
+                                        &mut edits,
+                                    );
+                                    continue;
+                                }
+                                pos = val_start;
+                                continue;
+                            }
+                            // Non-sensitive bare escaped key: scan key inner text and, if value starts with `\"` or `\'`, scan it recursively
+                            redact_non_sensitive_key_inner(
+                                input,
+                                inner_start,
+                                inner_end,
+                                q,
+                                depth,
+                                q == b'\'',
+                                &mut edits,
+                            );
+                            if crossed_newline
+                                && (starts_with_quoted_key_colon(input, val_start, b'"')
+                                    || starts_with_quoted_key_colon(input, val_start, b'\'')
+                                    || starts_with_bare_escaped_key_colon(input, val_start))
+                            {
+                                pos = val_start;
+                                continue;
+                            }
+                            if bytes.get(val_start) == Some(&b'\\')
+                                && matches!(bytes.get(val_start + 1), Some(b'"' | b'\''))
+                            {
+                                let q_val = bytes[val_start + 1];
+                                let v_inner = val_start + 2;
+                                if let Some((v_end, v_reject)) = bare_cache.next_strict_closer(
+                                    input,
+                                    v_inner,
+                                    q_val,
+                                    allow_newlines,
+                                ) {
+                                    pos = scan_paired_quote_span(
+                                        input, v_inner, v_end, q_val, 2, v_reject, depth,
+                                        &mut edits,
+                                    );
+                                    continue;
+                                }
+                                let le = if allow_newlines {
+                                    input.len()
+                                } else {
+                                    input[v_inner..]
+                                        .find(['\n', '\r'])
+                                        .map_or(input.len(), |r| v_inner + r)
+                                };
+                                if depth < MAX_REDACTION_DEPTH && le > v_inner {
+                                    let sub_mode = if q_val == b'"' {
+                                        ScanMode::InsideJsonString
+                                    } else {
+                                        ScanMode::InsideSingleQuotedString
+                                    };
+                                    let raw_slice = &input[v_inner..le];
+                                    let (unesc, span_map) = if q_val == b'"' {
+                                        unescape_json_with_spans(raw_slice)
+                                    } else {
+                                        unescape_single_with_spans(raw_slice)
+                                    };
+                                    let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
+                                    let prev_len = edits.len();
+                                    push_mapped_edits(
+                                        raw_slice,
+                                        &unesc,
+                                        v_inner,
+                                        &span_map,
+                                        sub_edits,
+                                        sub_mode,
+                                        q_val == b'\'',
+                                        &mut edits,
+                                    );
+                                    mark_last_edit_unclosed(&mut edits, prev_len);
+                                }
+                                pos = le;
+                                continue;
+                            }
+                            pos = colon_pos + 1;
+                            continue;
+                        }
+                        // Standalone bare `\"...\"` or `\'...\'` without `:`: reject if blocked or opening key/secret
+                        let blocker =
+                            bare_cache.next_blocker(input, inner_start, q, mode, depth, inner_end);
+                        if inner_end < blocker {
+                            pos = scan_paired_quote_span(
+                                input,
+                                inner_start,
+                                inner_end,
+                                q,
+                                2,
+                                reject_standalone,
+                                depth,
+                                &mut edits,
+                            );
+                            continue;
+                        }
+                        if depth < MAX_REDACTION_DEPTH
+                            && input[inner_start..inner_end].contains('\\')
+                        {
+                            let entry = PendingBare {
+                                open_pos: pos,
+                                inner_start,
+                                inner_end,
+                                q,
+                                reject_standalone,
+                                edits_start_idx: edits.len(),
+                            };
+                            if q == b'"' {
+                                pending_dq.push(entry);
+                            } else {
+                                pending_sq.push(entry);
+                            }
+                        }
+                    }
+                    pos += 2;
+                    continue;
+                }
+                pos += 1;
                 continue;
             }
-            if pos + 1 < bytes.len() && matches!(bytes[pos + 1], b'"' | b'\'') {
-                let q = bytes[pos + 1];
-                let inner_start = pos + 2;
-                if let Some((inner_end, reject_standalone)) =
-                    bare_cache.next_strict_closer(input, inner_start, q, allow_newlines)
-                {
+
+            // 2 & 3. Unified double-quoted `"..."` and single-quoted `'...'` strings/KV across all modes
+            // (preserving prose apostrophes and `[REDACTED]'` boundaries)
+            let just_redacted = edits
+                .last()
+                .is_some_and(|e| e.end == pos && e.replacement.ends_with("[REDACTED]"));
+            if b == b'"' || (b == b'\'' && is_single_quote_opener(input, pos, just_redacted)) {
+                let inner_start = pos + 1;
+                let closed =
+                    bare_cache.find_closed_quote_cached(input, inner_start, b, allow_newlines);
+
+                if let Some(inner_end) = closed {
                     if let Some((colon_pos, key_unesc)) = find_colon_after_key(
                         input,
-                        inner_end + 2,
+                        inner_end + 1,
                         &input[inner_start..inner_end],
-                        q,
+                        b,
                     ) {
                         let val_start = skip_json_ws(input, colon_pos + 1);
                         let crossed_newline =
                             input[colon_pos + 1..val_start].contains(['\n', '\r']);
-                        if crossed_newline
-                            && (starts_with_quoted_key_colon(input, val_start, b'"')
-                                || starts_with_quoted_key_colon(input, val_start, b'\'')
-                                || starts_with_bare_escaped_key_colon(input, val_start))
-                        {
-                            pos = val_start;
-                            continue;
-                        }
                         if is_sensitive_field(&key_unesc) {
+                            if crossed_newline
+                                && (starts_with_quoted_key_colon(input, val_start, b'"')
+                                    || starts_with_quoted_key_colon(input, val_start, b'\'')
+                                    || starts_with_bare_escaped_key_colon(input, val_start))
+                            {
+                                pos = val_start;
+                                continue;
+                            }
+                            if matches!(bytes.get(val_start), Some(b'"' | b'\'')) {
+                                pos = redact_sensitive_quoted_value(
+                                    input,
+                                    val_start,
+                                    mode,
+                                    depth,
+                                    &mut bare_cache,
+                                    &mut edits,
+                                );
+                                continue;
+                            }
                             let bs = bytes[val_start..]
                                 .iter()
                                 .take_while(|&&b| b == b'\\')
@@ -2815,269 +3626,185 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                                 );
                                 continue;
                             }
-                            if matches!(bytes.get(val_start), Some(b'"' | b'\'')) {
-                                pos = redact_sensitive_quoted_value(
-                                    input,
-                                    val_start,
-                                    mode,
-                                    depth,
-                                    &mut bare_cache,
-                                    &mut edits,
-                                );
-                                continue;
-                            }
                             pos = val_start;
                             continue;
                         }
-                        // Non-sensitive bare escaped key: scan key inner text and, if value starts with `\"` or `\'`, scan it recursively
                         redact_non_sensitive_key_inner(
                             input,
                             inner_start,
                             inner_end,
-                            q,
+                            b,
                             depth,
+                            false,
                             &mut edits,
                         );
-                        if bytes.get(val_start) == Some(&b'\\')
-                            && matches!(bytes.get(val_start + 1), Some(b'"' | b'\''))
+                        if crossed_newline
+                            && (starts_with_quoted_key_colon(input, val_start, b'"')
+                                || starts_with_quoted_key_colon(input, val_start, b'\'')
+                                || starts_with_bare_escaped_key_colon(input, val_start))
                         {
-                            let q_val = bytes[val_start + 1];
-                            let v_inner = val_start + 2;
-                            if let Some((v_end, v_reject)) =
-                                bare_cache.next_strict_closer(input, v_inner, q_val, allow_newlines)
-                            {
-                                pos = scan_paired_quote_span(
-                                    input, v_inner, v_end, q_val, 2, v_reject, depth, &mut edits,
-                                );
-                                continue;
-                            }
-                            let le = if allow_newlines {
-                                input.len()
-                            } else {
-                                input[v_inner..]
-                                    .find(['\n', '\r'])
-                                    .map_or(input.len(), |r| v_inner + r)
-                            };
-                            if depth < MAX_REDACTION_DEPTH && le > v_inner {
-                                let sub_mode = if q_val == b'"' {
-                                    ScanMode::InsideJsonString
-                                } else {
-                                    ScanMode::InsideSingleQuotedString
-                                };
-                                let raw_slice = &input[v_inner..le];
-                                let (unesc, span_map) = if q_val == b'"' {
-                                    unescape_json_with_spans(raw_slice)
-                                } else {
-                                    unescape_single_with_spans(raw_slice)
-                                };
-                                let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
-                                push_mapped_edits(
-                                    raw_slice, v_inner, &span_map, sub_edits, sub_mode, &mut edits,
-                                );
-                            }
-                            pos = le;
+                            pos = val_start;
                             continue;
                         }
                         pos = colon_pos + 1;
                         continue;
                     }
-                    // Standalone bare `\"...\"` or `\'...\'` without `:`: reject if blocked or opening key/secret
-                    let blocker =
-                        bare_cache.next_blocker(input, inner_start, q, mode, depth, inner_end);
-                    if inner_end < blocker {
-                        pos = scan_paired_quote_span(
+                    let is_key_opener = starts_with_quoted_key_colon(input, inner_end, b);
+                    if !is_key_opener
+                        && let Some((split_pos, split_edits)) =
+                            find_inline_secret_opp_quote_crossing(
+                                input,
+                                inner_start,
+                                inner_end,
+                                b,
+                                depth,
+                                &mut bare_cache,
+                            )
+                    {
+                        edits.extend(split_edits);
+                        pos = split_pos;
+                        continue;
+                    }
+                    pos = scan_paired_quote_span(
+                        input,
+                        inner_start,
+                        inner_end,
+                        b,
+                        1,
+                        is_key_opener,
+                        depth,
+                        &mut edits,
+                    );
+                    continue;
+                }
+                if b == b'"' {
+                    // Truncated `"` with no closing `"` (on current line at TopLevel, or to EOF in nested modes)
+                    let trunc_end = if allow_newlines {
+                        input.len()
+                    } else {
+                        input[inner_start..]
+                            .find(['\n', '\r'])
+                            .map_or(input.len(), |r| inner_start + r)
+                    };
+                    let mut handled_by_pending = false;
+                    while let Some(e_min) = [pending_dq.last(), pending_sq.last()]
+                        .into_iter()
+                        .flatten()
+                        .map(|p| p.inner_end)
+                        .filter(|&e_min| e_min < trunc_end)
+                        .min()
+                    {
+                        let saved_edits_len = edits.len();
+                        if depth < MAX_REDACTION_DEPTH && e_min > inner_start {
+                            let raw_slice = &input[inner_start..e_min];
+                            let (unesc, span_map) = unescape_json_with_spans(raw_slice);
+                            let sub_edits =
+                                redact_level(&unesc, ScanMode::InsideJsonString, depth + 1);
+                            push_mapped_edits(
+                                raw_slice,
+                                &unesc,
+                                inner_start,
+                                &span_map,
+                                sub_edits,
+                                ScanMode::InsideJsonString,
+                                false,
+                                &mut edits,
+                            );
+                        }
+                        let mut probe_pos = e_min;
+                        if flush_pending_bare(
+                            &mut pending_dq,
+                            &mut pending_sq,
                             input,
-                            inner_start,
-                            inner_end,
-                            q,
-                            2,
-                            reject_standalone,
+                            mode,
                             depth,
+                            &mut probe_pos,
+                            &mut edits,
+                        ) {
+                            pos = probe_pos;
+                            handled_by_pending = true;
+                            break;
+                        }
+                        edits.truncate(saved_edits_len);
+                    }
+                    if handled_by_pending {
+                        continue;
+                    }
+                    if depth < MAX_REDACTION_DEPTH && trunc_end > inner_start {
+                        let raw_slice = &input[inner_start..trunc_end];
+                        let (unesc, span_map) = unescape_json_with_spans(raw_slice);
+                        let sub_edits = redact_level(&unesc, ScanMode::InsideJsonString, depth + 1);
+                        let prev_len = edits.len();
+                        push_mapped_edits(
+                            raw_slice,
+                            &unesc,
+                            inner_start,
+                            &span_map,
+                            sub_edits,
+                            ScanMode::InsideJsonString,
+                            false,
                             &mut edits,
                         );
-                        continue;
+                        mark_last_edit_unclosed(&mut edits, prev_len);
                     }
-                    if let Some(next_pos) = try_reconcile_rejected_bare_span(
-                        input,
-                        inner_start,
-                        inner_end,
-                        q,
-                        mode,
-                        reject_standalone,
-                        depth,
-                        blocker,
-                        &mut bare_cache,
-                        &mut edits,
-                    ) {
-                        pos = next_pos;
-                        continue;
-                    }
-                }
-                pos += 2;
-                continue;
-            }
-            pos += 1;
-            continue;
-        }
-
-        // 2 & 3. Unified double-quoted `"..."` and single-quoted `'...'` strings/KV across all modes
-        // (preserving prose apostrophes and `[REDACTED]'` boundaries)
-        let just_redacted = edits
-            .last()
-            .is_some_and(|e| e.end == pos && e.replacement.ends_with("[REDACTED]"));
-        if b == b'"' || (b == b'\'' && is_single_quote_opener(input, pos, just_redacted)) {
-            let inner_start = pos + 1;
-            let closed = bare_cache.find_closed_quote_cached(input, inner_start, b, allow_newlines);
-
-            if let Some(inner_end) = closed {
-                if let Some((colon_pos, key_unesc)) =
-                    find_colon_after_key(input, inner_end + 1, &input[inner_start..inner_end], b)
-                {
-                    let val_start = skip_json_ws(input, colon_pos + 1);
-                    let crossed_newline = input[colon_pos + 1..val_start].contains(['\n', '\r']);
-                    if crossed_newline
-                        && (starts_with_quoted_key_colon(input, val_start, b'"')
-                            || starts_with_quoted_key_colon(input, val_start, b'\'')
-                            || starts_with_bare_escaped_key_colon(input, val_start))
-                    {
-                        pos = val_start;
-                        continue;
-                    }
-                    if is_sensitive_field(&key_unesc) {
-                        if matches!(bytes.get(val_start), Some(b'"' | b'\'')) {
-                            pos = redact_sensitive_quoted_value(
-                                input,
-                                val_start,
-                                mode,
-                                depth,
-                                &mut bare_cache,
-                                &mut edits,
-                            );
-                            continue;
-                        }
-                        let bs = bytes[val_start..]
-                            .iter()
-                            .take_while(|&&b| b == b'\\')
-                            .count();
-                        if !bs.is_multiple_of(2)
-                            && matches!(bytes.get(val_start + bs), Some(b'"' | b'\''))
-                        {
-                            pos = redact_sensitive_bare_escaped_value(
-                                input,
-                                val_start,
-                                bs,
-                                mode,
-                                depth,
-                                &mut bare_cache,
-                                &mut edits,
-                            );
-                            continue;
-                        }
-                        pos = val_start;
-                        continue;
-                    }
-                    redact_non_sensitive_key_inner(
-                        input,
-                        inner_start,
-                        inner_end,
-                        b,
-                        depth,
-                        &mut edits,
-                    );
-                    pos = colon_pos + 1;
+                    pos = trunc_end.max(inner_start);
                     continue;
                 }
-                let is_key_opener = starts_with_quoted_key_colon(input, inner_end, b);
-                if !is_key_opener
-                    && let Some((split_pos, split_edits)) = find_inline_secret_opp_quote_crossing(
-                        input,
-                        inner_start,
-                        inner_end,
-                        b,
-                        depth,
-                        &mut bare_cache,
-                    )
-                {
-                    edits.extend(split_edits);
-                    pos = split_pos;
-                    continue;
-                }
-                pos = scan_paired_quote_span(
-                    input,
-                    inner_start,
-                    inner_end,
-                    b,
-                    1,
-                    is_key_opener,
-                    depth,
-                    &mut edits,
-                );
-                continue;
-            }
-            if b == b'"' {
-                // Truncated `"` with no closing `"` (on current line at TopLevel, or to EOF in nested modes)
-                let trunc_end = if allow_newlines {
-                    input.len()
-                } else {
-                    input[inner_start..]
-                        .find(['\n', '\r'])
-                        .map_or(input.len(), |r| inner_start + r)
-                };
-                if depth < MAX_REDACTION_DEPTH && trunc_end > inner_start {
-                    let raw_slice = &input[inner_start..trunc_end];
-                    let (unesc, span_map) = unescape_json_with_spans(raw_slice);
-                    let sub_edits = redact_level(&unesc, ScanMode::InsideJsonString, depth + 1);
-                    push_mapped_edits(
-                        raw_slice,
-                        inner_start,
-                        &span_map,
-                        sub_edits,
-                        ScanMode::InsideJsonString,
-                        &mut edits,
-                    );
-                }
-                pos = trunc_end.max(inner_start);
-                continue;
-            }
-            pos += 1;
-            continue;
-        }
-
-        // 4. Inline Security Constructs
-        // 4a. `v1.<seg1>.<seg2>.<seg3>` encrypted envelope
-        if b == b'v'
-            && let Some(next_pos) = scan_v1_envelope(input, pos, mode, &mut edits)
-        {
-            pos = next_pos;
-            continue;
-        }
-
-        // 4b–4e. `Authorization:`, `X-API-Key:`/`API-Key:`, `Bearer `, `<sensitive_field>=`
-        if let Some((tok_start, quoted_kv_delims)) =
-            match_inline_secret_value_start(input, pos, allow_newlines)
-        {
-            let (next_pos, _) = redact_token_at_span(
-                input,
-                tok_start,
-                mode,
-                quoted_kv_delims,
-                depth,
-                None,
-                &mut bare_cache,
-                Some(&mut edits),
-            );
-            pos = next_pos;
-            continue;
-        }
-
-        // 5. Advance past current ASCII identifier `[A-Za-z0-9_]+` or 1 UTF-8 char
-        if b.is_ascii_alphanumeric() || b == b'_' {
-            pos += 1;
-            while pos < bytes.len() && (bytes[pos].is_ascii_alphanumeric() || bytes[pos] == b'_') {
                 pos += 1;
+                continue;
             }
-        } else {
-            pos = next_char_boundary(input, pos);
+
+            // 4. Inline Security Constructs
+            // 4a. `v1.<seg1>.<seg2>.<seg3>` encrypted envelope
+            if b == b'v'
+                && let Some(next_pos) = scan_v1_envelope(input, pos, mode, &mut edits)
+            {
+                pos = next_pos;
+                continue;
+            }
+
+            // 4b–4e. `Authorization:`, `X-API-Key:`/`API-Key:`, `Bearer `, `<sensitive_field>=`
+            if let Some((tok_start, quoted_kv_delims)) =
+                match_inline_secret_value_start(input, pos, allow_newlines)
+            {
+                let (next_pos, _) = redact_token_at_span(
+                    input,
+                    tok_start,
+                    mode,
+                    quoted_kv_delims,
+                    depth,
+                    None,
+                    &mut bare_cache,
+                    Some(&mut edits),
+                );
+                pos = next_pos;
+                continue;
+            }
+
+            // 5. Advance past current ASCII identifier `[A-Za-z0-9_]+` or 1 UTF-8 char
+            if b.is_ascii_alphanumeric() || b == b'_' {
+                pos += 1;
+                while pos < bytes.len()
+                    && (bytes[pos].is_ascii_alphanumeric() || bytes[pos] == b'_')
+                {
+                    pos += 1;
+                }
+            } else {
+                pos = next_char_boundary(input, pos);
+            }
+        }
+
+        flush_pending_bare(
+            &mut pending_dq,
+            &mut pending_sq,
+            input,
+            mode,
+            depth,
+            &mut pos,
+            &mut edits,
+        );
+        if pos >= input.len() {
+            break;
         }
     }
 

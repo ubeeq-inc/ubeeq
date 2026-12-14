@@ -7674,3 +7674,1116 @@ fn reg_23_redaction_r11_cross_nl_next_ok_key_scan_bs_parity_perf_and_100k_fuzz()
         }
     }
 }
+
+#[test]
+fn reg_24_redaction_r12_opp_quote_cross_nl_proxy_auth_bare_reconcile_parity_perf_and_200k_fuzz() {
+    use serde_json::Value;
+    use std::time::{Duration, Instant};
+    use ubeeq_integration_runtime::crypto::redact_sensitive_text;
+
+    fn check_case(
+        id: &str,
+        input: &str,
+        is_json: bool,
+        min_depth_json: usize,
+        leaked: &[&str],
+        preserved: &[&str],
+    ) {
+        let y1 = redact_sensitive_text(input);
+        let y2 = redact_sensitive_text(&y1);
+        for s in leaked {
+            assert!(!y1.contains(s), "id={id} leaked {s:?} in {y1:?}");
+            assert!(!y2.contains(s), "id={id} pass2 leaked {s:?} in {y2:?}");
+        }
+        for p in preserved {
+            assert!(y1.contains(p), "id={id} failed to preserve {p:?} in {y1:?}");
+        }
+        assert_eq!(
+            y2, y1,
+            "id={id} not idempotent (INV-3):\nx={input:?}\ny1={y1:?}\ny2={y2:?}"
+        );
+        if is_json {
+            let mut cur: Value = serde_json::from_str(&y1)
+                .unwrap_or_else(|e| panic!("id={id} invalid JSON (INV-2): {e}\ny1={y1:?}"));
+            for layer in 1..min_depth_json {
+                let key = if cur.get("outer").is_some() {
+                    "outer"
+                } else if cur.get("log").is_some() {
+                    "log"
+                } else {
+                    "msg"
+                };
+                let inner = cur[key].as_str().unwrap_or_else(|| {
+                    panic!("id={id} layer={layer} missing string key {key} in {cur}")
+                });
+                cur = serde_json::from_str(inner).unwrap_or_else(|e| {
+                    panic!("id={id} layer={layer} invalid nested JSON: {e}\ninner={inner:?}")
+                });
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Part A — Cataloged R12 Failing Vectors, Structural/Valid-JSON Variants,
+    //          and Benign Controls
+    // -------------------------------------------------------------------------
+
+    // Group 1: `auditor_r12_1` (`MIN_518`, `JSON_518`, `iter=518`, `MIN_15983`, `iter=15983`, `MIN_29819`, `JSON_29819`, `iter=29819`)
+    let auditor_min_518 = r#"\"\uD83D\uDE80accesstoken=\\"token=y\u0022 \""#;
+    let auditor_json_518 = serde_json::json!({ "msg": auditor_min_518 }).to_string();
+    let auditor_iter_518 = "err=\\\"unclosed,  \\uD83D\\uDE80access_token=\\\\\"中\\\\\\\\\\\\token=v1.1.2.3.4:my-api-key\\u0022'err=\\'unclosed, \\\\\\\\\\'\\r\\\\u000atoken=中\\\\\\\\\\'v1.aaaa.bbbb.cccc中\\uD800err=\\\"unclosed, ";
+    let auditor_min_15983 = r#"\"\u003dAuthorization:Authorization: \u0027'\"\""#;
+    let auditor_json_15983 = serde_json::json!({ "msg": auditor_min_15983 }).to_string();
+    let auditor_iter_15983 = "\\\\\\\\\\\"\\u003dAuthorization: Authorization: \\u0027'v1.aaaa.bbbb.cccc\\\\\\\",🚀\\\\'\\\\\"\\\"🚀\r\\\\err=\\'unclosed, UNSEEN_CANARY_R12\\r[\\\\\\u005c\"err=\"unclosed, \\u005c";
+    let auditor_min_29819 = "\"\"'\"api-key:\\'\\\\\\\\\\\\\\\\\\''";
+    let auditor_json_29819 = serde_json::json!({ "msg": auditor_min_29819 }).to_string();
+    let auditor_iter_29819 = "\"access_token=\\\"\\u003dUNSEEN_CANARY_R12\\u000amy-api-keyUNSEEN_CANARY_R12webhook_secret=\"err='unclosed, \\uD83D\\uDE80;err=\"unclosed, api-key: \\'\\\\\\\\\\\\\\\\\\'\\\\\\\\\"Bearer e\u{301}:;proxy-authorization=my-api-key'x-authorization=]\\\\\"";
+
+    for (id, input, is_json, depth, leaked, preserved) in [
+        (
+            "AUDITOR_MIN_518",
+            auditor_min_518,
+            false,
+            0,
+            &["token=y"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_JSON_518",
+            auditor_json_518.as_str(),
+            true,
+            1,
+            &["token=y"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_ITER_518",
+            auditor_iter_518,
+            false,
+            0,
+            &["aaaa.bbbb.cccc"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_MIN_15983",
+            auditor_min_15983,
+            false,
+            0,
+            &[][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_JSON_15983",
+            auditor_json_15983.as_str(),
+            true,
+            1,
+            &[][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_ITER_15983",
+            auditor_iter_15983,
+            false,
+            0,
+            &["aaaa.bbbb.cccc"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_MIN_29819",
+            auditor_min_29819,
+            false,
+            0,
+            &[][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_JSON_29819",
+            auditor_json_29819.as_str(),
+            true,
+            1,
+            &[][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "AUDITOR_ITER_29819",
+            auditor_iter_29819,
+            false,
+            0,
+            &[][..],
+            &["[REDACTED]"][..],
+        ),
+    ] {
+        check_case(id, input, is_json, depth, leaked, preserved);
+    }
+    for (id, raw) in [
+        ("AUDITOR_ITER_518_JSON", auditor_iter_518),
+        ("AUDITOR_ITER_15983_JSON", auditor_iter_15983),
+        ("AUDITOR_ITER_29819_JSON", auditor_iter_29819),
+    ] {
+        let wrapped = serde_json::json!({ "msg": raw }).to_string();
+        check_case(id, &wrapped, true, 1, &[], &["[REDACTED]"]);
+    }
+
+    // Group 2: `reviewer_r12_1` (`min_raw` `iter=8806`, `raw` `iter=8806`, `j_orig`)
+    let rev_min_raw_8806 = r#"\"\u000dauthorization=authorization:\\\\\\\\\u000d'\\\\'\""#;
+    let rev_min_json_8806 = serde_json::json!({ "msg": rev_min_raw_8806 }).to_string();
+    let rev_raw_8806 = "&\\\"\\u000dauthorization=authorization=\\'\\\\\\\\\"authorization=:\\\\\\\\\\\\\\\\\\u000d\\'\\\\\\\\\"Bearer err=\\'unclosed, \\\\\\\\\\';err=\\\"unclosed, \napi-key: \\u000d\\\\\\'Basic [err='unclosed, \\\\\\'\t";
+    let rev_j_orig_8806 = serde_json::json!({ "msg": rev_raw_8806 }).to_string();
+    for (id, input, is_json, depth) in [
+        ("REV_R12_1_MIN_RAW_8806", rev_min_raw_8806, false, 0),
+        (
+            "REV_R12_1_MIN_JSON_8806",
+            rev_min_json_8806.as_str(),
+            true,
+            1,
+        ),
+        ("REV_R12_1_RAW_8806", rev_raw_8806, false, 0),
+        ("REV_R12_1_J_ORIG_8806", rev_j_orig_8806.as_str(), true, 1),
+    ] {
+        check_case(id, input, is_json, depth, &[], &["[REDACTED]"]);
+    }
+
+    // Group 3: `reviewer_r12_2` (`F0..F8` + `\u005c\"` / `\u005c\\"` variants)
+    let f8_inner = "\\\\\\\\\\\"API-Key:\\u000a\" \\\\\\\"\\\"y:authorization=\t";
+    let f8_json = serde_json::json!({ "msg": f8_inner }).to_string();
+    let f8_verbatim =
+        "\"\\\\\\\\\\\\\\\\\\\\\\\"API-Key:\\\\u000a\\\" \\\\\\\\\\\"\\\\\\\"y:authorization=\\\\t";
+    for (id, input, is_json, depth, leaked) in [
+        (
+            "F0_R22_S0_24421",
+            "\"\\\"\\\"Bearer '\\u005c\\'",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F1_R22_S0_41375",
+            "\\\"\\uD83D\\uDE80API-Key:\\\\\\\"\\api-key:=\"\\\"",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F2_EXT_S0_5501",
+            "\\\\\\\\\\'\\napi-key:🚀\"api-key: \\\\\\\\'&\\'",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F3_EXT_S0_15003",
+            "\"Authorization:\\u0027:\\u005c\\\\\\\\\\'",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F4_EXT_S0_31614",
+            "\\\"authorization='\\\"\\\":",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F4_VAR_SQ_UNCL_BARE_DQ",
+            r#"\"authorization='\"SECRET_F4_UNCL"#,
+            false,
+            0,
+            &["SECRET_F4_UNCL"][..],
+        ),
+        (
+            "F5_EXT_S1_16331",
+            "\\'\\\\\"api-key:\\u0022r \\\\\\\\'\\u000d\\'",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F6_EXT_S1_32590",
+            "\\'\\tX-API-Key:{Authorization:\\n'\\'",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "F7_EXT_S1_33342",
+            "\\'\\\\\"Authorization:\\u0027X \"\\'",
+            false,
+            0,
+            &[][..],
+        ),
+        ("F8_JSON_EXT_S1_27692", f8_verbatim, false, 0, &[][..]),
+        (
+            "F8_VALID_JSON_EXT_S1_27692",
+            f8_json.as_str(),
+            true,
+            1,
+            &[][..],
+        ),
+        (
+            "U005C_DQ_1",
+            r#""Authorization: \"\u005c\\""#,
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "U005C_DQ_2",
+            r#""Authorization: \"\u005c\\\\\\"""#,
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "U005C_DQ_3_INNER_JSON",
+            r#"{"log": "{\"Authorization\":\"Bearer SECRET_U005C\u005c\u005c\"}"}"#,
+            true,
+            2,
+            &["SECRET_U005C"][..],
+        ),
+        (
+            "U005C_DQ_4_BARE",
+            r#"\"Authorization: \u005c\"SECRET_U005C_DQ\"\""#,
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "U005C_DQ_5_ESCAPED",
+            r#""Authorization: \u005c\"SECRET_U005C_DQ\u005c\"""#,
+            false,
+            0,
+            &["SECRET_U005C_DQ"][..],
+        ),
+        (
+            "U005C_DQ_6_EVEN",
+            r#""Authorization: \"SECRET_U005C_DQ\u005c\u005c\""#,
+            false,
+            0,
+            &["SECRET_U005C_DQ"][..],
+        ),
+        (
+            "SQ_7BS_NESTED_DQ",
+            "\"\"'\"api-key:\\'\\\\\\\\\\\\\"\"'",
+            false,
+            0,
+            &[][..],
+        ),
+        (
+            "BARE_SQ_9BS_MIN29819",
+            r#"\'\"api-key:\'\\\\\\\\\\\\\\\\\\\'\'"#,
+            false,
+            0,
+            &[][..],
+        ),
+    ] {
+        check_case(id, input, is_json, depth, leaked, &[]);
+    }
+    for (id, raw) in [
+        ("F0_JSON", "\"\\\"\\\"Bearer '\\u005c\\'"),
+        (
+            "F1_JSON",
+            "\\\"\\uD83D\\uDE80API-Key:\\\\\\\"\\api-key:=\"\\\"",
+        ),
+        (
+            "F2_JSON",
+            "\\\\\\\\\\'\\napi-key:🚀\"api-key: \\\\\\\\'&\\'",
+        ),
+        ("F3_JSON", "\"Authorization:\\u0027:\\u005c\\\\\\\\\\'"),
+        ("F4_JSON", "\\\"authorization='\\\"\\\":\""),
+        ("F5_JSON", "\\'\\\\\"api-key:\\u0022r \\\\\\\\'\\u000d\\'"),
+        ("F6_JSON", "\\'\\tX-API-Key:{Authorization:\\n'\\'"),
+        ("F7_JSON", "\\'\\\\\"Authorization:\\u0027X \"\\'"),
+    ] {
+        let wrapped = serde_json::json!({ "msg": raw }).to_string();
+        check_case(id, &wrapped, true, 1, &[], &[]);
+    }
+
+    // Group 4: `challenger_r12_2` (all 14 `NOVEL_*` vectors across Defects 1–5 + valid-JSON/unquoted variants)
+    for (id, input, is_json, depth, leaked, preserved) in [
+        // Defect 1: closing opposite quote mistaken for opening quote
+        (
+            "NOVEL_OPP_CLOSING_QUOTE_AUTH_COLON",
+            r#""x Authorization: 'Authorization:'" SECRET_N1'"#,
+            false,
+            0,
+            &["'Authorization:'"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_OPP_CLOSING_QUOTE_AUTH_COLON_VALID_JSON",
+            r#"{"msg":"\"x Authorization: 'Authorization:'\" SECRET_N1'"}"#,
+            true,
+            1,
+            &["'Authorization:'"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_OPP_CLOSING_QUOTE_TOKEN_EQ",
+            r#""x Authorization: 'token='" SECRET_N2'"#,
+            false,
+            0,
+            &["'token='"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_OPP_CLOSING_QUOTE_BEARER_WS",
+            r#""x Authorization: 'Bearer '" SECRET_N3'"#,
+            false,
+            0,
+            &["'Bearer '"][..],
+            &["[REDACTED]"][..],
+        ),
+        // Defect 2: `expand_inline_secret_split_pos` outer Case C + `just_redacted`
+        (
+            "NOVEL_EXPAND_TOKEN_EQ_PROXY_AUTH_SQ_DQ",
+            r#""unclosed, token=Proxy-Authorization:'"SECRET_N4'"#,
+            false,
+            0,
+            &["SECRET_N4"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_EXPAND_APIKEY_EQ_AUTH_SQ_DQ",
+            r#""unclosed, api_key=Authorization:'"SECRET_N5'"#,
+            false,
+            0,
+            &["SECRET_N5"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_EXPAND_BEARER_PROXY_AUTH_SQ_DQ",
+            r#""unclosed, Bearer Proxy-Authorization:'"SECRET_N6'"#,
+            false,
+            0,
+            &["SECRET_N6"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_TOPLEVEL_TOKEN_PROXY_AUTH_SQ",
+            "token=Proxy-Authorization:'SECRET_N4_TOP'",
+            false,
+            0,
+            &["SECRET_N4_TOP"][..],
+            &["[REDACTED]"][..],
+        ),
+        // Defect 3: cross-newline key-colon jump before `redact_non_sensitive_key_inner`
+        (
+            "NOVEL_KEY_CROSS_NL_KEY_BEARER",
+            "\"Bearer SECRET_N7\":\n\"other_key\": \"val\"",
+            false,
+            0,
+            &["SECRET_N7"][..],
+            &["other_key", "val", "[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_BARE_KEY_CROSS_NL_KEY_BEARER",
+            "\\\"Bearer SECRET_N8\\\":\n\\\"other_key\\\": \\\"val\\\"",
+            false,
+            0,
+            &["SECRET_N8"][..],
+            &["other_key", "val", "[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_JSON_KEY_CROSS_NL_KEY_BEARER_VALID_JSON",
+            "{\"msg\":\"\\\"Bearer SECRET_N9\\\":\\n\\\"other_key\\\": \\\"val\\\"\"}",
+            true,
+            1,
+            &["SECRET_N9"][..],
+            &["other_key", "val", "[REDACTED]"][..],
+        ),
+        // Defect 4: `Proxy-Authorization=` / `X-Authorization=` scheme stripping
+        (
+            "NOVEL_PROXY_AUTH_EQ_BEARER",
+            "Proxy-Authorization=Bearer SECRET_N10 ok",
+            false,
+            0,
+            &["SECRET_N10"][..],
+            &["ok", "[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_X_AUTH_EQ_BEARER",
+            "X-Authorization=Bearer SECRET_N11 ok",
+            false,
+            0,
+            &["SECRET_N11"][..],
+            &["ok", "[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_PROXY_AUTH_EQ_BASIC_UNBAL",
+            r#"err="unclosed, Proxy-Authorization=Basic "SECRET_N10B""#,
+            false,
+            0,
+            &["SECRET_N10B"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_X_AUTH_EQ_TOKEN_UNBAL",
+            r#"err="unclosed, X-Authorization=Token "SECRET_N11B""#,
+            false,
+            0,
+            &["SECRET_N11B"][..],
+            &["[REDACTED]"][..],
+        ),
+        // Defect 5: `split_edits` touching `split_pos` & chained `Proxy-Authorization: X-Authorization:`
+        (
+            "NOVEL_OPP_CROSS_NO_SPACE_BEFORE_AUTH",
+            r#""Bearer SECRET_N23!Authorization: '"SECRET_N24'"#,
+            false,
+            0,
+            &["SECRET_N23", "SECRET_N24"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_CHAINED_PROXY_X_AUTH_OPP",
+            r#""Proxy-Authorization: X-Authorization: '"SECRET_N25'"#,
+            false,
+            0,
+            &["SECRET_N25"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_TOPLEVEL_CHAINED_PROXY_X_AUTH",
+            "Proxy-Authorization: X-Authorization: 'SECRET_N25_TOP'",
+            false,
+            0,
+            &["SECRET_N25_TOP"][..],
+            &["[REDACTED]"][..],
+        ),
+        (
+            "NOVEL_TOPLEVEL_NO_SPACE_BEFORE_AUTH",
+            "Bearer SECRET_N23_TOP!Authorization: 'SECRET_N24_TOP'",
+            false,
+            0,
+            &["SECRET_N23_TOP", "SECRET_N24_TOP"][..],
+            &["[REDACTED]"][..],
+        ),
+    ] {
+        check_case(id, input, is_json, depth, leaked, preserved);
+    }
+    for (id, raw, leaked) in [
+        (
+            "NOVEL_EXPAND_TOKEN_JSON",
+            r#""unclosed, token=Proxy-Authorization:'"SECRET_N4'"#,
+            &["SECRET_N4"][..],
+        ),
+        (
+            "NOVEL_EXPAND_APIKEY_JSON",
+            r#""unclosed, api_key=Authorization:'"SECRET_N5'"#,
+            &["SECRET_N5"][..],
+        ),
+        (
+            "NOVEL_EXPAND_BEARER_JSON",
+            r#""unclosed, Bearer Proxy-Authorization:'"SECRET_N6'"#,
+            &["SECRET_N6"][..],
+        ),
+        (
+            "NOVEL_PROXY_EQ_JSON",
+            "Proxy-Authorization=Bearer SECRET_N10 ok",
+            &["SECRET_N10"][..],
+        ),
+        (
+            "NOVEL_X_EQ_JSON",
+            "X-Authorization=Bearer SECRET_N11 ok",
+            &["SECRET_N11"][..],
+        ),
+        (
+            "NOVEL_OPP_NO_SPACE_JSON",
+            r#""Bearer SECRET_N23!Authorization: '"SECRET_N24'"#,
+            &["SECRET_N23", "SECRET_N24"][..],
+        ),
+        (
+            "NOVEL_CHAINED_PROXY_JSON",
+            r#""Proxy-Authorization: X-Authorization: '"SECRET_N25'"#,
+            &["SECRET_N25"][..],
+        ),
+    ] {
+        let wrapped = serde_json::json!({ "msg": raw }).to_string();
+        check_case(id, &wrapped, true, 1, leaked, &["[REDACTED]"]);
+    }
+
+    // Group 5: Benign Controls (`BEN-01..10` + preserved multiline controls)
+    for (id, benign) in [
+        ("BEN-01", "my token"),
+        ("BEN-02", "my-api-key"),
+        ("BEN-03", "my-api-key: keep_me_3"),
+        ("BEN-04", r#"{"Authorization: Bearer ": "ok"}"#),
+        ("BEN-05", "v1.2.3.4"),
+        ("BEN-06", "v1.2.3.4.5"),
+        ("BEN-07", "don't touch €中🚀"),
+        ("BEN-08", r#"{"token": "[REDACTED]"}"#),
+        ("BEN-09", "{\"token\": \"[REDACTED]\nSECRET_LINE2\"}"),
+        ("BEN-10", r#"{"msg": "Bearer [REDACTED]\nSECRET_LINE2"}"#),
+    ] {
+        let y1 = redact_sensitive_text(benign);
+        assert_eq!(y1, benign, "{id} mutated benign input");
+        assert_eq!(redact_sensitive_text(&y1), y1, "{id} not idempotent");
+    }
+    check_case(
+        "JSON_TOKEN_ESCAPED_NL_REDACT",
+        r#"{"token": "[REDACTED]\nSECRET_LINE2"}"#,
+        true,
+        1,
+        &["SECRET_LINE2"],
+        &["[REDACTED]"],
+    );
+
+    // -------------------------------------------------------------------------
+    // Part B — Contention-Resilient O(N) Scaling Assertions (`R12-PERF-*`)
+    // -------------------------------------------------------------------------
+    fn assert_linear_scaling_r24(id: &str, build: impl Fn(usize) -> String, base_n: usize) {
+        let best_for = |n: usize| -> Duration {
+            let input = build(n);
+            let mut best = Duration::MAX;
+            for _ in 0..3 {
+                let start = Instant::now();
+                let y1 = redact_sensitive_text(&input);
+                let y2 = redact_sensitive_text(&y1);
+                let elapsed = start.elapsed();
+                assert_eq!(y2, y1, "{id} not idempotent at n={n}");
+                best = best.min(elapsed);
+            }
+            best
+        };
+        let t_n = best_for(base_n);
+        let t_4n = best_for(base_n * 4);
+        assert!(
+            t_4n <= t_n.max(Duration::from_millis(12)).mul_f64(8.5),
+            "{id} super-linear scaling: t({base_n})={t_n:?}, t({})={t_4n:?}",
+            base_n * 4
+        );
+        assert!(
+            t_4n < Duration::from_millis(2_500),
+            "{id} exceeded 2,500 ms debug cap: t({})={t_4n:?}",
+            base_n * 4
+        );
+    }
+
+    assert_linear_scaling_r24(
+        "R12-PERF-REJ-BARE-U0022",
+        |n| format!("{}\\\"", "\\\\\\\"Bearer S \\u0022 ".repeat(n)),
+        4_000,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-REJ-BARE-U000D-U0027",
+        |n| format!("{}\\u0027 \\\"", "\\\\\\\"\\u000dBearer S ".repeat(n)),
+        4_000,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-REJ-BARE-RECONCILE-AT-END",
+        |n| format!("{}Authorization: \" \\\"", "\\\\\\\"Bearer S ".repeat(n)),
+        4_000,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-OPP-QUOTE-CLOSING",
+        |n| "\"x Authorization: 'Authorization:'\" ".repeat(n),
+        3_000,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-OPP-QUOTE-HIT",
+        |n| r#""x Authorization: '"SECRET_N' ""#.repeat(n),
+        3_000,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-OPP-QUOTE-NO-SPACE",
+        |n| r#""Bearer SECRET!Authorization: '"SECRET2' ""#.repeat(n),
+        2_500,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-9BS-NESTED",
+        |n| "\"\"'\"api-key:\\'\\\\\\\\\\\\\\\\\\''".repeat(n),
+        4_000,
+    );
+    assert_linear_scaling_r24(
+        "R12-PERF-CROSS-NL-KEYS",
+        |n| "\"Bearer SECRET_K\":\n\"other_key\": \"val\"\n".repeat(n),
+        3_000,
+    );
+
+    // -------------------------------------------------------------------------
+    // Part C — 200,000-Iteration Deterministic SplitMix64 Multi-Seed Soup Fuzz
+    // -------------------------------------------------------------------------
+    fn next_u64_r24(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    const SOUP_TOKENS_R22_R24: &[&str] = &[
+        "€",
+        "中",
+        "é",
+        "🚀",
+        "𐍈",
+        "नमस\u{94d}त\u{947}",
+        "\\",
+        "\\\\",
+        "\\\\\\",
+        "\"",
+        "\\\"",
+        "\\\\\"",
+        "\\\\\\\"",
+        "'",
+        "\\'",
+        "\\\\'",
+        "\\\\\\'",
+        "\\u0022",
+        "\\u0027",
+        "\\u005c",
+        "\\u0074",
+        "\\uD83D\\uDE80",
+        "\\uD800",
+        "\\uDC00",
+        "\\u+074",
+        "\\uZZZZ",
+        "\\u12",
+        "\n",
+        "\r",
+        "\\n",
+        "\\r",
+        " ",
+        "\t",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+        ";",
+        "&",
+        "=",
+        ")",
+        "Bearer ",
+        "Authorization: ",
+        "Authorization:",
+        "authorization=",
+        "Proxy-Authorization: ",
+        "X-Authorization: ",
+        "Basic ",
+        "Token ",
+        "X-API-Key: ",
+        "X-API-Key:",
+        "API-Key: ",
+        "API-Key:",
+        "api-key: ",
+        "api-key:",
+        "my-api-key",
+        "access_token",
+        "token",
+        "msg",
+        "err=\"unclosed, ",
+        "err=\\\"unclosed, ",
+        "err='unclosed, ",
+        "v1.a.b.c",
+        "v1.aaaa.bbbb.cccc",
+        "[REDACTED]",
+        "SECRET_FUZZ",
+        "n",
+        "x",
+        "0",
+    ];
+
+    const SOUP_TOKENS_R23_EXT_R24: &[&str] = &[
+        "€",
+        "中",
+        "é",
+        "🚀",
+        "𐍈",
+        "नमस\u{94d}त\u{947}",
+        "e\u{301}",
+        "\\",
+        "\\\\",
+        "\\\\\\",
+        "\\\\\\\\",
+        "\\\\\\\\\\",
+        "\"",
+        "\\\"",
+        "\\\\\"",
+        "\\\\\\\"",
+        "\\\\\\\\\"",
+        "\\\\\\\\\\\"",
+        "'",
+        "\\'",
+        "\\\\'",
+        "\\\\\\'",
+        "\\\\\\\\'",
+        "\\\\\\\\\\'",
+        "\\u0022",
+        "\\u0027",
+        "\\u005c",
+        "\\u0074",
+        "\\u000a",
+        "\\u000d",
+        "\\uD83D\\uDE80",
+        "\\uD800",
+        "\\uDC00",
+        "\\u+074",
+        "\\uZZZZ",
+        "\\u12",
+        "\n",
+        "\r",
+        "\\n",
+        "\\r",
+        "\\t",
+        " ",
+        "\t",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+        ";",
+        "&",
+        "=",
+        ")",
+        "Bearer ",
+        "Basic ",
+        "Token ",
+        "Authorization: ",
+        "Authorization:",
+        "authorization=",
+        "Proxy-Authorization: ",
+        "Proxy-Authorization:",
+        "X-Authorization: ",
+        "X-API-Key: ",
+        "X-API-Key:",
+        "API-Key: ",
+        "API-Key:",
+        "api-key: ",
+        "api-key:",
+        "my-api-key",
+        "access_token",
+        "token",
+        "msg",
+        "err=\"unclosed, ",
+        "err=\\\"unclosed, ",
+        "err='unclosed, ",
+        "err=\\'unclosed, ",
+        "v1.a.b.c",
+        "v1.aaaa.bbbb.cccc",
+        "[REDACTED]",
+        "SECRET_FUZZ",
+        "n",
+        "x",
+        "0",
+    ];
+
+    const SOUP_TOKENS_R24_EXT: &[&str] = &[
+        "€",
+        "中",
+        "é",
+        "🚀",
+        "𐍈",
+        "नमस\u{94d}त\u{947}",
+        "e\u{301}",
+        // 1..=9 backslashes standalone & before `"` / `'`
+        "\\",
+        "\\\\",
+        "\\\\\\",
+        "\\\\\\\\",
+        "\\\\\\\\\\",
+        "\\\\\\\\\\\\",
+        "\\\\\\\\\\\\\\",
+        "\\\\\\\\\\\\\\\\",
+        "\\\\\\\\\\\\\\\\\\",
+        "\"",
+        "\\\"",
+        "\\\\\"",
+        "\\\\\\\"",
+        "\\\\\\\\\"",
+        "\\\\\\\\\\\"",
+        "\\\\\\\\\\\\\"",
+        "\\\\\\\\\\\\\\\"",
+        "\\\\\\\\\\\\\\\\\"",
+        "\\\\\\\\\\\\\\\\\\\"",
+        "'",
+        "\\'",
+        "\\\\'",
+        "\\\\\\'",
+        "\\\\\\\\'",
+        "\\\\\\\\\\'",
+        "\\\\\\\\\\\\'",
+        "\\\\\\\\\\\\\\'",
+        "\\\\\\\\\\\\\\\\'",
+        "\\\\\\\\\\\\\\\\\\'",
+        "\\u0022",
+        "\\u0027",
+        "\\u005c",
+        "\\u0074",
+        "\\u000a",
+        "\\u000d",
+        "\\u0009",
+        "\\u003d",
+        "\\uD83D\\uDE80",
+        "\\uD800",
+        "\\uDC00",
+        "\\u+074",
+        "\\uZZZZ",
+        "\\u12",
+        "\n",
+        "\r",
+        "\\n",
+        "\\r",
+        "\\t",
+        " ",
+        "\t",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+        ";",
+        "&",
+        "=",
+        ")",
+        "!",
+        "Bearer ",
+        "Basic ",
+        "Token ",
+        "Authorization: ",
+        "Authorization:",
+        "authorization=",
+        "Proxy-Authorization: ",
+        "Proxy-Authorization:",
+        "proxy-authorization=",
+        "X-Authorization: ",
+        "X-Authorization:",
+        "x-authorization=",
+        "X-API-Key: ",
+        "X-API-Key:",
+        "API-Key: ",
+        "API-Key:",
+        "api-key: ",
+        "api-key:",
+        "my-api-key",
+        "access_token",
+        "accesstoken",
+        "webhook_secret=",
+        "token",
+        "msg",
+        "err=\"unclosed, ",
+        "err=\\\"unclosed, ",
+        "err='unclosed, ",
+        "err=\\'unclosed, ",
+        "v1.a.b.c",
+        "v1.aaaa.bbbb.cccc",
+        "[REDACTED]",
+        "UNSEEN_CANARY_R12",
+        "n",
+        "x",
+        "0",
+    ];
+
+    let run_soup_suite = |label: &str, tokens: &[&str], init_seed: u64, count: usize| {
+        let mut seed = init_seed;
+        for iter in 0..count {
+            let len = 4 + (next_u64_r24(&mut seed) % 29) as usize;
+            let mut sample = String::new();
+            for _ in 0..len {
+                let idx = (next_u64_r24(&mut seed) as usize) % tokens.len();
+                sample.push_str(tokens[idx]);
+            }
+            let y1 = redact_sensitive_text(&sample);
+            let y2 = redact_sensitive_text(&y1);
+            assert_eq!(
+                y2, y1,
+                "reg_24 {label} seed=0x{init_seed:016X} iter={iter} not idempotent:\nx={sample:?}\ny1={y1:?}\ny2={y2:?}"
+            );
+            if iter % 5 == 0 {
+                let wrapped = serde_json::json!({ "msg": sample }).to_string();
+                let jy1 = redact_sensitive_text(&wrapped);
+                let jy2 = redact_sensitive_text(&jy1);
+                assert!(
+                    serde_json::from_str::<Value>(&jy1).is_ok(),
+                    "reg_24 {label}-json seed=0x{init_seed:016X} iter={iter} invalid JSON: {jy1:?}"
+                );
+                assert_eq!(
+                    jy2, jy1,
+                    "reg_24 {label}-json seed=0x{init_seed:016X} iter={iter} not idempotent:\nx={wrapped:?}\ny1={jy1:?}\ny2={jy2:?}"
+                );
+            }
+        }
+    };
+
+    // 50k SOUP_TOKENS_R22 + 50k SOUP_TOKENS_R23_EXT + 100k extended 1..=9 bs & \u000d/\u000a/\u0009/\u005c = 200,000 iters
+    run_soup_suite("r22", SOUP_TOKENS_R22_R24, 0xCAFE_1214_2026_0001u64, 25_000);
+    run_soup_suite("r22", SOUP_TOKENS_R22_R24, 0xDEAD_BEEF_2026_0002u64, 25_000);
+    run_soup_suite(
+        "r23_ext",
+        SOUP_TOKENS_R23_EXT_R24,
+        0xFACE_B00C_2026_0003u64,
+        25_000,
+    );
+    run_soup_suite(
+        "r23_ext",
+        SOUP_TOKENS_R23_EXT_R24,
+        0x900D_F00D_2026_0004u64,
+        25_000,
+    );
+    run_soup_suite(
+        "r24_ext_auditor",
+        SOUP_TOKENS_R24_EXT,
+        0xF0E1_D2C3_B4A5_9687u64,
+        30_000,
+    );
+    run_soup_suite(
+        "r24_ext_rev1",
+        SOUP_TOKENS_R24_EXT,
+        0xCAFE_BABE_1234_9876u64,
+        30_000,
+    );
+    run_soup_suite(
+        "r24_ext_fresh1",
+        SOUP_TOKENS_R24_EXT,
+        0x5EED_2424_2026_0001u64,
+        20_000,
+    );
+    run_soup_suite(
+        "r24_ext_fresh2",
+        SOUP_TOKENS_R24_EXT,
+        0x5EED_2424_2026_0002u64,
+        20_000,
+    );
+
+    // -------------------------------------------------------------------------
+    // Part D — 3,000 Structured Depth-1..6 JSON + Cross-NL / Opp-Quote Variants
+    // -------------------------------------------------------------------------
+    const KEYS_R24: &[&str] = &[
+        "token",
+        "Authorization",
+        "Proxy-Authorization",
+        "X-Authorization",
+        "X-API-Key",
+        "API-Key",
+        "api-key",
+        "access_token",
+        "webhookSecret",
+    ];
+    const FRAGS_R24: &[&str] = &[
+        "\n",
+        "\r",
+        "\"",
+        "\\\"",
+        "\\\\",
+        "\\\\\\",
+        "'",
+        "\\'",
+        "\\\\\\'",
+        "\\\\\\\\\\'",
+        "\u{1F680}",
+        "é€",
+        "Bearer ",
+        "Basic ",
+        "Token ",
+        "Proxy-Authorization: ",
+        "X-Authorization: ",
+        "&",
+    ];
+
+    let mut struct_seed = 0x5EED_2424_2026_0003u64;
+    for i in 0..3_000usize {
+        let marker = format!("CANARY_R24_{i:04}");
+        let key = KEYS_R24[(next_u64_r24(&mut struct_seed) as usize) % KEYS_R24.len()];
+        let f1 = FRAGS_R24[(next_u64_r24(&mut struct_seed) as usize) % FRAGS_R24.len()];
+        let f2 = FRAGS_R24[(next_u64_r24(&mut struct_seed) as usize) % FRAGS_R24.len()];
+        let secret_val = format!("{f1}{marker}{f2}");
+        let depth = 1 + (next_u64_r24(&mut struct_seed) % 6) as usize;
+
+        let mut payload = serde_json::json!({
+            key: secret_val,
+            "benign": "don't touch €中🚀"
+        })
+        .to_string();
+        for d in 1..depth {
+            let wrap_key = if d % 2 == 0 { "log" } else { "msg" };
+            payload = serde_json::json!({ wrap_key: payload }).to_string();
+        }
+        let out_json = redact_sensitive_text(&payload);
+        assert!(
+            !out_json.contains(&marker),
+            "reg_24 struct iter={i} depth={depth} leaked {marker} in {out_json}"
+        );
+        assert_eq!(
+            redact_sensitive_text(&out_json),
+            out_json,
+            "reg_24 struct iter={i} not idempotent:\nin={payload}\nout={out_json}"
+        );
+        let mut cur: Value = serde_json::from_str(&out_json).unwrap_or_else(|e| {
+            panic!("reg_24 struct iter={i} invalid outer JSON: {e}\n{out_json}")
+        });
+        for d in (1..depth).rev() {
+            let wrap_key = if d % 2 == 0 { "log" } else { "msg" };
+            let inner_s = cur[wrap_key]
+                .as_str()
+                .unwrap_or_else(|| panic!("reg_24 struct iter={i} missing {wrap_key}"));
+            cur = serde_json::from_str(inner_s).unwrap_or_else(|e| {
+                panic!("reg_24 struct iter={i} invalid inner JSON: {e}\n{inner_s}")
+            });
+        }
+        assert_eq!(
+            cur["benign"].as_str(),
+            Some("don't touch €中🚀"),
+            "reg_24 struct iter={i} corrupted benign field: {cur}"
+        );
+
+        let (variant, check_var_json) = match i % 6 {
+            0 => (
+                serde_json::json!({
+                    "msg": format!("\"x Authorization: 'Authorization:'\" {marker}'\"")
+                })
+                .to_string(),
+                true,
+            ),
+            1 => (
+                format!("\"unclosed, token=Proxy-Authorization:'\"{marker}'"),
+                false,
+            ),
+            2 => (
+                serde_json::json!({
+                    "msg": format!("\"Bearer {marker}\":\n\"other_key\": \"val\"")
+                })
+                .to_string(),
+                true,
+            ),
+            3 => (format!("Proxy-Authorization=Bearer {marker} ok"), false),
+            4 => (
+                format!("\"Bearer {marker}!Authorization: '\"{marker}_2'"),
+                false,
+            ),
+            _ => (
+                serde_json::json!({
+                    "msg": format!("\"\"'\"api-key:\\'\\\\\\\\\\\\\\\\\\'' Bearer {marker}")
+                })
+                .to_string(),
+                true,
+            ),
+        };
+        let out_var = redact_sensitive_text(&variant);
+        if i % 6 != 0 {
+            assert!(
+                !out_var.contains(&marker),
+                "reg_24 variant iter={i} leaked {marker}:\nin={variant:?}\nout={out_var:?}"
+            );
+        } else {
+            assert!(
+                !out_var.contains("'Authorization:'"),
+                "reg_24 variant iter={i} missed closing opp quote:\nin={variant:?}\nout={out_var:?}"
+            );
+        }
+        assert_eq!(
+            redact_sensitive_text(&out_var),
+            out_var,
+            "reg_24 variant iter={i} not idempotent:\nin={variant:?}\nout={out_var:?}"
+        );
+        if check_var_json {
+            assert!(
+                serde_json::from_str::<Value>(&out_var).is_ok(),
+                "reg_24 variant iter={i} invalid JSON:\nin={variant:?}\nout={out_var:?}"
+            );
+        }
+    }
+}
