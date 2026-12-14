@@ -348,3 +348,137 @@ fn expiry_during_registration_prevents_session_issue() {
     assert!(repo.data["records"]["session"].is_null());
     assert!(repo.data["records"]["login"]["login"]["consumedAt"].is_null());
 }
+
+use ubeeq_commerce::member::session::email::{LoginError, begin, context};
+
+#[test]
+fn start_limits_normalized_address_and_commits_delivery() {
+    let (mut repo, _) = email_fixture();
+    repo.data["records"] = json!({});
+    assert_eq!(
+        begin(
+            &mut repo,
+            "reader@example.test",
+            Some(&json!("//external.invalid")),
+            clock,
+            |_| unreachable!()
+        ),
+        Err(LoginError::InvalidReturnPath)
+    );
+    assert_eq!(repo.data["records"], json!({}));
+    let start = |repo: &mut Repo, address: &str| {
+        begin(repo, address, Some(&json!("/commerce")), clock, |payload| {
+            let data: Value = serde_json::from_slice(payload).unwrap();
+            assert_eq!(data[0], "tenant");
+            assert_eq!(data[1], "login");
+            "p".repeat(43)
+        })
+    };
+    for _ in 0..5 {
+        assert_eq!(
+            start(&mut repo, "Reader@Example.Test").unwrap(),
+            json!({"queued":true})
+        );
+    }
+    assert_eq!(
+        start(&mut repo, "reader@example.test"),
+        Err(LoginError::Commerce(Error::RateLimited))
+    );
+    let rows = &repo.data["records"];
+    assert_eq!(rows["login"].as_object().unwrap().len(), 5);
+    let jobs = rows["job"].as_object().unwrap();
+    assert_eq!(jobs.len(), 5);
+    for job in jobs.values() {
+        assert_eq!(job["kind"], "login_email");
+        assert_eq!(job["state"], "pending");
+        let link = &rows["login"][job["referenceId"].as_str().unwrap()];
+        assert_eq!(link["email"], "reader@example.test");
+        assert_eq!(link["tokenHash"], checksum(&"p".repeat(43)));
+        assert_eq!(link["expiresAt"], "2025-01-01T00:15:00.000Z");
+    }
+    assert!(!rows.to_string().contains(&"p".repeat(43)));
+    begin(
+        &mut repo,
+        "reader@example.test",
+        None,
+        || clock() + time::Duration::hours(1),
+        |_| "y".repeat(43),
+    )
+    .unwrap();
+}
+
+#[test]
+fn ambiguous_recovery_queues_nothing_and_discloses_nothing() {
+    let (mut repo, _) = email_fixture();
+    repo.data["records"] = json!({});
+    for subject in ["first", "second"] {
+        let id = checksum(&json!(["customer", subject]).to_string());
+        repo.data["records"]["customer"][&id] = json!({"id":id,"deploymentId":"tenant","subjectId":subject,
+            "ownerId":id,"environment":"live","verifiedEmails":["reader@example.test"]});
+    }
+    let result = begin(
+        &mut repo,
+        "reader@example.test",
+        None,
+        clock,
+        |_| unreachable!(),
+    )
+    .unwrap();
+    assert_eq!(result, json!({"queued":true}));
+    assert!(repo.data["records"]["job"].is_null());
+    assert!(repo.data["records"]["login"].is_null());
+}
+
+#[test]
+fn preview_only_exposes_current_eligible_title_and_preserves_proof() {
+    let (mut repo, _) = email_fixture();
+    repo.data["records"]["login"]["login"]["returnPath"] =
+        json!("/buy/owner/book?environment=sandbox");
+    let offer = |id: &str, version: u64, published: bool| {
+        json!({"id":id,"deploymentId":"tenant",
+        "environment":"sandbox","ownerId":"owner","offerId":"offer","version":version,
+        "slug":"book","title":"Book","merchantId":"private","published":published})
+    };
+    repo.data["records"]["offer"] = json!({"a":offer("a",1,true),"b":offer("b",2,false)});
+    let preview = |repo: &mut Repo, visible: bool| {
+        context(
+            repo,
+            "login",
+            "proof",
+            clock,
+            |o, e| o == "owner" && e == "sandbox",
+            |_| visible,
+        )
+    };
+    assert_eq!(preview(&mut repo, true).unwrap(), json!({}));
+    repo.data["records"]["offer"]["b"]["published"] = json!(true);
+    let before = repo.data.clone();
+    assert_eq!(preview(&mut repo, false).unwrap(), json!({}));
+    assert_eq!(
+        preview(&mut repo, true).unwrap(),
+        json!({"collectionTitle":"Book"})
+    );
+    assert_eq!(
+        context(
+            &mut repo,
+            "login",
+            "wrong",
+            clock,
+            |_, _| unreachable!(),
+            |_| unreachable!()
+        ),
+        Err(LoginError::Commerce(Error::InvalidCredentials))
+    );
+    assert_eq!(
+        context(
+            &mut repo,
+            "login",
+            "proof",
+            clock,
+            |_, _| false,
+            |_| unreachable!()
+        ),
+        Err(LoginError::Ineligible)
+    );
+    assert_eq!(repo.data, before);
+}
