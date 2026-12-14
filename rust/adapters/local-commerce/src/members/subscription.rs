@@ -6,6 +6,12 @@ use member::session::{
 
 #[test]
 fn reconcile_without_reposting_after_lost_response() {
+    for interval in ["month", "year"] {
+        compare(interval);
+    }
+}
+
+fn compare(interval: &str) {
     let dir = std::env::temp_dir().join(format!(
         "cancel-{}-{}",
         std::process::id(),
@@ -15,6 +21,7 @@ fn reconcile_without_reposting_after_lost_response() {
     let file = dir.join("rust.sqlite");
     let output = std::process::Command::new("node")
         .arg("tests/subscription.mjs")
+        .arg(interval)
         .arg(dir.join("node.sqlite"))
         .arg(&file)
         .output()

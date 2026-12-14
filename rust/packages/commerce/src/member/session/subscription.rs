@@ -87,7 +87,7 @@ pub fn cancel(
     else {
         return Ok(Err(MISSING));
     };
-    if !order["billing"].is_object()
+    if !matches!(order["billing"].as_str(), Some("month" | "year"))
         || [
             "connectionId",
             "providerOrderId",
