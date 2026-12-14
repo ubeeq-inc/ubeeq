@@ -583,7 +583,7 @@
     }
   ],
   "helpers": {
-    "migration-fixture.mjs": "d2eeea8117e58c96df3973ed748986f3bf9df51379544c9ca24682d5cbd3ffac",
+    "migration-fixture.mjs": "48e40422fd131bb7ffc0f7b35abae676b10699277e3b69b913f72a79d3db0c41",
     "reference-api-fixture.mjs": "fccf8cde0d3d6583d487410971b8d099ea1ff15fd0f9069fd3a9f20abe2f1117"
   }
 }
