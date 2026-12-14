@@ -1034,6 +1034,7 @@ name = "ubeeq-paypal"
 version = "0.1.0"
 dependencies = [
  "reqwest",
+ "ring",
  "serde_json",
  "time",
  "tokio",

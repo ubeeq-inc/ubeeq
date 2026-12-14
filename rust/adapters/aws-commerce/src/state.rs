@@ -320,3 +320,125 @@ fn webhook_scope_replay_and_rotation() {
     tx.state.borrow_mut()["connections"]["app"]["deploymentId"] = json!("other");
     assert_eq!(tx.webhook_connection("app"), Err(Error::ForeignScope));
 }
+
+impl Records<'_> {
+    /// Fence the original credential snapshot and publish the merchant binding,
+    /// pending checkout and completed job under the same state revision.
+    pub fn complete_creation(
+        &self,
+        work: &ubeeq_commerce::creation::Work,
+        app: &V,
+        result: &V,
+        now: time::OffsetDateTime,
+    ) -> Result<()> {
+        if self.payment_connection(work.order())? != *app {
+            return Err(Error::StaleRevision);
+        }
+        let id = app["id"].as_str().ok_or(Error::InvalidRecord)?;
+        if !app["merchantId"].is_null() && app["merchantId"] != result["merchantId"] {
+            return Err(Error::ForeignScope);
+        }
+        work.complete(self, result, now)?;
+        if app["merchantId"].is_null() {
+            let mut state = self.state.borrow_mut();
+            let revision = app["revision"]
+                .as_u64()
+                .filter(|n| *n < 9_007_199_254_740_991)
+                .ok_or(Error::InvalidRecord)?;
+            let at = now
+                .format(&time::format_description::well_known::Rfc3339)
+                .map_err(|_| Error::InvalidRecord)?;
+            state["connections"][id]["merchantId"] = result["merchantId"].clone();
+            state["connections"][id]["revision"] = json!(revision + 1);
+            state["audits"].as_array_mut().ok_or(Error::InvalidRecord)?.push(json!({"connectionId":id,"at":at,"actorId":"checkout-worker","action":"paypal.merchant_bound"}));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod creation_tests {
+    use super::*;
+    use time::{Duration, OffsetDateTime};
+    use ubeeq_commerce::creation::{claim, enqueue};
+
+    fn fixture() -> Records<'static> {
+        let order = json!({"id":"o","deploymentId":"tenant","ownerId":"owner","environment":"sandbox","customerId":"customer","amountMinor":1000,"currency":"USD","offerVersionId":"version","reference":"stable","captureRequestId":"capture","connectionId":"app","state":"creating","createdAt":"1970-01-01T00:00:00.000Z"});
+        let offer = json!({"id":"version","deploymentId":"tenant","ownerId":"owner","environment":"sandbox","connectionId":"app","currency":"USD"});
+        let app = json!({"id":"app","deploymentId":"tenant","ownerId":"owner","environment":"sandbox","state":"connected","credentialReference":"tenant/test","revision":1});
+        let tx = Records {
+            deployment: "tenant",
+            state: RefCell::new(
+                json!({"records":{"checkout":{"o":order},"offer":{"version":offer}},"connections":{"app":app},"audits":[],"uniques":{}}),
+            ),
+        };
+        assert!(enqueue(&tx, &order, "1970-01-01T00:00:00.000Z").unwrap());
+        assert!(!enqueue(&tx, &order, "1970-01-01T00:00:00.000Z").unwrap());
+        tx
+    }
+    #[test]
+    fn interrupted_create_fences_lease_and_credentials() {
+        let tx = fixture();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let lost = claim(&tx, "first", now).unwrap().unwrap();
+        assert!(claim(&tx, "second", now).unwrap().is_none());
+        let later = now + Duration::minutes(6);
+        let work = claim(&tx, "second", later).unwrap().unwrap();
+        assert_eq!(work.order()["reference"], lost.order()["reference"]);
+        let app = tx.payment_connection(work.order()).unwrap();
+        let mut response = json!({"orderId":"O-1","merchantId":"seller","approvalUrl":"https://www.paypal.com/approve"});
+        assert_eq!(
+            tx.complete_creation(&work, &app, &response, later),
+            Err(Error::InvalidRecord)
+        );
+        response["approvalUrl"] = json!("https://sandbox.paypal.com/approve");
+        assert_eq!(
+            tx.complete_creation(&lost, &app, &response, later),
+            Err(Error::StaleRevision)
+        );
+        tx.state.borrow_mut()["connections"]["app"]["revision"] = json!(2);
+        assert_eq!(
+            tx.complete_creation(&work, &app, &response, later),
+            Err(Error::StaleRevision)
+        );
+        assert_eq!(
+            tx.get("checkout", "o").unwrap().unwrap()["state"],
+            "creating"
+        );
+        assert!(tx.state.borrow()["audits"].as_array().unwrap().is_empty());
+        let fresh = tx.payment_connection(work.order()).unwrap();
+        tx.complete_creation(&work, &fresh, &response, later)
+            .unwrap();
+        let order = tx.get("checkout", "o").unwrap().unwrap();
+        assert_eq!(order["state"], "pending");
+        assert_eq!(
+            tx.payment_connection(&order).unwrap()["merchantId"],
+            "seller"
+        );
+        assert_eq!(
+            tx.state.borrow()["audits"][0]["action"],
+            "paypal.merchant_bound"
+        );
+        assert!(tx.list("entitlement").unwrap().is_empty());
+        assert!(claim(&tx, "third", later).unwrap().is_none());
+    }
+    #[test]
+    fn uncertain_creation_moves_to_review_after_the_retry_window() {
+        let tx = fixture();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let work = claim(&tx, "first", now).unwrap().unwrap();
+        work.retry(&tx, now).unwrap();
+        let later = now + Duration::hours(6);
+        assert!(claim(&tx, "second", later).unwrap().is_none());
+        assert_eq!(
+            tx.get("checkout", "o").unwrap().unwrap()["state"],
+            "needs_review"
+        );
+        assert_eq!(
+            tx.list("audit").unwrap()[0]["reason"],
+            "provider_create_idempotency_window_elapsed"
+        );
+        assert!(claim(&tx, "third", later).unwrap().is_none());
+        assert_eq!(tx.list("audit").unwrap().len(), 1);
+    }
+}

@@ -88,12 +88,19 @@ pub(super) fn server(mut steps: Vec<(String, u16, Value)>) -> (String, thread::J
                 assert!(n > 0);
                 data.extend_from_slice(&buf[..n]);
                 let text = String::from_utf8_lossy(&data);
-                if text.contains("\r\n\r\n")
-                    && (path.starts_with("GET")
-                        || text.ends_with("{}")
-                        || text.ends_with("grant_type=client_credentials"))
-                {
-                    break;
+                if let Some((headers, payload)) = text.split_once("\r\n\r\n") {
+                    let length = headers
+                        .lines()
+                        .find_map(|h| {
+                            h.to_ascii_lowercase()
+                                .strip_prefix("content-length: ")?
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .unwrap_or_default();
+                    if payload.len() >= length {
+                        break;
+                    }
                 }
             }
             let text = String::from_utf8(data).unwrap();
@@ -109,6 +116,26 @@ pub(super) fn server(mut steps: Vec<(String, u16, Value)>) -> (String, thread::J
             if status == 0 {
                 continue;
             }
+            let body = if let Some(expected) = body.get("input") {
+                let payload = text.split_once("\r\n\r\n").unwrap().1;
+                let actual = if payload.is_empty() {
+                    Value::Null
+                } else {
+                    serde_json::from_str(payload).unwrap()
+                };
+                assert_eq!(&actual, expected);
+                for (header, key) in [("paypal-request-id", "request"), ("prefer", "prefer")] {
+                    let actual = text
+                        .lines()
+                        .filter_map(|line| line.split_once(": "))
+                        .find(|(k, _)| k.eq_ignore_ascii_case(header))
+                        .map(|(_, v)| v);
+                    assert_eq!(actual, body[key].as_str());
+                }
+                &body["reply"]
+            } else {
+                &body
+            };
             let data = body.to_string();
             write!(
                 stream,

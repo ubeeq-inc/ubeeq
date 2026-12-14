@@ -219,7 +219,7 @@ fn stamp(at: OffsetDateTime) -> Result<String> {
         ))
         .map_err(|_| Error::Identity)
 }
-fn interval(plan: &Value) -> Result<&'static str> {
+pub(super) fn interval(plan: &Value) -> Result<&'static str> {
     let cycles = plan["billing_cycles"].as_array().ok_or(Error::Identity)?;
     let [cycle] = cycles.as_slice() else {
         return Err(Error::Identity);

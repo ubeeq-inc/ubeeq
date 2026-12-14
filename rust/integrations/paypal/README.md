@@ -42,3 +42,10 @@ lookups never send capture or subscription changes.
 an expected merchant. Only verified one-time event processing may discover
 an unbound merchant from a provider order. Subscription reads require a
 bound merchant. No lookup issues a payment mutation.
+
+`capture::creation::create` creates one-time orders and monthly or annual
+subscriptions from a persisted reference. It verifies order amounts, plan
+terms and subscription identity with independent reads. An unidentified
+subscription seller requires an uncaptured verification order. Each step
+reuses its original request ID. The caller must enforce the retry window
+and validate the approval URL before publication.

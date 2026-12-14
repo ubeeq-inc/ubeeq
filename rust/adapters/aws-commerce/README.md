@@ -74,3 +74,8 @@ Use `Store::guarded_transaction` for changes requiring same-table authorization
 snapshots. Supply 1–99 trusted condition checks on distinct non-commerce rows.
 Checks run atomically with changed state publication. Read-only calls do not
 evaluate them, so authorize callers before entering the transaction.
+
+Use `Records::complete_creation` with the connection snapshot used by the
+provider request. It publishes the first merchant binding, connection audit,
+pending checkout and job completion in one transaction. Discard a stale
+result and retry under the original checkout reference.

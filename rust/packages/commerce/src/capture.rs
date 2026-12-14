@@ -56,7 +56,7 @@ fn snapshot(tx: &impl Transaction, job: &V, now: OffsetDateTime) -> Result<Optio
     if !same(&order, &offer)
         || offer["id"] != version
         || order["connectionId"] != offer["connectionId"]
-        || order["merchantId"] != offer["merchantId"]
+        || (!offer["merchantId"].is_null() && order["merchantId"] != offer["merchantId"])
     {
         return Err(Error::ForeignScope);
     }

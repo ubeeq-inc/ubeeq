@@ -421,3 +421,14 @@ Call `reconciliation::schedule` with a batch bound and recent-payment window,
 then claim a job, read the provider outside the transaction, and complete or
 retry under its lease. Approved orders without evidence queue capture only.
 Order creation remains a separate worker responsibility.
+
+### Provider order creation
+
+Persist the checkout with its immutable reference and call
+`creation::enqueue` in the same transaction. The reconciliation scheduler
+also repairs missing creation jobs. Claim a lease, check product eligibility,
+read the original credentials and call the provider outside the transaction.
+Fence publication against both the lease and connection revision. A retry
+more than five hours after creation moves the order to review. Only verified
+settlement can grant access. The first provider-confirmed merchant may bind
+an unbound connection. A merchant already specified by the offer must match.
