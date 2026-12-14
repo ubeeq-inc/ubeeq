@@ -44,6 +44,21 @@ async fn storage_lock() {
         let mut other=offer.clone();
         other["deploymentId"]=json!("elsewhere");
         assert!(matches!(locks.acquire(&other),Err(Error::ForeignScope)));
+        #[cfg(feature = "management")]
+        {
+            use ubeeq_commerce::discord::{Locks, Lease};
+            let owner = format!("discord-role-{}", "a".repeat(64));
+            assert!(matches!(locks.acquire_role("writer"), Err(Error::ForeignScope)));
+            if env::var("LOCK_PHASE").unwrap()=="role-busy" {
+                assert!(matches!(locks.acquire_role(&owner),Err(Error::StaleRevision)));
+                return;
+            }
+            let role = locks.acquire_role(&owner).unwrap();
+            role.verify().unwrap();
+            let (_, second) = store.storage_repository(runtime.clone());
+            assert!(matches!(second.acquire_role(&owner),Err(Error::StaleRevision)));
+            drop(role);
+        }
         if env::var("LOCK_PHASE").unwrap()=="busy" {
             assert!(matches!(locks.acquire(&offer),Err(Error::StaleRevision)));
             other["deploymentId"]=json!("tenant");

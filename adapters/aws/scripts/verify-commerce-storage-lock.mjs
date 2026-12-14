@@ -25,11 +25,12 @@ try {
   const scope = {deploymentId:"tenant",ownerId:"writer",environment:"live"};
   const run = async phase => {
     const {stdout} = await promisify(execFile)("cargo",["test","--locked","--offline",
-      "--manifest-path","rust/adapters/aws-commerce/Cargo.toml","--test","storage_lock","--","--ignored"],{
+      "--manifest-path","rust/adapters/aws-commerce/Cargo.toml","--features","management","--test","storage_lock","--","--ignored"],{
       env:{...process.env,LOCK_TABLE:table,LOCK_PORT:url.port,LOCK_PHASE:phase},timeout:180000,
     });
     assert.match(stdout,/1 passed; 0 failed/);
   };
+  await store.withLock({...scope,ownerId:"discord-role-"+"a".repeat(64)},()=>run("role-busy"));
   await store.withLock(scope,()=>run("busy"));
   await run("acquire");
   await store.transaction(tx=>{

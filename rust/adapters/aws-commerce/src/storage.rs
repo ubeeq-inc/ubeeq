@@ -36,10 +36,12 @@ impl Lease {
         }
     }
     pub(super) async fn verify(&self, store: &Store) -> Result<()> {
-        let reply = store
-            .client
+        self.verify_table(&store.client, &store.table).await
+    }
+    async fn verify_table(&self, client: &Client, table: &str) -> Result<()> {
+        let reply = client
             .get_item()
-            .table_name(&store.table)
+            .table_name(table)
             .set_key(Some(self.key.clone()))
             .consistent_read(true)
             .send()
@@ -242,5 +244,29 @@ impl StorageRepository<'_> {
         self.repo
             .runtime
             .block_on(store.transaction_with_checks(operation, Some(&lease), checks))
+    }
+}
+
+#[cfg(feature = "management")]
+impl ubeeq_commerce::discord::Locks for StorageLocks<'_> {
+    type Guard = StorageGuard;
+    fn acquire_role(&self, owner: &str) -> Result<StorageGuard> {
+        if !owner
+            .strip_prefix("discord-role-")
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err(Error::ForeignScope);
+        }
+        self.acquire(
+            &json!({"deploymentId":self.store.deployment,"ownerId":owner,"environment":"live"}),
+        )
+    }
+}
+#[cfg(feature = "management")]
+impl ubeeq_commerce::discord::Lease for StorageGuard {
+    fn verify(&self) -> Result<()> {
+        let lease = self.slot.borrow().clone().ok_or(Error::StaleRevision)?;
+        self.runtime
+            .block_on(lease.verify_table(&self.client, &self.table))
     }
 }

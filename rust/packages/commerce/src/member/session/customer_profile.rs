@@ -9,6 +9,7 @@ use time::Duration;
 /// secondary keys in the same transaction. Keep financial and audit records.
 #[derive(Clone, Copy)]
 pub enum Ephemeral {
+    DiscordRole,
     Claim,
     EmailProof,
     OAuth,
@@ -18,6 +19,7 @@ pub enum Ephemeral {
 impl Ephemeral {
     pub fn kind(self) -> &'static str {
         match self {
+            Self::DiscordRole => "discordRole",
             Self::Claim => "claim",
             Self::EmailProof => "emailProof",
             Self::OAuth => "oauth",

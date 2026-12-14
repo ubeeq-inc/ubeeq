@@ -519,3 +519,12 @@ Purchase support commands use the same persistent rate records as the
 existing service. Resending a claim invalidates previous unused proofs.
 Only a trusted deployment signer may supply the proof signature. Manual
 grants and revocations require a reason and record an audit entry.
+
+## Discord role jobs
+
+The access feature exposes `discord::schedule` and `discord::tick` for
+periodic role comparisons and leased delivery. The worker checks active grants
+across creators within one deployment and preserves pre-existing roles.
+Use a durable role lock shared across creators. The [bot adapter](../../integrations/discord)
+describes host wiring. Implementations matching the public `Ephemeral` enum
+exhaustively must handle `DiscordRole` for cleanup after customer erasure.
