@@ -382,3 +382,8 @@ mod password_tests;
 
 #[cfg(feature = "cognito")]
 pub mod cognito;
+
+#[cfg(feature = "management")]
+mod access;
+#[cfg(feature = "management")]
+pub use access::CollectionPreparation;
