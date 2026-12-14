@@ -95,6 +95,24 @@ jobs:
           name: current-account-parity
           path: ${{ runner.temp }}/current-account-parity.json
           if-no-files-found: error
+  lambda-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Check HTTP framing against the loopback Runtime API
+        working-directory: rust/adapters/aws-lambda-http
+        run: |
+          cargo +1.100.0 fetch --locked
+          cargo +1.100.0 fmt --check
+          cargo +1.100.0 test --locked --offline
+          cargo +1.100.0 clippy --locked --offline --all-targets -- -D warnings
   job-contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 20
