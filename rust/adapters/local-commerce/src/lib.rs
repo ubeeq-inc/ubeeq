@@ -80,6 +80,30 @@ impl Transaction for Local<'_> {
         }
         Ok(())
     }
+    fn checkout_connection(&self, id: &str) -> Result<Option<Value>> {
+        if !self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM commerce_connections WHERE deployment=? AND id=? AND json_extract(payload,'$.state') != 'disconnected')",
+                params![self.deployment, id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(storage)?
+        {
+            return Ok(None);
+        }
+        self.payment_connection(id).map(Some)
+    }
+    fn insert_checkout(&self, row: &Value, request: &str, reference: &str) -> Result<()> {
+        self.insert("checkout", row, Some(request))?;
+        self.db
+            .execute(
+                "INSERT INTO commerce_uniques(deployment,kind,key,record_id) VALUES(?,?,?,?)",
+                params![self.deployment, "checkout", reference, text(row, "id")?],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
     fn record_verified_payment(&self, payment: &Value) -> Result<()> {
         let connection = text(payment, "connectionId")?;
         let app = self.payment_connection(&connection)?;
@@ -249,5 +273,5 @@ impl Local<'_> {
     }
 }
 
-#[cfg(all(test,feature="access"))]
+#[cfg(all(test, feature = "access"))]
 mod external;
