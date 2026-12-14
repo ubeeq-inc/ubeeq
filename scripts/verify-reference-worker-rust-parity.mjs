@@ -131,6 +131,68 @@ async function storage(req,res,raw){
 }
 const read=async(db,repo,id)=>(await db.get(repo+'#'+id,'record'))?.value;
 const seed=(db,repository,value)=>db.put({pk:repository+'#'+value.id,sk:'record',repository,id:value.id,revision:value.revision,value});
+async function compareClosure(db,config,worker){
+  const hash=v=>digest(JSON.stringify(v));
+  const make=(uploadId,expiresAt)=>{
+    const expected={byteLength:42,checksum:'a'.repeat(64),mimeType:'image/png'};
+    const identity=hash(['fixture',uploadId]);
+    return {id:'upload-'+hash(['fixture','runtime-upload',uploadId]),namespace:'runtime-upload',
+      instanceId:'fixture',scopeId:'owner',key:uploadId,homeCellId:'a',dataHomeRegion:'us-east-1',
+      dataHomeAssignedAt:now,routingRevision:1,createdAt:now,updatedAt:now,revision:1,
+      value:{schemaVersion:1,actorId:'owner',workId:'work',creatorId:'owner',uploadId,expiresAt,
+        expected,requestHash:hash(['work','owner',expected]),assetId:'asset-'+identity,
+        phase:'prepared',queueState:'pending',accounting:{state:'reserved',key:'upload-original:'+identity},
+        object:{bucket:'a',key:'cells/a/creators/owner/uploads/'+uploadId,scope:'private',
+          byteLength:42,contentType:'image/png',checksum:expected.checksum}}};
+  };
+  const expired=make('abandoned',now),fresh=make('fresh','2099-01-01T00:00:00.000Z');
+  for(const row of [expired,fresh]) await seed(db,'hostRecords',row);
+  const tick=async id=>{
+    const reply=rust?await bootstrap(config,id,{'detail-type':'Scheduled Event',source:'aws.events',resources:['fixture-schedule']})
+      :await worker({Records:[{messageId:id}]});
+    assert.deepEqual(reply,{batchItemFailures:[]});
+  };
+  const protectedRows=[];
+  if(rust){
+    const issued=make('issued',now);
+    issued.value.phase='issued';
+    issued.value.provider={uploadId:'previously-issued'};
+    const contradictory=make('contradictory',now);
+    contradictory.value.completedObject={versionId:'accepted'};
+    const foreign=make('foreign',now);
+    foreign.homeCellId='other';
+    const conflict=make('conflict',now);
+    const key=conflict.value.accounting.key;
+    const existing={...conflict,id:'storage-close-'+hash(['runtime-storage-closure','fixture','owner',key]),
+      key,namespace:'runtime-storage-closure',value:{state:'pending',fingerprint:'different'}};
+    protectedRows.push(issued,contradictory,foreign,conflict,existing);
+    for(const row of protectedRows) await seed(db,'hostRecords',row);
+  }
+  await tick('close-upload');
+  const saved=await read(db,'hostRecords',expired.id);
+  assert.equal(saved.value.phase,'sealed');
+  assert.equal(saved.value.queueState,'none');
+  const at=saved.value.closingAt,key=expired.value.accounting.key;
+  assert.equal(new Date(at).toISOString(),at);
+  const proofId=hash([expired.id,'never-issued',at]);
+  assert.deepEqual(saved.value.seal,{state:'sealed',proofId,closedAt:at});
+  const id='storage-close-'+hash(['runtime-storage-closure','fixture','owner',key]);
+  assert.equal(saved.value.closureIntentId,id);
+  const closure=await read(db,'hostRecords',id);
+  assert.deepEqual(closure.value,{state:'closed',input:{creatorId:'owner',operation:'upload.original',
+    idempotencyKey:key,reservedBytes:42,proofId,observedAt:at},
+    fingerprint:JSON.stringify(['owner','upload.original',key,42,proofId,at])});
+  await tick('replay-closure');
+  assert.deepEqual(await read(db,'hostRecords',expired.id),saved);
+  assert.deepEqual(await read(db,'hostRecords',id),closure);
+  assert.deepEqual(await read(db,'hostRecords',fresh.id),fresh);
+  for(const row of protectedRows){
+    assert.deepEqual(await read(db,'hostRecords',row.id),row);
+    await db.remove({pk:'hostRecords#'+row.id,sk:'record'});
+  }
+  assert.equal(notices.length,0);
+}
+
 async function run(env,worker){
   const db=database();
   const results=[];
@@ -139,6 +201,7 @@ async function run(env,worker){
     await db.open();
     const config={...env,UBEEQ_RECORDS_TABLE:db.table};
     if(!rust) Object.assign(process.env,config);
+    await compareClosure(db,config,worker);
     for(const c of rust?[...fixture.cases,...fixture.rustGuards]:fixture.cases){
       bytes=c.image?Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64'):Buffer.from('local processing test');
       checksum=digest(bytes);
@@ -260,7 +323,7 @@ try{
   env.AWS_ENDPOINT_URL_S3='http://'+s3;
   const actual=await Promise.race([run(env,worker),promise]);
   expected.forEach((row,i)=>assert.deepEqual(actual[i],row));
-  console.log(expected.length+' shared reference worker cases and '+fixture.rustGuards.length+' additional Rust cases passed.');
+  console.log(expected.length+' shared reference worker cases, upload closure and replay and '+fixture.rustGuards.length+' additional Rust cases passed.');
 }finally{
   clearTimeout(timer);
   for(const server of servers){server.closeAllConnections();server.close();}

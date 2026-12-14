@@ -176,6 +176,12 @@ returns its specific recovery error. An unfinished upload without accounting
 evidence requires reconciliation before either operation. These rejected
 requests preserve the stored record and enqueue no work.
 
+Both reference workers close expired, never-issued uploads and preserve the
+closure proof across retries. The unmetered Rust host commits the seal and
+closed reservation receipt in one transaction. The revision check prevents
+concurrent issuance. A previously issued URL requires storage reconciliation
+even after expiry.
+
 The local inventory does not qualify external identity, live storage,
-abandoned upload cleanup, downstream applications or deployment packages.
+cleanup of issued uploads, downstream applications or deployment packages.
 Keep Node retirement and deployment gated on those separate reviews.
