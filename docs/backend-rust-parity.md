@@ -87,3 +87,23 @@ before resubmitting. A repeated operator request or SQS delivery can still
 produce duplicate work. The worker must enforce the checkpoint transition.
 The API keeps internal queue diagnostics out of error responses. Commands
 require an object body when supplied, and cursors belong to one collection.
+
+## Migration control worker
+
+Use the same DynamoDB Local endpoint as the operator API. After fetching
+locked dependencies and building the workspace, run
+`node scripts/verify-migration-worker-rust-parity.mjs`. It builds the Rust
+worker with the worker feature, runs both queue handlers against a synthetic
+table, and captures signed regional Lambda and S3 traffic on loopback.
+
+The comparison checks batch failures, the order of cell commands,
+checkpoint writes, route revisions, rollback windows and object bytes.
+It normalizes generated timestamps after checking them. Node uses one SDK
+attempt in the fixture so a lost cell response reaches the queue handler.
+Rust enforces one synchronous invocation attempt in the worker. A failed
+record is eligible for redelivery, so each cell must tolerate replay.
+
+Additional Rust cases exercise registry drift, changed routes, missing
+verification evidence, conflicting destination ownership and recovery after
+a lost upload acknowledgement. The local receiver cannot qualify live AWS
+permissions, SQS delivery timing or the regional cell implementation.

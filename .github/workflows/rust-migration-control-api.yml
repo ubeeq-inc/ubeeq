@@ -15,6 +15,8 @@ on:
       - packages/deployment-platform/src/index.ts
       - scripts/verify-migration-operator-rust-parity.mjs
       - migration/migration-operator-parity.json
+      - scripts/verify-migration-worker-rust-parity.mjs
+      - migration/migration-worker-parity.json
       - migration/backend-parity.json
       - package-lock.json
   push:
@@ -31,6 +33,8 @@ on:
       - packages/deployment-platform/src/index.ts
       - scripts/verify-migration-operator-rust-parity.mjs
       - migration/migration-operator-parity.json
+      - scripts/verify-migration-worker-rust-parity.mjs
+      - migration/migration-worker-parity.json
       - migration/backend-parity.json
       - package-lock.json
 
@@ -62,6 +66,7 @@ jobs:
       - run: rustup toolchain install 1.100.0 --profile minimal
       - run: cargo +1.100.0 fetch --locked --manifest-path deployments/aws-serverless/migration-control-rust/Cargo.toml
       - run: node scripts/verify-migration-operator-rust-parity.mjs
+      - run: node scripts/verify-migration-worker-rust-parity.mjs
       - run: node scripts/backend-parity.mjs
   package:
     runs-on: ubuntu-latest
