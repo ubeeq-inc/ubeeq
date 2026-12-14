@@ -2,6 +2,12 @@ name: AWS Dev single-cell Rust qualification
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm-dev-mutation:
+        description: I approve changes to the development AWS stacks for this Rust qualification
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -11,12 +17,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  parity:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm-dev-mutation
+    uses: ./.github/workflows/rust-deployment-parity.yml
   rust-cell:
+    needs: parity
     uses: ./.github/workflows/rust-migration-control-api.yml
   rust-web:
+    needs: parity
     uses: ./.github/workflows/rust-reference-web.yml
   qualify:
-    if: github.ref == 'refs/heads/main'
     needs: [rust-cell, rust-web]
     runs-on: ubuntu-latest
     timeout-minutes: 60

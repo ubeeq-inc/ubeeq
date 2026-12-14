@@ -3,6 +3,11 @@ name: AWS Dev single-cell live conformance
 on:
   workflow_dispatch:
     inputs:
+      confirm-dev-mutation:
+        description: I approve changes to the development AWS stacks for this Rust qualification
+        type: boolean
+        required: true
+        default: false
       role-to-assume:
         description: IAM role ARN authorized only for an isolated Ubeeq AWS serverless single-cell stack
         required: true
@@ -20,18 +25,25 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: aws-serverless-single-cell-live-${{ inputs.region }}-${{ inputs.stack-name }}
   cancel-in-progress: false
 
 jobs:
+  parity:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm-dev-mutation
+    uses: ./.github/workflows/rust-deployment-parity.yml
   rust-cell:
+    needs: parity
     uses: ./.github/workflows/rust-migration-control-api.yml
   rust-web:
+    needs: parity
     uses: ./.github/workflows/rust-reference-web.yml
   conformance:
+    permissions:
+      contents: read
+      id-token: write
     needs: [rust-cell, rust-web]
     environment: aws-serverless-single-cell-live
     runs-on: ubuntu-latest

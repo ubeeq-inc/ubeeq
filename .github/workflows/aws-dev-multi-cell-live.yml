@@ -1,52 +1,35 @@
 name: AWS dev multi-cell live validation
 
-# This validates the fixed, disposable Ubeeq development cells after relevant
-# changes merge to main. Production deployment remains a separate manual flow.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/aws-dev-multi-cell-live.yml
-      - .github/workflows/rust-migration-control-api.yml
-      - .github/workflows/rust-reference-web.yml
-      - deployments/aws-serverless/**
-      - apps/web-reference/**
-      - apps/reference-api/**
-      - adapters/aws/**
-      - examples/aws-serverless/**
-      - packages/adapters-aws/**
-      - packages/auth/**
-      - packages/core/**
-      - packages/deployment-platform/**
-      - packages/federation/**
-      - packages/integrations/**
-      - packages/jobs/**
-      - packages/moderation/**
-      - packages/persistence/**
-      - packages/portability/**
-      - packages/processing/**
-      - packages/storage/**
-      - scripts/deploy-aws-serverless-regional-cells.mjs
-      - package.json
-      - package-lock.json
-      - tsconfig*.json
   workflow_dispatch:
+    inputs:
+      confirm-dev-mutation:
+        description: I approve changes to the development AWS stacks for this Rust qualification
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: ubeeq-dev-multi-cell-live
   cancel-in-progress: false
 
 jobs:
+  parity:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm-dev-mutation
+    uses: ./.github/workflows/rust-deployment-parity.yml
   rust-control-and-cell:
+    needs: parity
     uses: ./.github/workflows/rust-migration-control-api.yml
   rust-web:
+    needs: parity
     uses: ./.github/workflows/rust-reference-web.yml
   live-validation:
+    permissions:
+      contents: read
+      id-token: write
     needs: [rust-control-and-cell, rust-web]
     timeout-minutes: 90
     # This environment contains non-production values only:
