@@ -415,3 +415,6 @@ mod submission;
 
 #[cfg(all(test,feature="access"))]
 mod storefront;
+
+#[cfg(all(test, feature = "access"))]
+mod management;

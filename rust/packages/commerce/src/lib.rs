@@ -267,3 +267,6 @@ pub mod mapping;
 #[cfg(feature = "access")]
 pub mod reconciliation;
 pub mod storefront;
+
+#[cfg(feature = "access")]
+pub mod management;

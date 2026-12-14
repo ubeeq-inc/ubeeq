@@ -461,3 +461,12 @@ connection before advertising checkout or automatic external fulfillment.
 `storefront::preview` is a server-side storage lookup. Never return its raw
 record. Validate the source and storage path, verify the bytes and recheck
 the current preview permission before delivery.
+
+### Creator management
+
+With the access feature, authorize a management actor from trusted host identity
+and current creator membership. Recheck read permission before returning history
+and fence role changes in the same commit as visibility writes. Withdrawal
+affects the selected financial version in one deployment, creator, environment
+and offer series. The AWS adapter's management feature adds connection status
+and scoped audit history without exposing credential references or job leases.

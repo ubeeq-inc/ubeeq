@@ -21,6 +21,7 @@ time = {version="0.3",features=["formatting"]}
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [features]
+management = ["ubeeq-commerce/access"]
 cognito = ["dep:ubeeq-aws-identity"]
 
 [dependencies.ubeeq-aws-identity]
