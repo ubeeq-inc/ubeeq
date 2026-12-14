@@ -355,12 +355,12 @@
         "command": "node scripts/verify-migration-worker-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-migration-worker-rust-parity.mjs",
-          "sha256": "3b53bceea303c3358d846694c82580303e4778dc7ce0b39ed4126ef921e4d028"
+          "sha256": "38578e1ba82a6b96f5b9059fee6e488144acf80787b42b331e16dd0a9541b49e"
         },
         "fixtures": [
           {
             "path": "migration/migration-worker-parity.json",
-            "sha256": "43f1ac5df31a565f5de16ce1e1857c28215b226838541779b49f09879ae067fa"
+            "sha256": "820802d316faf94f1615debcfcafc974e24631355629aab23b191acd5c590848"
           }
         ],
         "rustSources": [

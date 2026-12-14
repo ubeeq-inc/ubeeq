@@ -314,5 +314,6 @@
       "calls": [],
       "retry": true
     }
-  ]
+  ],
+  "adapterSha256": "08cf30f56153bfb967635880649d2d8bd557d67710551f5acf8741b45d9752e6"
 }

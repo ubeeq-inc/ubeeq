@@ -1,30 +1,26 @@
 // Real worker entry points and DynamoDB Local. Lambda and S3 use signed loopback traffic.
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
-import {DynamoDBClient,CreateTableCommand,DeleteTableCommand} from '@aws-sdk/client-dynamodb';
-import {DynamoDBDocumentClient,PutCommand,GetCommand} from '@aws-sdk/lib-dynamodb';
+import {migrationTable} from '../adapters/aws/scripts/migration-fixture.mjs';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const fixture = JSON.parse(readFileSync(new URL('../migration/migration-worker-parity.json',import.meta.url)));
 assert.deepEqual(fixture.node,{source:'apps/reference-api/src/lambda.ts',export:'migrationControlWorker'});
 assert.equal(fixture.rust.manifest,'deployments/aws-serverless/migration-control-rust/Cargo.toml');
-const endpoint = new URL(process.env.TEST_DYNAMODB_ENDPOINT);
-assert.equal(endpoint.href,'http://127.0.0.1:'+endpoint.port+'/');
+const helper = readFileSync(new URL('../adapters/aws/scripts/migration-fixture.mjs',import.meta.url));
+assert.equal(createHash('sha256').update(helper).digest('hex'),fixture.adapterSha256);
+const local = migrationTable(process.env.TEST_DYNAMODB_ENDPOINT);
+const {table,region,endpoint,credentials,put,get} = local;
 const build = execFileSync('cargo',['+1.100.0','build','--locked','--offline','--features','worker',
   '--manifest-path',fixture.rust.manifest,'--bin','migration-worker','--message-format=json'],
   {cwd:root,encoding:'utf8',maxBuffer:32*1024*1024});
 const binary = build.trim().split('\n').map(line=>JSON.parse(line))
   .find(row=>row.target?.name==='migration-worker' && row.executable).executable;
-const table = 'worker-'+randomUUID();
-const region = 'us-east-1', credentials = {accessKeyId:'DUMMYLOCALTEST',secretAccessKey:'DUMMYLOCALTEST'};
-const db = DynamoDBDocumentClient.from(new DynamoDBClient({endpoint:endpoint.origin,region,credentials}));
-const put = Item=>db.send(new PutCommand({TableName:table,Item}));
-const get = async (pk,sk)=>(await db.send(new GetCommand({TableName:table,Key:{pk,sk},ConsistentRead:true}))).Item;
 const now = '2020-01-01T00:00:00.000Z';
 const source = {creatorId:'writer',homeCellId:'a',homeRegion:region,endpoint:'https://a.example.test',routingRevision:1,state:'active',updatedAt:now};
 const destination = {cellId:'b',region:'us-east-2',endpoint:'https://b.example.test'};
@@ -179,12 +175,9 @@ async function verify(c,result){
   if(c.id==='existing-foreign') assert.equal(stored.migration,'another');
   return normalize({item,routing,stored,result});
 }
-let created=false,child,timer;
+let child,timer;
 try {
-  await db.send(new CreateTableCommand({TableName:table,BillingMode:'PAY_PER_REQUEST',
-    KeySchema:[{AttributeName:'pk',KeyType:'HASH'},{AttributeName:'sk',KeyType:'RANGE'}],
-    AttributeDefinitions:['pk','sk'].map(AttributeName=>({AttributeName,AttributeType:'S'}))}));
-  created=true;
+  await local.open();
   const lambda=await listen(cell), s3=await listen(storage);
   for(const name of Object.keys(process.env)) if(/^(AWS_|UBEEQ_|(https?|all)_proxy)/i.test(name)) delete process.env[name];
   const env={AWS_REGION:region,AWS_ACCESS_KEY_ID:credentials.accessKeyId,AWS_SECRET_ACCESS_KEY:credentials.secretAccessKey,
@@ -230,6 +223,5 @@ try {
   clearTimeout(timer);
   child?.kill();
   for(const server of servers){server.closeAllConnections();server.close();}
-  try {if(created) await db.send(new DeleteTableCommand({TableName:table}));}
-  finally {db.destroy();}
+  await local.close();
 }
