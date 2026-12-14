@@ -1,0 +1,12 @@
+[package]
+name = "ubeeq-paypal"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls","json","stream"] }
+serde_json = "1"
+[dev-dependencies]
+tokio = {version="1",features=["macros","rt"]}

@@ -309,3 +309,19 @@ schedules its deterministic capture job or makes a failed or pending job
 due immediately. Running and completed jobs remain untouched. The worker
 must use the checkout's persisted capture request ID for provider retries.
 A queued request does not establish that payment succeeded.
+
+### Subscription cancellation
+
+The access feature exposes `member::session::subscription::cancel`. Supply
+the current actor and a provider callback. Verify the pinned merchant,
+subscription, checkout reference and plan before allowing cancellation.
+Check the provider state on every retry. A confirmed cancellation or expiry
+records the existing `subscription.cancel` audit action once and marks the
+subscription cancelled without revoking already paid access.
+
+Before sending a cancellation, the service appends a scoped
+`subscription.cancel.request` audit record. A definitive rejection adds
+`subscription.cancel.rejected` and permits a later attempt. A crash or
+ambiguous result leaves the request outstanding. Further requests only
+observe the remote state until it is terminal. If it stays active, manual
+reconciliation is required. Preserve these audit records across upgrades.

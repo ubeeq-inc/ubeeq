@@ -160,3 +160,62 @@ impl Erasure for Records<'_> {
         Ok(())
     }
 }
+
+impl Records<'_> {
+    /// Only the pinned connection for a current checkout may supply a vault
+    /// reference. Draining connections still service existing subscriptions.
+    pub fn payment_connection(&self, order: &V) -> Result<V> {
+        let id = order["connectionId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or(Error::InvalidRecord)?;
+        let state = self.state.borrow();
+        let checkout = order["id"].as_str().ok_or(Error::InvalidRecord)?;
+        if state["records"]["checkout"][checkout] != *order {
+            return Err(Error::StaleRevision);
+        }
+        let row = &state["connections"][id];
+        self.validate(row, id)?;
+        if order["deploymentId"] != self.deployment
+            || row["ownerId"] != order["ownerId"]
+            || row["environment"] != order["environment"]
+            || row["state"] == "disconnected"
+            || (!order["merchantId"].is_null() && order["merchantId"] != row["merchantId"])
+            || !row["credentialReference"]
+                .as_str()
+                .is_some_and(|v| !v.is_empty())
+        {
+            return Err(Error::ForeignScope);
+        }
+        Ok(row.clone())
+    }
+}
+
+#[test]
+fn payment_connection_requires_current_checkout_and_merchant_scope() {
+    let order = json!({"deploymentId":"tenant","ownerId":"owner","environment":"sandbox","id":"order","connectionId":"app","merchantId":"seller"});
+    let tx = Records {
+        deployment: "tenant",
+        state: RefCell::new(
+            json!({"records":{"checkout":{"order":order}},"connections":{"app":{"deploymentId":"tenant","ownerId":"owner","environment":"sandbox","id":"app","state":"connected","credentialReference":"tenant/secret","merchantId":"seller"}}}),
+        ),
+    };
+    assert_eq!(tx.payment_connection(&order).unwrap()["id"], "app");
+    let mut stale = order.clone();
+    stale["reference"] = json!("new");
+    assert_eq!(tx.payment_connection(&stale), Err(Error::StaleRevision));
+    for (field, value) in [
+        ("id", "other"),
+        ("deploymentId", "other"),
+        ("merchantId", "other"),
+        ("ownerId", "other"),
+        ("environment", "live"),
+        ("credentialReference", ""),
+        ("state", "disconnected"),
+    ] {
+        let old = tx.state.borrow()["connections"]["app"][field].clone();
+        tx.state.borrow_mut()["connections"]["app"][field] = json!(value);
+        assert_eq!(tx.payment_connection(&order), Err(Error::ForeignScope));
+        tx.state.borrow_mut()["connections"]["app"][field] = old;
+    }
+}

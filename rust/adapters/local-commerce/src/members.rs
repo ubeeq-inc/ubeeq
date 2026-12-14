@@ -398,3 +398,6 @@ pub fn customer_library(
     };
     session::library::read(&mut store, config, actor, view, source, clock)
 }
+
+#[cfg(all(test,feature="access"))]
+mod subscription;
