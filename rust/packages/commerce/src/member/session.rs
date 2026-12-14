@@ -1,5 +1,6 @@
 //! Authenticate existing Commerce sessions without provisioning users.
 use super::*;
+pub mod binding;
 pub mod credentials;
 mod password;
 /// Unsupported is only for providers without a receipt lookup.
