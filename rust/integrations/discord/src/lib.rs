@@ -1,5 +1,6 @@
 //! Discord bot transport for a blocking commerce worker.
 #![forbid(unsafe_code)]
+pub mod oauth;
 use reqwest::{Client, Method, StatusCode, header::HeaderValue};
 use serde_json::Value;
 use std::time::Duration;
@@ -44,10 +45,15 @@ fn retry(header: &str) -> u32 {
 }
 impl<L: Locks> Bot<L> {
     pub fn new(locks: L, runtime: Handle, bot: &str, token: &str) -> Result<Self> {
-        if runtime.runtime_flavor() != tokio::runtime::RuntimeFlavor::MultiThread
-            || !id(bot)
-            || token.trim().is_empty()
-        {
+        if runtime.runtime_flavor() != tokio::runtime::RuntimeFlavor::MultiThread {
+            return Err(Error::InvalidRecord);
+        }
+        Self::client(locks, runtime, bot, token)
+    }
+}
+impl<L> Bot<L> {
+    fn client(locks: L, runtime: Handle, bot: &str, token: &str) -> Result<Self> {
+        if !id(bot) || token.trim().is_empty() {
             return Err(Error::InvalidRecord);
         }
         let mut auth =
@@ -55,6 +61,8 @@ impl<L: Locks> Bot<L> {
         auth.set_sensitive(true);
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .no_proxy()
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|_| Error::Storage)?;
@@ -73,11 +81,15 @@ impl<L: Locks> Bot<L> {
         path: &str,
         allow_missing: bool,
     ) -> Reply<Option<Value>> {
-        let mut response = self
+        let request = self
             .client
             .request(method, format!("{}{path}", self.base))
             .header("authorization", self.auth.clone())
-            .header("content-type", "application/json")
+            .header("content-type", "application/json");
+        Self::send(request, allow_missing).await
+    }
+    async fn send(request: reqwest::RequestBuilder, allow_missing: bool) -> Reply<Option<Value>> {
+        let mut response = request
             .send()
             .await
             .map_err(|_| (Failure::Unavailable, 0))?;

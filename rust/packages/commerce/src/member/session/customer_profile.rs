@@ -10,6 +10,7 @@ use time::Duration;
 #[derive(Clone, Copy)]
 pub enum Ephemeral {
     DiscordRole,
+    DiscordSetup,
     Claim,
     EmailProof,
     OAuth,
@@ -20,6 +21,7 @@ impl Ephemeral {
     pub fn kind(self) -> &'static str {
         match self {
             Self::DiscordRole => "discordRole",
+            Self::DiscordSetup => "discordSetup",
             Self::Claim => "claim",
             Self::EmailProof => "emailProof",
             Self::OAuth => "oauth",
