@@ -224,14 +224,19 @@ fn reconcile(tx: &impl Transaction, offer: &V, kind: &str, mut record: V, now: &
     }
     let gifted = kind == "gift";
     let field = if gifted { "giftId" } else { "purchaseId" };
-    let customer = string(&record["customerId"])?.to_owned();
+    // Payment can precede a claim. Keep grants unassigned until the claim
+    // transaction binds the verified buyer. Claimed gifts always have an owner.
+    let customer = match record.get("customerId") {
+        None if !gifted => None,
+        _ => Some(string(&record["customerId"])?.to_owned()),
+    };
     let mut grants = vec![];
     let mut period = None;
     for grant in tx.list("entitlement")? {
         if grant[field] != record["id"] {
             continue;
         }
-        if !same(&grant, offer) || grant["customerId"] != customer {
+        if !same(&grant, offer) || grant.get("customerId") != record.get("customerId") {
             return Err(Error::ForeignScope);
         }
         if period.is_none() && active(&grant, now)? {
@@ -261,10 +266,13 @@ fn reconcile(tx: &impl Transaction, offer: &V, kind: &str, mut record: V, now: &
             let mut g = extend(
                 base(&record, &id, now),
                 json!({
-                    "customerId":customer,"source":if gifted{"manual"}else{"payment"},
+                    "source":if gifted{"manual"}else{"payment"},
                     "benefit":benefit,"startsAt":period["startsAt"],"state":"active"
                 }),
             );
+            if let Some(customer) = &customer {
+                g["customerId"] = json!(customer);
+            }
             g[field] = record["id"].clone();
             if gifted {
                 g["reason"] = json!(format!("Gift: {}", string(&offer["title"])?));
@@ -292,7 +300,10 @@ fn reconcile(tx: &impl Transaction, offer: &V, kind: &str, mut record: V, now: &
     }
     record["contentOfferVersionId"] = offer["id"].clone();
     tx.update(kind, &record)?;
-    gift::queue_roles(tx, &record, &customer, now)
+    if let Some(customer) = customer {
+        gift::queue_roles(tx, &record, &customer, now)?;
+    }
+    Ok(())
 }
 
 fn audit(

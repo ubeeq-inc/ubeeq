@@ -203,6 +203,17 @@ async function seed(file, run) {
           ...(guildId==="guild"?{}:{endsAt:now})});
       }
     }
+    if (mode === "unclaimed") {
+      tx.insert("purchase", {
+        ...scope, id: "waiting", offerVersionId: "original", state: "active",
+        buyerEmail: "waiting@example.invalid",
+      });
+      tx.insert("entitlement", {
+        ...scope, id: "waiting-gallery", purchaseId: "waiting",
+        state: "active", source: "payment", startsAt: now,
+        assetIds: ["old"], benefit: gallery,
+      });
+    }
     if (dynamic) {
       for (const id of ["paid", "expired-paid", "cancelled"]) {
         tx.insert("purchase", {

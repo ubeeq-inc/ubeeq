@@ -217,7 +217,7 @@ impl CollectionSource for Source<'_> {
 
 #[test]
 fn refresh_matches_node_for_replay_removal_restore_and_failure() {
-    for mode in ["refresh", "restore", "invalid"] {
+    for mode in ["refresh", "restore", "invalid", "unclaimed"] {
         let f = Fixture::scenario(mode);
         let mut db = f.open();
         let mut source = Source {
@@ -630,4 +630,36 @@ fn reviewed_snapshot_rejects_reordered_members_before_and_after_puts() {
         }
         assert_eq!(images.writes.len(), if change == "before" { 0 } else { 3 });
     }
+}
+
+#[test]
+fn unclaimed_purchase_cannot_refresh_another_customers_grant() {
+    let f = Fixture::scenario("unclaimed");
+    let mut db = f.open();
+    db.execute_batch(
+        "UPDATE commerce_records SET payload=json_set(payload,'$.customerId','another')
+         WHERE kind='entitlement' AND id='waiting-gallery'",
+    )
+    .unwrap();
+    let mut source = Source {
+        prepared: &f.expected["prepared"],
+        calls: 0,
+        race: None,
+        eligible: false,
+    };
+    let waiting = |db: &Connection| {
+        records(db)
+            .into_iter()
+            .filter(|r| r[1]["id"] == "waiting" || r[1]["purchaseId"] == "waiting")
+            .collect::<Vec<_>>()
+    };
+    let before = waiting(&db);
+    assert_eq!(before.len(), 2);
+    access_with_refresh(&mut db, "tenant", "member", now, &mut source).unwrap();
+    assert_eq!(waiting(&db), before);
+    assert!(
+        records(&db)
+            .iter()
+            .any(|r| r[1]["action"] == "operations.collection_content_refresh_failed")
+    );
 }
