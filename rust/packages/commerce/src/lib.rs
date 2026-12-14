@@ -11,6 +11,7 @@ use uuid::Uuid;
 pub mod contents;
 #[cfg(feature = "access")]
 mod gift;
+mod delivery;
 pub mod mail;
 pub mod member;
 #[cfg(feature = "access")]

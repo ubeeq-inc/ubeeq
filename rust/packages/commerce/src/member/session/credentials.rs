@@ -95,10 +95,28 @@ pub(super) fn rate_limit(
     duration: time::Duration,
     clock: &impl Fn() -> OffsetDateTime,
 ) -> Result<()> {
-    if action.is_empty() {
+    scoped_limit(
+        repo,
+        action,
+        &digest(subject.as_bytes()),
+        maximum,
+        duration,
+        clock,
+    )
+}
+
+pub(super) fn scoped_limit(
+    repo: &mut impl Repository,
+    action: &str,
+    subject: &str,
+    maximum: u64,
+    duration: time::Duration,
+    clock: &impl Fn() -> OffsetDateTime,
+) -> Result<()> {
+    if action.is_empty() || subject.is_empty() {
         return Err(Error::AccountUnavailable);
     }
-    let id = key(json!(["rate", action, digest(subject.as_bytes())]));
+    let id = key(json!(["rate", action, subject]));
     let allowed = repo.transaction(|tx| {
         let at = clock();
         let now = stamp(at)?;
