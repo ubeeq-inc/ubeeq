@@ -297,3 +297,15 @@ lengths and SHA-256 checksums. Missing or inconsistent entries cause a
 fresh verified read. The cache is disposable and grants no access. Hosts
 must recheck policy and authorization even on a hit, limit concurrent
 decodes and enforce the supplied read limits before buffering.
+
+### Member checkout status and capture
+
+Call `member::session::checkout::execute` with a verified actor inside a
+deployment transaction. Return 404 for a missing result. Status includes
+the member's purchases, associated payment evidence, the current gallery
+purchase when eligible and the purchase page when its offer still exists.
+Capture returns the checkout state for a 202 response. A pending checkout
+schedules its deterministic capture job or makes a failed or pending job
+due immediately. Running and completed jobs remain untouched. The worker
+must use the checkout's persisted capture request ID for provider retries.
+A queued request does not establish that payment succeeded.
