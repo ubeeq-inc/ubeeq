@@ -1,4 +1,4 @@
-//! Local password operations. No passwords, salts or credential proofs
+//! Local and managed password operations. No passwords, salts or credential proofs
 //! cross the Commerce storage boundary.
 use super::*;
 
@@ -30,6 +30,25 @@ pub trait PasswordAuthority: SessionAuthority {
         update: PasswordUpdate<'_>,
         prepare: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<()>;
+}
+
+/// A timeout or unrecognized provider response must be Unknown. Only an
+/// explicit rejection proving the password was unchanged is retryable.
+pub enum ProviderOutcome {
+    Applied(V),
+    Rejected(Error),
+    Unknown,
+}
+
+/// Perform provider authentication first. Invoke accept immediately before
+/// sending the single mutation, aborting if it fails. Never retry the write.
+/// An error after acceptance is treated as an ambiguous outcome.
+pub trait ManagedPasswordAuthority: SessionAuthority {
+    fn apply_managed_password(
+        &mut self,
+        update: PasswordUpdate<'_>,
+        accept: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<ProviderOutcome>;
 }
 
 pub struct RateKeys<'a> {
@@ -211,7 +230,60 @@ where
         next: &str,
         clock: impl Fn() -> OffsetDateTime,
     ) -> Result<V> {
-        if self.config.provider != "local" {
+        self.update_with(
+            credential,
+            previous,
+            next,
+            clock,
+            "local",
+            |a, update, prepare| {
+                a.apply_password(update, prepare)?;
+                Ok(None)
+            },
+        )
+    }
+}
+
+impl<R: Repository, A: ManagedPasswordAuthority> Passwords<'_, R, A>
+where
+    for<'t> R::Tx<'t>: Revocation,
+{
+    pub fn update_managed(
+        &mut self,
+        credential: &str,
+        previous: Option<&str>,
+        next: &str,
+        clock: impl Fn() -> OffsetDateTime,
+    ) -> Result<V> {
+        self.update_with(
+            credential,
+            previous,
+            next,
+            clock,
+            "cognito",
+            |a, update, prepare| a.apply_managed_password(update, prepare).map(Some),
+        )
+    }
+}
+
+impl<R: Repository, A: SessionAuthority> Passwords<'_, R, A>
+where
+    for<'t> R::Tx<'t>: Revocation,
+{
+    fn update_with(
+        &mut self,
+        credential: &str,
+        previous: Option<&str>,
+        next: &str,
+        clock: impl Fn() -> OffsetDateTime,
+        provider: &str,
+        apply: impl FnOnce(
+            &mut A,
+            PasswordUpdate<'_>,
+            &mut dyn FnMut(&mut A) -> Result<()>,
+        ) -> Result<Option<ProviderOutcome>>,
+    ) -> Result<V> {
+        if self.config.provider != provider {
             return Err(Error::StandardSignInRequired);
         }
         let auth = resolve_auth(self.repo, self.authority, self.config, credential, &clock)?
@@ -260,9 +332,12 @@ where
         }
         prepared["customerAccountLifecycle"]["password"] = json!({
             "id":op,"userId":user,"kind":if initial{"initial"}else{"change"},
-            "sessionId":before.0["id"],"startedAt":stamp(at)?,"phase":"prepared",
-            "localWriter": "atomic_receipt_v1"
+            "sessionId":before.0["id"],"startedAt":stamp(at)?,"phase":"prepared"
         });
+        if provider == "local" {
+            prepared["customerAccountLifecycle"]["password"]["localWriter"] =
+                json!("atomic_receipt_v1");
+        }
         let update = PasswordUpdate {
             user,
             operation: &op,
@@ -270,7 +345,13 @@ where
             next,
             at,
         };
-        self.authority.apply_password(update, |authority| {
+        let mut prepared_saved = false;
+        let mut accepted = false;
+        let outcome = apply(self.authority, update, &mut |authority| {
+            if prepared_saved {
+                return Err(Error::IdentityConflict);
+            }
+
             account(authority, self.config, member)?;
             self.repo.transaction(|tx| {
                 let now = clock();
@@ -279,8 +360,75 @@ where
                     return Err(Error::IdentityConflict);
                 }
                 tx.update("memberAccount", &prepared)
-            })
-        })?;
+            })?;
+            prepared_saved = true;
+            if provider == "cognito" {
+                // A slow snapshot publication can cross a role revocation,
+                // sign-out or expiry. Recheck before authorizing the write.
+                account(authority, self.config, member)?;
+                self.repo.transaction(|tx| {
+                    let now = clock();
+                    fresh(now)?;
+                    let current = snapshot(tx, self.config, credential, now)?
+                        .ok_or(Error::AuthenticationRequired)?;
+                    if current.0 != before.0 || current.1 != before.1 || current.2 != prepared {
+                        return Err(Error::IdentityConflict);
+                    }
+                    Ok(())
+                })?;
+            }
+            accepted = true;
+            Ok(())
+        });
+        if provider == "local" {
+            outcome?;
+        } else if !prepared_saved {
+            return Err(outcome.err().unwrap_or(Error::PasswordRecoveryRequired));
+        } else {
+            let mut saved = prepared.clone();
+            let mutation = &mut saved["customerAccountLifecycle"]["password"];
+            let failure = match outcome {
+                Ok(Some(ProviderOutcome::Applied(receipt))) => {
+                    mutation["effect"] = receipt;
+                    password::evidence(self.authority, &prepared, mutation)?;
+                    mutation["phase"] = json!("applied");
+                    None
+                }
+                Err(error) if !accepted => {
+                    mutation["phase"] = json!("not_applied");
+                    Some(error)
+                }
+                Ok(Some(ProviderOutcome::Rejected(error))) => {
+                    mutation["phase"] = json!("not_applied");
+                    Some(error)
+                }
+                _ => {
+                    mutation["phase"] = json!("unknown");
+                    Some(Error::PasswordRecoveryRequired)
+                }
+            };
+            saved["updatedAt"] = json!(stamp(clock())?);
+            // Only the receipt write may be retried on a known snapshot
+            // conflict. The provider operation is never replayed.
+            for attempt in 1..=8 {
+                match self.repo.transaction(|tx| {
+                    if find(tx, self.config, user)?.as_ref() != Some(&prepared) {
+                        return Err(Error::IdentityConflict);
+                    }
+                    tx.update("memberAccount", &saved)
+                }) {
+                    Err(Error::StaleRevision) if attempt < 8 => continue,
+                    result => {
+                        result?;
+                        break;
+                    }
+                }
+            }
+            if let Some(error) = failure {
+                return Err(error);
+            }
+            prepared = saved;
+        }
         let completed = refresh(self.repo, self.authority, self.config, prepared, &clock)?;
         let dto = account(self.authority, self.config, &completed)?;
         if initial {

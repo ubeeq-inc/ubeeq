@@ -567,7 +567,8 @@ add(
 );
 
 // Older consumers can still run their original account-only driver.
-const customers = process.argv.includes("--customers");
+const passwords = process.argv.includes("--passwords");
+const customers = passwords || process.argv.includes("--customers");
 if (customers) {
   const configuration = {
     operation: "DescribeUserPool",
@@ -612,6 +613,28 @@ if (customers) {
     customer(name,[...all,read,read,read,...(fields.Enabled===false?[]:[groups({Groups:roles.map(GroupName=>({GroupName}))})])],
       name==="legacy"?{mode:"legacy_username"}:{});
   }
+  if(passwords){
+    const next="Synthetic password 2!", prior="Synthetic password 1!";
+    const auth={operation:"InitiateAuth",input:{ClientId:"client",AuthFlow:"USER_PASSWORD_AUTH",AuthParameters:{USERNAME:"actor",PASSWORD:prior}},body:{AuthenticationResult:{AccessToken:"fixture"}}};
+    const live={operation:"GetUser",input:{AccessToken:"fixture"},body:{Username:"actor",UserAttributes:attrs}};
+    const setup={operation:"AdminSetUserPassword",input:{UserPoolId:pool,Username:"actor",Password:next,Permanent:true},body:{}};
+    const change={operation:"ChangePassword",input:{AccessToken:"fixture",PreviousPassword:prior,ProposedPassword:next},body:{}};
+    const fail=(step,code,status=400)=>({...step,status,body:{__type:code}});
+    const write=(name,initial,steps,extra={})=>{
+      const read=get(user({UserAttributes:attrs,UserStatus:initial?"FORCE_CHANGE_PASSWORD":"CONFIRMED"}));
+      add("password-"+name,[...all,read,read,read,groups(),...steps],{operation:"password",initial,...extra});
+    };
+    write("setup",true,[setup]);
+    write("invalid",true,[fail(setup,"InvalidPasswordException")]);
+    write("uncertain",true,[fail(setup,"InternalErrorException",500)]);
+    write("change",false,[auth,live,change]);
+    write("wrong-password",false,[fail(auth,"NotAuthorizedException")]);
+    write("mfa",false,[{...auth,body:{ChallengeName:"SMS_MFA"}}]);
+    write("invalid-token",false,[auth],{invalidToken:true});
+    write("wrong-sub",false,[auth,{...live,body:{...live.body,UserAttributes:[attribute("sub","other"),attrs[3]]}}]);
+    write("rejected",false,[auth,live,fail(change,"InvalidPasswordException")]);
+    write("uncertain-change",false,[auth,live,fail(change,"InternalErrorException",500)]);
+  }
 }
 
 let index = -1,
@@ -642,7 +665,9 @@ const server = http.createServer(async (req, res) => {
     assert.equal(req.url, "/");
     const step = cases[index].steps[position++];
     assert.ok(step, "Unexpected additional SDK request: " + cases[index].id);
-    assert.match(
+    if (["InitiateAuth", "GetUser", "ChangePassword"].includes(step.operation)) {
+      assert.equal(req.headers.authorization, undefined);
+    } else assert.match(
       req.headers.authorization,
       /^AWS4-HMAC-SHA256 Credential=SYNTHETIC\/\d{8}\/us-east-2\/cognito-idp\/aws4_request,/,
     );
@@ -692,9 +717,25 @@ try {
     try {
       const identity = new CognitoIdentity(client, pool, "client", {
         subjectIdMode: c.mode,
+        ...(c.operation==="password"?{verifier:{async verify(token){
+          if(c.invalidToken||token!=="fixture") throw Error("invalid fixture token");
+          return {sub:"actor",username:"actor","custom:account_scope":"customer_account",exp:Date.now()/1000+600,iat:Date.now()/1000};
+        }}}:{}),
       });
       let value;
-      if(c.operation==="customer"){
+      if(c.operation==="password"){
+        const acceptance={operationId:"operation",accept:async()=>{}};
+        try {
+          value=c.initial
+            ?await identity.customerAccounts.setInitialPassword(c.subjectId,"Synthetic password 2!",acceptance)
+            :await identity.customerAccounts.changePassword(c.subjectId,"Synthetic password 1!","Synthetic password 2!",acceptance);
+          assert.ok(Number.isFinite(Date.parse(value.appliedAt)));
+          delete value.appliedAt;
+        } catch(error) {
+          if(error.name!=="CustomerIdentityError") throw error;
+          value={failure:error.code};
+        }
+      } else if(c.operation==="customer"){
         await identity.customerAccounts.verifyConfiguration();
         value=await identity.customerAccounts.current(c.subjectId);
       } else value = await identity[
@@ -709,8 +750,8 @@ try {
     } finally {
       client.destroy();
     }
-    assert.equal(position, c.steps.length, c.id);
     assert.deepEqual(failures, []);
+    assert.equal(position, c.steps.length, c.id);
   }
   const actual = await new Promise((resolve, reject) => {
     const child = execFile(
@@ -792,7 +833,7 @@ try {
       lockSha256: hash(readFileSync(join(dirname(rustManifest), "Cargo.lock"))),
       librarySource: library.source,
       libraryFiles: Object.fromEntries(
-        ["Cargo.toml", "src/lib.rs", "src/native.rs", ...(customers?["src/customer.rs"]:[])].map((path) => [
+        ["Cargo.toml", "src/lib.rs", "src/native.rs", ...(customers?["src/customer.rs"]:[]), ...(passwords?["src/passwords.rs"]:[])].map((path) => [
           path,
           hash(readFileSync(join(dirname(library.manifest_path), path))),
         ]),
@@ -819,6 +860,7 @@ try {
         "rust/adapters/aws-identity/src/lib.rs",
         "rust/adapters/aws-identity/src/native.rs",
         ...(customers?["rust/adapters/aws-identity/src/customer.rs"]:[]),
+        ...(passwords?["rust/adapters/aws-identity/src/passwords.rs"]:[]),
         "rust/adapters/aws-identity/src/bin/current-account-parity.rs",
       ].map((path) => [path, hash(readFileSync(path))]),
     ),
