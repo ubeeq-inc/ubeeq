@@ -190,3 +190,6 @@ fn feature_profile_preserves_expected_json_order() {
         assert_eq!(record.to_string(), r#"{"a":2,"z":1}"#);
     }
 }
+
+#[cfg(all(test, feature = "access"))]
+mod downloads;

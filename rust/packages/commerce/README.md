@@ -269,3 +269,19 @@ returns active grants and the matching assets within each creator and
 environment, omitting private object identifiers and source details.
 The lower-level `history` and `my_access` functions require a resolved
 subject and a caller-managed transaction after collection refresh.
+
+## Private downloads and customer galleries
+
+The access feature exposes `member::session::download::Links`. Bind its
+base URL and signing secret to the current deployment. Authorize inside a
+transaction with the current actor. The returned HMAC link expires in five
+minutes. Treat it as a bearer credential and exclude it from logs.
+
+Resolve the link again before delivery. Verify current policy and storage
+availability for every package source and the selected asset, check the
+byte length and checksum, and repeat resolution after external reads.
+Only the HTTP disposition and verified content may leave the trusted host.
+Use the same customer binding after collection refresh when selecting a
+purchase or gift gallery. Render with the currently visible cover if present.
+The local adapter fixture compares the complete HTML against the shared
+website viewer and verifies signed URLs against the reference service.
