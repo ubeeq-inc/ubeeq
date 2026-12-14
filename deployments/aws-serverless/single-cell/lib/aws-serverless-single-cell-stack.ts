@@ -1,5 +1,4 @@
 import { ArnFormat, CfnOutput, Duration, IgnoreMode, Names, RemovalPolicy, Stack, Tags, type StackProps } from "aws-cdk-lib";
-import { resolve } from "node:path";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -22,6 +21,17 @@ import { Construct } from "constructs";
 export class AwsServerlessSingleCellStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
+    if ((process.env.UBEEQ_LAMBDA_RUNTIME ?? "rust") !== "rust") {
+      throw new Error("Application deployments require Rust Lambda assets.");
+    }
+    const rustReferenceWorkerAsset = this.node.tryGetContext("rustReferenceWorkerAssetPath") || process.env.UBEEQ_RUST_REFERENCE_WORKER_ASSET_PATH;
+    if (typeof rustReferenceWorkerAsset !== "string" || !rustReferenceWorkerAsset.trim()) throw new Error("Missing Rust asset: UBEEQ_RUST_REFERENCE_WORKER_ASSET_PATH");
+    const rustReferenceApiAsset = this.node.tryGetContext("rustReferenceApiAssetPath") || process.env.UBEEQ_RUST_REFERENCE_API_ASSET_PATH;
+    if (typeof rustReferenceApiAsset !== "string" || !rustReferenceApiAsset.trim()) throw new Error("Missing Rust asset: UBEEQ_RUST_REFERENCE_API_ASSET_PATH");
+    const rustWebAsset = this.node.tryGetContext("rustWebAssetPath") || process.env.UBEEQ_RUST_WEB_ASSET_PATH;
+    if (typeof rustWebAsset !== "string" || !rustWebAsset.trim()) throw new Error("Missing Rust asset: UBEEQ_RUST_WEB_ASSET_PATH");
+    const rustMigrationCellAsset = this.node.tryGetContext("rustMigrationCellAssetPath") || process.env.UBEEQ_RUST_MIGRATION_CELL_ASSET_PATH;
+    if (typeof rustMigrationCellAsset !== "string" || !rustMigrationCellAsset.trim()) throw new Error("Missing Rust asset: UBEEQ_RUST_MIGRATION_CELL_ASSET_PATH");
     // One stack is one authoritative regional cell. This value is deliberately
     // injected into every runtime rather than inferred from a global control plane.
     const cellId = this.node.tryGetContext("cellId") || process.env.UBEEQ_CELL_ID || `aws-${this.region}`;
@@ -38,17 +48,15 @@ export class AwsServerlessSingleCellStack extends Stack {
     records.addGlobalSecondaryIndex({ indexName: "repository-id-index", partitionKey: { name: "repository", type: dynamodb.AttributeType.STRING }, sortKey: { name: "id", type: dynamodb.AttributeType.STRING } });
     const deadLetters = new sqs.Queue(this, "DeadLetters", { encryption: sqs.QueueEncryption.SQS_MANAGED, retentionPeriod: Duration.days(14), removalPolicy: RemovalPolicy.RETAIN });
     const jobs = new sqs.Queue(this, "Jobs", { encryption: sqs.QueueEncryption.SQS_MANAGED, deadLetterQueue: { queue: deadLetters, maxReceiveCount: 3 }, visibilityTimeout: Duration.minutes(5), removalPolicy: RemovalPolicy.RETAIN });
-    const rustReferenceWorkerAsset = this.node.tryGetContext("rustReferenceWorkerAssetPath") || process.env.UBEEQ_RUST_REFERENCE_WORKER_ASSET_PATH;
     const recoveryRuleName = Names.uniqueResourceName(this, { maxLength: 48, separator: "-" }) + "-job-recovery";
     const recoverySchedule = new events.Rule(this, "RecoverySchedule", {
       schedule: events.Schedule.rate(Duration.minutes(5)),
       description: "Neutral scheduled recovery trigger for Ubeeq durable jobs",
-      ...(rustReferenceWorkerAsset ? { ruleName: recoveryRuleName } : {}),
+      ruleName: recoveryRuleName,
     });
     const userPool = new cognito.UserPool(this, "Users", { selfSignUpEnabled: false, signInAliases: { email: true }, removalPolicy: RemovalPolicy.RETAIN, passwordPolicy: { minLength: 12, requireDigits: true, requireLowercase: true, requireUppercase: true, requireSymbols: false } });
     const userPoolClient = userPool.addClient("ReferenceApi", { authFlows: { userPassword: true, userSrp: true } });
     const credentialKey = new secretsmanager.Secret(this, "CredentialVaultKey", { description: "Application-owned encryption material for the optional Ubeeq AWS credential vault", removalPolicy: RemovalPolicy.RETAIN });
-    const referenceApiAsset = this.node.tryGetContext("referenceApiAssetPath") || process.env.UBEEQ_REFERENCE_API_ASSET_PATH || resolve(__dirname, "../../../../apps/reference-api/lambda-package");
     const api = new apigwv2.HttpApi(this, "ReferenceApiGateway", { description: "Authenticated HTTP edge for the neutral Ubeeq reference API" });
     const referenceApiPublicBaseUrl = this.node.tryGetContext("referenceApiPublicBaseUrl") || process.env.UBEEQ_REFERENCE_API_PUBLIC_BASE_URL || api.apiEndpoint;
     const routingDirectoryTableName = this.node.tryGetContext("routingDirectoryTableName") || process.env.UBEEQ_ROUTING_DIRECTORY_TABLE_NAME;
@@ -62,28 +70,26 @@ export class AwsServerlessSingleCellStack extends Stack {
     if (routingDirectoryTableName && !routingDirectoryTableArn) throw new Error("UBEEQ_ROUTING_DIRECTORY_TABLE_ARN is required with UBEEQ_ROUTING_DIRECTORY_TABLE_NAME so a cell can read a control-plane table in another region.");
     if (routingDirectoryTableName && !routingDirectoryRegion) throw new Error("UBEEQ_ROUTING_DIRECTORY_REGION is required with UBEEQ_ROUTING_DIRECTORY_TABLE_NAME.");
     const runtimeEnvironment = { UBEEQ_INSTANCE_ID: "aws-reference", UBEEQ_CELL_ID: cellId, UBEEQ_CELL_REGION: cellRegion, UBEEQ_CELL_OPERATOR: "self-hosted", UBEEQ_RUNTIME_REVISION: runtimeRevision, UBEEQ_PUBLIC_BASE_URL: referenceApiPublicBaseUrl, UBEEQ_RECORDS_TABLE: records.tableName, UBEEQ_SOURCE_BUCKET: sourceStore.bucketName, UBEEQ_JOBS_QUEUE_URL: jobs.queueUrl, UBEEQ_USER_POOL_ID: userPool.userPoolId, UBEEQ_USER_POOL_CLIENT_ID: userPoolClient.userPoolClientId, UBEEQ_PASSWORD_AUTH_ENABLED: "true", UBEEQ_CREDENTIAL_SECRET_PREFIX: "ubeeq/credentials", ...(routingDirectoryTableName ? { UBEEQ_ROUTING_DIRECTORY_TABLE_NAME: routingDirectoryTableName, UBEEQ_ROUTING_DIRECTORY_REGION: routingDirectoryRegion! } : {}) };
-    const rustReferenceApiAsset = this.node.tryGetContext("rustReferenceApiAssetPath") || process.env.UBEEQ_RUST_REFERENCE_API_ASSET_PATH;
     const health = new lambda.Function(this, "ReferenceApi", {
-      runtime: rustReferenceApiAsset ? lambda.Runtime.PROVIDED_AL2023 : lambda.Runtime.NODEJS_22_X,
-      handler: rustReferenceApiAsset ? "bootstrap" : "lambda.handler",
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      handler: "bootstrap",
       timeout: Duration.seconds(30),
-      code: lambda.Code.fromAsset(rustReferenceApiAsset || referenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
+      code: lambda.Code.fromAsset(rustReferenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
       environment: runtimeEnvironment,
     });
-    const rustWebAsset = this.node.tryGetContext("rustWebAssetPath") || process.env.UBEEQ_RUST_WEB_ASSET_PATH;
     const web = new lambda.Function(this, "ReferenceWeb", {
-      runtime: rustWebAsset ? lambda.Runtime.PROVIDED_AL2023 : lambda.Runtime.NODEJS_22_X,
-      handler: rustWebAsset ? "bootstrap" : "lambda.web",
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      handler: "bootstrap",
       timeout: Duration.seconds(30),
-      code: lambda.Code.fromAsset(rustWebAsset || referenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
+      code: lambda.Code.fromAsset(rustWebAsset, { ignoreMode: IgnoreMode.GLOB }),
       environment: { UBEEQ_REFERENCE_WEB_API_URL: referenceApiPublicBaseUrl },
     });
     const worker = new lambda.Function(this, "ReferenceWorker", {
-      runtime: rustReferenceWorkerAsset ? lambda.Runtime.PROVIDED_AL2023 : lambda.Runtime.NODEJS_22_X,
-      handler: rustReferenceWorkerAsset ? "bootstrap" : "lambda.worker",
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      handler: "bootstrap",
       timeout: Duration.minutes(2),
-      code: lambda.Code.fromAsset(rustReferenceWorkerAsset || referenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
-      environment: rustReferenceWorkerAsset ? {
+      code: lambda.Code.fromAsset(rustReferenceWorkerAsset, { ignoreMode: IgnoreMode.GLOB }),
+      environment: {
         ...runtimeEnvironment,
         UBEEQ_JOBS_QUEUE_ARN: jobs.queueArn,
         // Resolve the name without a CloudFormation dependency on the rule,
@@ -92,17 +98,16 @@ export class AwsServerlessSingleCellStack extends Stack {
           service: "events", resource: "rule", resourceName: recoveryRuleName,
           arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
         }),
-      } : runtimeEnvironment,
+      },
     });
     // This private handler is intentionally distinct from the HTTP API. Only
     // the explicitly nominated multi-cell control worker may invoke it, and
     // it receives regional migration commands rather than viewer traffic.
-    const rustMigrationCellAsset = this.node.tryGetContext("rustMigrationCellAssetPath") || process.env.UBEEQ_RUST_MIGRATION_CELL_ASSET_PATH;
     const migrationCell = new lambda.Function(this, "MigrationCell", {
-      runtime: rustMigrationCellAsset ? lambda.Runtime.PROVIDED_AL2023 : lambda.Runtime.NODEJS_22_X,
-      handler: rustMigrationCellAsset ? "bootstrap" : "lambda.migrationCell",
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      handler: "bootstrap",
       timeout: Duration.minutes(2),
-      code: lambda.Code.fromAsset(rustMigrationCellAsset || referenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
+      code: lambda.Code.fromAsset(rustMigrationCellAsset, { ignoreMode: IgnoreMode.GLOB }),
       environment: runtimeEnvironment,
     });
     records.grantReadWriteData(health); sourceStore.grantReadWrite(health); deliveryStore.grantReadWrite(health); jobs.grantConsumeMessages(health); jobs.grantSendMessages(health); credentialKey.grantRead(health);
@@ -112,7 +117,7 @@ export class AwsServerlessSingleCellStack extends Stack {
     userPool.grant(health, "cognito-idp:AdminGetUser", "cognito-idp:AdminListGroupsForUser");
     userPool.grant(worker, "cognito-idp:AdminGetUser", "cognito-idp:AdminListGroupsForUser");
     if (migrationControlWorkerPrincipalArn) migrationCell.addPermission("MigrationControlWorkerInvoke", { action: "lambda:InvokeFunction", principal: new iam.ArnPrincipal(migrationControlWorkerPrincipalArn) });
-    if (rustMigrationCellAsset && routingDirectoryTableName && routingDirectoryTableArn) {
+    if (routingDirectoryTableName && routingDirectoryTableArn) {
       migrationCell.addToRolePolicy(new iam.PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [routingDirectoryTableArn] }));
     }
     if (routingDirectoryTableName && routingDirectoryTableArn) {
@@ -124,7 +129,7 @@ export class AwsServerlessSingleCellStack extends Stack {
     health.addToRolePolicy(new iam.PolicyStatement({ actions: ["secretsmanager:CreateSecret", "secretsmanager:GetSecretValue", "secretsmanager:UpdateSecret"], resources: [this.formatArn({ service: "secretsmanager", resource: "secret", resourceName: "ubeeq/credentials/*" })] }));
     worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["secretsmanager:CreateSecret", "secretsmanager:GetSecretValue", "secretsmanager:UpdateSecret"], resources: [this.formatArn({ service: "secretsmanager", resource: "secret", resourceName: "ubeeq/credentials/*" })] }));
     worker.addEventSource(new lambdaEventSources.SqsEventSource(jobs, { batchSize: 1, reportBatchItemFailures: true }));
-    if (rustReferenceWorkerAsset) recoverySchedule.addTarget(new eventTargets.LambdaFunction(worker));
+    recoverySchedule.addTarget(new eventTargets.LambdaFunction(worker));
     const jobDeadLetterAlarm = new cloudwatch.Alarm(this, "JobDeadLetterAlarm", { metric: deadLetters.metricApproximateNumberOfMessagesVisible(), threshold: 1, evaluationPeriods: 1, alarmDescription: "Ubeeq durable jobs require manual recovery" });
     const url = health.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.AWS_IAM });
     api.addRoutes({ path: "/{proxy+}", methods: [apigwv2.HttpMethod.ANY], integration: new apigwv2Integrations.HttpLambdaIntegration("ReferenceApiIntegration", health) });

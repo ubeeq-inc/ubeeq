@@ -59,7 +59,7 @@ export class AwsServerlessProductionPromotionStack extends Stack {
     };
     const planProject = new codebuild.PipelineProject(this, "Plan", {
       environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
-      buildSpec: codebuild.BuildSpec.fromObject({ version: "0.2", phases: { install: { "runtime-versions": { nodejs: 22 } }, build: { commands: ["npm ci", "npm run build", "npm run synth:aws-serverless-single-cell", "npm run synth:aws-serverless-multi-cell", "printf '%s\\n' \"$CODEBUILD_RESOLVED_SOURCE_VERSION\" > promotion-revision.txt"] } }, artifacts: { files: ["promotion-revision.txt"] } }),
+      buildSpec: codebuild.BuildSpec.fromObject({ version: "0.2", phases: { install: { "runtime-versions": { nodejs: 22 } }, build: { commands: ["npm ci", "node scripts/require-rust-backend.mjs", "npm run build", "npm run synth:aws-serverless-single-cell", "npm run synth:aws-serverless-multi-cell", "printf '%s\\n' \"$CODEBUILD_RESOLVED_SOURCE_VERSION\" > promotion-revision.txt"] } }, artifacts: { files: ["promotion-revision.txt"] } }),
     });
     const deployProject = new codebuild.PipelineProject(this, "Deploy", {
       role: deployRole,

@@ -5,20 +5,31 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{App}=require('aws-cdk-lib'),{Template}=require('aws-cdk-lib/assertions'),{AwsServerlessMultiCellStack}=require('../dist/lib/aws-serverless-multi-cell-stack.js');
+const rustOptions = ['rustMigrationControlWorkerAssetPath', 'rustMigrationControlApiAssetPath'];
+const rustAssets = path => Object.fromEntries(rustOptions.map(option => [option, path]));
+
+test('each Rust asset is required even if a legacy package is available', () => {
+  for (const option of rustOptions) {
+    const context = { ...rustAssets('fixture'), [option]: ' ', referenceApiAssetPath: 'legacy' };
+    const app = new App({ context });
+    assert.throws(() => new AwsServerlessMultiCellStack(app, 'MissingAsset'), /Missing Rust asset/);
+  }
+});
+
 test('multi-cell control preserves recovery state, requires IAM and confines migration authority to configured resources',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'multi-cell-synth-'));
  try{
-  const asset=join(directory,'asset');await mkdir(asset);await writeFile(join(asset,'lambda.js'),'exports.migrationControlApi=async()=>({statusCode:503});exports.migrationControlWorker=async()=>{};');
+  const asset=join(directory,'asset');await mkdir(asset);await writeFile(join(asset, 'bootstrap'), 'synthetic Rust fixture');
   const buckets=['arn:aws:s3:::owned-source','arn:aws:s3:::owned-destination'],functions=['arn:aws:lambda:us-east-2:111111111111:function:owned-source','arn:aws:lambda:eu-central-1:111111111111:function:owned-destination'],principal='arn:aws:iam::111111111111:role/owned-operator';
-  const app=new App({outdir:join(directory,'out'),context:{referenceApiAssetPath:asset,migrationBucketArns:buckets.join(','),migrationFunctionArns:functions.join(','),migrationOperatorPrincipalArn:principal}});
+  const app=new App({outdir:join(directory,'out'),context:{...rustAssets(asset),migrationBucketArns:buckets.join(','),migrationFunctionArns:functions.join(','),migrationOperatorPrincipalArn:principal}});
   const stack=new AwsServerlessMultiCellStack(app,'Control',{env:{account:'111111111111',region:'us-east-2'}}),template=Template.fromStack(stack);
   template.resourceCountIs('AWS::Lambda::Function',2);template.resourceCountIs('AWS::CloudWatch::Alarm',3);template.resourceCountIs('AWS::CloudWatch::Dashboard',1);
   template.hasResourceProperties('AWS::Lambda::Url',{AuthType:'AWS_IAM'});
   template.hasResourceProperties('AWS::SQS::Queue',{VisibilityTimeout:900});
-  template.hasResourceProperties('AWS::Lambda::Function',{Handler:'lambda.migrationControlWorker',Timeout:840});
+  template.hasResourceProperties('AWS::Lambda::Function',{Handler:'bootstrap',Timeout:840});
   const resources=Object.values(template.toJSON().Resources),table=resources.find(r=>r.Type==='AWS::DynamoDB::Table');
   assert.equal(table.DeletionPolicy,'Retain');assert.equal(table.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled,true);
-  const api=resources.find(r=>r.Type==='AWS::Lambda::Function'&&r.Properties.Handler==='lambda.migrationControlApi');assert.equal(api.Properties.Environment.Variables.UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN,principal);
+  const api=resources.find(r=>r.Type==='AWS::Lambda::Function'&&r.Properties.Environment.Variables.UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN);assert.equal(api.Properties.Environment.Variables.UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN,principal);
   template.resourceCountIs('AWS::Lambda::Permission',2);
   template.hasResourceProperties('AWS::Lambda::Permission',{Action:'lambda:InvokeFunctionUrl',Principal:principal,FunctionUrlAuthType:'AWS_IAM'});
   template.hasResourceProperties('AWS::Lambda::Permission',{Action:'lambda:InvokeFunction',Principal:principal,InvokedViaFunctionUrl:true});
@@ -37,10 +48,10 @@ test('the Rust operator API uses its own asset and keeps the IAM Function URL', 
     const rustAsset = join(directory, 'rust');
     await mkdir(referenceAsset);
     await mkdir(rustAsset);
-    await writeFile(join(referenceAsset, 'lambda.js'), 'synthetic worker asset');
+    await writeFile(join(referenceAsset, 'bootstrap'), 'synthetic Rust fixture');
     await writeFile(join(rustAsset, 'bootstrap'), 'synthetic operator API asset');
     const app = new App({ outdir: join(directory, 'out'), context: {
-      referenceApiAssetPath: referenceAsset,
+      ...rustAssets(referenceAsset),
       rustMigrationControlApiAssetPath: rustAsset,
     } });
     const stack = new AwsServerlessMultiCellStack(app, 'RustControl', {
@@ -48,7 +59,8 @@ test('the Rust operator API uses its own asset and keeps the IAM Function URL', 
     });
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::Lambda::Function', { Handler: 'bootstrap', Runtime: 'provided.al2023' });
-    template.hasResourceProperties('AWS::Lambda::Function', { Handler: 'lambda.migrationControlWorker', Runtime: 'nodejs22.x' });
+    const functions = Object.values(template.findResources('AWS::Lambda::Function'));
+    assert.equal(new Set(functions.map(fn => JSON.stringify(fn.Properties.Code))).size, 2);
     template.hasResourceProperties('AWS::Lambda::Url', { AuthType: 'AWS_IAM' });
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -62,10 +74,10 @@ test('the native migration worker keeps partial SQS retries and allocates transf
     const rustAsset = join(directory, 'rust');
     await mkdir(referenceAsset);
     await mkdir(rustAsset);
-    await writeFile(join(referenceAsset, 'lambda.js'), 'synthetic API asset');
+    await writeFile(join(referenceAsset, 'bootstrap'), 'synthetic Rust fixture');
     await writeFile(join(rustAsset, 'bootstrap'), 'synthetic worker asset');
     const app = new App({ outdir: join(directory, 'out'), context: {
-      referenceApiAssetPath: referenceAsset,
+      ...rustAssets(referenceAsset),
       rustMigrationControlWorkerAssetPath: rustAsset,
     } });
     const stack = new AwsServerlessMultiCellStack(app, 'RustWorker', {

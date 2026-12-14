@@ -1,3 +1,4 @@
+import "./require-rust-backend.mjs";
 import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,10 +25,6 @@ const output = (outputs, stack, key) => {
   if (!outputs[key]) throw new Error(`Stack ${stack} is missing required output ${key}.`);
   return outputs[key];
 };
-const runtime = process.env.UBEEQ_LAMBDA_RUNTIME;
-if (runtime && runtime !== "rust" && runtime !== "node") {
-  throw new Error("UBEEQ_LAMBDA_RUNTIME must be rust or node.");
-}
 const rustAssets = {};
 for (const name of [
   "UBEEQ_RUST_MIGRATION_CONTROL_API_ASSET_PATH",
@@ -37,20 +34,14 @@ for (const name of [
   "UBEEQ_RUST_REFERENCE_WORKER_ASSET_PATH",
   "UBEEQ_RUST_WEB_ASSET_PATH",
 ]) {
-  if (runtime === "node") {
-    rustAssets[name] = "";
-  } else if (runtime === "rust") {
-    const path = resolve(required(name));
-    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
-      throw new Error(`Missing Rust Lambda archive for ${name}: ${path}`);
-    }
-    rustAssets[name] = path;
+  const path = resolve(required(name));
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Missing Rust Lambda archive for ${name}: ${path}`);
   }
+  rustAssets[name] = path;
 }
 const run = (workspace, env) => {
-  const command = runtime === "rust"
-    ? ["exec", "--workspace", workspace, "--", "cdk", "deploy", "--require-approval", "never"]
-    : ["run", "deploy", "--workspace", workspace, "--", "--require-approval", "never"];
+  const command = ["exec", "--workspace", workspace, "--", "cdk", "deploy", "--require-approval", "never"];
   execFileSync("npm", command, { stdio: "inherit", env: { ...process.env, ...rustAssets, ...env } });
 };
 
@@ -63,12 +54,6 @@ const controlStack = required("UBEEQ_CONTROL_STACK");
 const operator = required("UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN");
 const sourceCellId = required("UBEEQ_SOURCE_CELL_ID");
 const destinationCellId = required("UBEEQ_DESTINATION_CELL_ID");
-
-// The control plane and cells share the reference API Lambda asset. Package it
-// before the first CDK synthesis so the control-plane deployment can stage it.
-if (runtime !== "rust") {
-  execFileSync("npm", ["run", "package:lambda", "--workspace", "@ubeeq/reference-api"], { stdio: "inherit", env: process.env });
-}
 
 const controlEnvironment = {
   STACK_NAME: controlStack,

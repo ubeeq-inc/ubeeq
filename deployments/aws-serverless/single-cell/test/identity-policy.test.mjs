@@ -7,13 +7,24 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { AwsServerlessSingleCellStack } from '../dist/lib/aws-serverless-single-cell-stack.js';
 
+const rustOptions = ['rustReferenceWorkerAssetPath', 'rustReferenceApiAssetPath', 'rustWebAssetPath', 'rustMigrationCellAssetPath'];
+const rustAssets = path => Object.fromEntries(rustOptions.map(option => [option, path]));
+
+test('each Rust asset is required even if a legacy package is available', () => {
+  for (const option of rustOptions) {
+    const context = { ...rustAssets('fixture'), [option]: ' ', referenceApiAssetPath: 'legacy' };
+    const app = new App({ context });
+    assert.throws(() => new AwsServerlessSingleCellStack(app, 'MissingAsset'), /Missing Rust asset/);
+  }
+});
+
 test('API and worker account-status and group permissions are scoped to their configured user pool', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'identity-policy-'));
   try {
     const asset = join(directory, 'lambda');
     const { mkdir } = await import('node:fs/promises'); await mkdir(asset);
-    await writeFile(join(asset, 'lambda.js'), 'exports.handler=async()=>({statusCode:200});\n');
-    const app = new App({ outdir: join(directory, 'cdk.out'), context: { referenceApiAssetPath: asset, cellId: 'test-cell', cellRegion: 'us-east-2' } });
+    await writeFile(join(asset, 'bootstrap'), 'synthetic Rust fixture');
+    const app = new App({ outdir: join(directory, 'cdk.out'), context: { ...rustAssets(asset), cellId: 'test-cell', cellRegion: 'us-east-2' } });
     const stack = new AwsServerlessSingleCellStack(app, 'IdentityPolicyTest', { env: { account: '000000000000', region: 'us-east-2' } });
     const template = Template.fromStack(stack).toJSON();
     const pool = Object.entries(template.Resources).find(([,value]) => value.Type === 'AWS::Cognito::UserPool')[0];
@@ -34,7 +45,7 @@ test('API and worker account-status and group permissions are scoped to their co
       assert.match(roles[0].Ref, /Reference(Api|Worker)ServiceRole/);
     }
     assert.notDeepEqual(grants[0].roles, grants[1].roles);
-    const api = Object.values(template.Resources).find(value => value.Type === 'AWS::Lambda::Function' && value.Properties.Handler === 'lambda.handler');
+    const [, api] = Object.entries(template.Resources).find(([id, value]) => id.startsWith('ReferenceApi') && value.Type === 'AWS::Lambda::Function');
     assert.equal(api.Properties.Environment.Variables.UBEEQ_PASSWORD_AUTH_ENABLED, 'true');
     const appClient = Object.values(template.Resources).find(value => value.Type === 'AWS::Cognito::UserPoolClient');
     assert.ok(appClient.Properties.ExplicitAuthFlows.includes('ALLOW_USER_PASSWORD_AUTH'));
@@ -51,13 +62,14 @@ test('the reference web function can use its own Rust bootstrap asset', async ()
     const web = join(directory, 'web');
     await mkdir(api);
     await mkdir(web);
-    await writeFile(join(api, 'lambda.js'), 'exports.handler=async()=>({statusCode:200});\n');
+    await writeFile(join(api, 'bootstrap'), 'synthetic Rust fixture');
     await writeFile(join(web, 'bootstrap'), 'synthetic Rust asset');
-    const app = new App({ outdir: join(directory, 'cdk.out'), context: { referenceApiAssetPath: api, rustWebAssetPath: web } });
+    const app = new App({ outdir: join(directory, 'cdk.out'), context: { ...rustAssets(api), rustWebAssetPath: web } });
     const stack = new AwsServerlessSingleCellStack(app, 'RustWebTest', { env: { account: '000000000000', region: 'us-east-2' } });
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::Lambda::Function', { Handler: 'bootstrap', Runtime: 'provided.al2023' });
-    template.hasResourceProperties('AWS::Lambda::Function', { Handler: 'lambda.handler', Runtime: 'nodejs22.x' });
+    const functions = Object.values(template.findResources('AWS::Lambda::Function'));
+    assert.equal(new Set(functions.map(fn => JSON.stringify(fn.Properties.Code))).size, 2);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -69,11 +81,11 @@ test('the Rust migration cell gets only point reads on the control directory', a
     const cell = join(directory, 'cell');
     await mkdir(api);
     await mkdir(cell);
-    await writeFile(join(api, 'lambda.js'), 'synthetic API asset');
+    await writeFile(join(api, 'bootstrap'), 'synthetic Rust fixture');
     await writeFile(join(cell, 'bootstrap'), 'synthetic migration cell asset');
     const routingArn = 'arn:aws:dynamodb:us-east-2:111111111111:table/control-directory';
     const app = new App({ outdir: join(directory, 'out'), context: {
-      referenceApiAssetPath: api, rustMigrationCellAssetPath: cell,
+      ...rustAssets(api), rustMigrationCellAssetPath: cell,
       routingDirectoryTableArn: routingArn, routingDirectoryTableName: 'control-directory',
       routingDirectoryRegion: 'us-east-2',
       migrationControlWorkerPrincipalArn: 'arn:aws:iam::111111111111:role/migration-worker',
@@ -104,10 +116,10 @@ test('the Rust reference worker retains the SQS trigger and runtime configuratio
     const worker = join(directory, 'worker');
     await mkdir(api);
     await mkdir(worker);
-    await writeFile(join(api, 'lambda.js'), 'synthetic Node asset');
+    await writeFile(join(api, 'bootstrap'), 'synthetic Rust fixture');
     await writeFile(join(worker, 'bootstrap'), 'synthetic Rust asset');
     const app = new App({ outdir: join(directory, 'out'), context: {
-      referenceApiAssetPath: api, rustReferenceWorkerAssetPath: worker,
+      ...rustAssets(api), rustReferenceWorkerAssetPath: worker,
     } });
     const stack = new AwsServerlessSingleCellStack(app, 'RustReferenceWorker', {
       env: { account: '111111111111', region: 'us-east-2' },
@@ -140,14 +152,14 @@ test('the Rust reference API retains its HTTP integrations and Cognito configura
   const directory = await mkdtemp(join(tmpdir(), 'reference-api-rust-'));
   try {
     const { mkdir } = await import('node:fs/promises');
-    const node = join(directory, 'node');
+    const other = join(directory, 'other');
     const rust = join(directory, 'rust');
-    await mkdir(node);
+    await mkdir(other);
     await mkdir(rust);
-    await writeFile(join(node, 'lambda.js'), 'synthetic Node asset');
+    await writeFile(join(other, 'bootstrap'), 'synthetic Rust fixture');
     await writeFile(join(rust, 'bootstrap'), 'synthetic Rust asset');
     const app = new App({ outdir: join(directory, 'out'), context: {
-      referenceApiAssetPath: node, rustReferenceApiAssetPath: rust,
+      ...rustAssets(other), rustReferenceApiAssetPath: rust,
     } });
     const stack = new AwsServerlessSingleCellStack(app, 'RustReferenceApi', {
       env: { account: '111111111111', region: 'us-east-2' },

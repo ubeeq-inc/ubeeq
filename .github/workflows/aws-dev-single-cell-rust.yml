@@ -39,6 +39,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - name: Require complete Rust backend parity
+        run: node scripts/require-rust-backend.mjs
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-rust-al2023-x86-64'
@@ -60,7 +63,6 @@ jobs:
           reference-worker UBEEQ_RUST_REFERENCE_WORKER_ASSET_PATH
           reference-web UBEEQ_RUST_WEB_ASSET_PATH
           ASSETS
-      - run: npm ci
       - run: npm run build
       - name: Synthesize and verify the Rust-only stack
         shell: bash
@@ -73,7 +75,8 @@ jobs:
             | length == 4 and all(.[]; .Runtime == "provided.al2023" and .Handler == "bootstrap"
               and (.Architectures // ["x86_64"]) == ["x86_64"])
           ' "$assembly/$STACK_NAME.template.json" >/dev/null
-      - uses: aws-actions/configure-aws-credentials@v4
+      - id: credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.UBEEQ_DEV_LIVE_ROLE_ARN }}
           aws-region: us-east-2
