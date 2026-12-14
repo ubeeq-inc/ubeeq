@@ -12,7 +12,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 ring = "0.17"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt","time"] }
 
 [dev-dependencies]
 time = "0.3"
