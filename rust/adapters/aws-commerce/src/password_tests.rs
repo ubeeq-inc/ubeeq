@@ -482,6 +482,7 @@ fn preview_only_exposes_current_eligible_title_and_preserves_proof() {
     );
     assert_eq!(repo.data, before);
 }
+mod capture;
 mod mail;
 mod profile;
 mod recovery;

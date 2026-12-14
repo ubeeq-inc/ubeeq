@@ -325,3 +325,20 @@ Before sending a cancellation, the service appends a scoped
 ambiguous result leaves the request outstanding. Further requests only
 observe the remote state until it is terminal. If it stays active, manual
 reconciliation is required. Preserve these audit records across upgrades.
+
+### One-time capture dispatch
+
+`capture::run_next` claims a single due capture job under a five-minute
+lease. Supply a host that checks current eligibility, observes the original
+provider order, sends the persisted capture request ID when authorized and
+settles independently verified evidence in the supplied transaction.
+The host must validate every payment identity and apply the ledger,
+purchase, entitlement and notification effects atomically. Never perform
+network calls in settlement.
+
+Keep the append-only `capture.request` audit intact. Its deterministic ID
+makes retries read-only after the first send reservation, even after lease
+expiry or a lost reply. If a reservation exists and the remote order stays
+approved without evidence, manual reconciliation is required. Preserve
+the original checkout and request ID. The dispatch interface alone does
+not enable a payment worker.
