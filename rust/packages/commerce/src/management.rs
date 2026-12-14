@@ -187,3 +187,5 @@ impl Rejection {
         }
     }
 }
+
+pub mod publication;

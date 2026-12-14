@@ -470,3 +470,16 @@ and fence role changes in the same commit as visibility writes. Withdrawal
 affects the selected financial version in one deployment, creator, environment
 and offer series. The AWS adapter's management feature adds connection status
 and scoped audit history without exposing credential references or job leases.
+
+### Offer publication
+
+Validate the input and check current creator and catalogue eligibility before
+calling the manager in a guarded transaction. The authenticated deployment,
+owner and connection snapshot are host inputs. Preserve command field order
+for compatibility with existing request hashes. Retry a lost response with
+the same request ID and unchanged command. External links accept only URL
+and mapping ID. Payment evidence must go through mapping validation.
+
+Publication inserts a new version, withdraws earlier versions, records the
+audit event and reconciles active access and package jobs atomically. The
+original purchase or gift continues to reference its financial version.
