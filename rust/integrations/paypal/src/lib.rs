@@ -2,6 +2,7 @@
 //! bounded bodies and no redirects. Never include provider data in errors.
 #![forbid(unsafe_code)]
 pub mod capture;
+pub mod webhook;
 use reqwest::{Client, Response};
 use serde_json::{Value, json};
 

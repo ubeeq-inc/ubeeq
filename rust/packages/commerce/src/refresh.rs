@@ -310,16 +310,37 @@ fn audit(
 
 /// Record a failed refresh in a separate transaction after rollback.
 pub fn failed(tx: &impl Transaction, candidate: &Offer, at: OffsetDateTime) -> Result<()> {
-    let scope = &candidate.0;
+    operational_issue(
+        tx,
+        &candidate.0,
+        "collection_content_refresh_failed",
+        string(&candidate.0["id"])?,
+        at,
+    )
+}
+
+/// Persist a rate-limited diagnostic and a daily notice. Supply a stable
+/// error code and correlation ID only, never provider payloads or secrets.
+pub fn operational_issue(
+    tx: &impl Transaction,
+    scope: &V,
+    code: &str,
+    resource: &str,
+    at: OffsetDateTime,
+) -> Result<()> {
+    if code.is_empty()
+        || code.len() > 80
+        || !code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        || resource.is_empty()
+    {
+        return Err(Error::InvalidRecord);
+    }
+
     if scope["deploymentId"] != tx.deployment() {
         return Err(Error::ForeignScope);
     }
     let now = stamp(at)?;
-    let correlation = key(json!([
-        scope["ownerId"],
-        scope["environment"],
-        "collection_content_refresh_failed"
-    ]));
+    let correlation = key(json!([scope["ownerId"], scope["environment"], code]));
     let id = key(json!(["rate", "operational_alert", correlation]));
     let prior = tx.get("rate", &id)?;
     let mut window = now.clone();
@@ -351,8 +372,8 @@ pub fn failed(tx: &impl Transaction, candidate: &Offer, at: OffsetDateTime) -> R
             tx,
             scope,
             "system",
-            "operations.collection_content_refresh_failed",
-            string(&scope["id"])?,
+            &format!("operations.{code}"),
+            resource,
             &now,
         )?;
         let dedup = key(json!([
@@ -368,14 +389,7 @@ pub fn failed(tx: &impl Transaction, candidate: &Offer, at: OffsetDateTime) -> R
             "creator_notice",
             dedup
         ]));
-        gift::queue(
-            tx,
-            scope,
-            "creator_notice",
-            string(&scope["id"])?,
-            &job,
-            &now,
-        )?;
+        gift::queue(tx, scope, "creator_notice", resource, &job, &now)?;
     }
     Ok(())
 }

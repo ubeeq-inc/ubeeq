@@ -303,3 +303,57 @@ fn merchant_verification_requires_stored_payment_and_pinned_connection() {
         "action_required"
     );
 }
+
+impl Records<'_> {
+    /// Archived connections continue receiving events until disconnected.
+    pub fn webhook_connection(&self, id: &str) -> Result<Option<V>> {
+        let state = self.state.borrow();
+        let Some(row) = state["connections"].get(id) else {
+            return Ok(None);
+        };
+        self.validate(row, id)?;
+        if row["state"] == "disconnected"
+            || !row["webhookId"].as_str().is_some_and(|s| !s.is_empty())
+        {
+            return Ok(None);
+        }
+        Ok(Some(row.clone()))
+    }
+    /// Require the same revision and credentials used to authenticate the payload.
+    pub fn check_webhook_connection(&self, row: &V) -> Result<()> {
+        let id = row["id"].as_str().ok_or(Error::InvalidRecord)?;
+        if self.webhook_connection(id)?.as_ref() != Some(row) {
+            return Err(Error::StaleRevision);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn webhook_scope_replay_and_rotation() {
+    use ubeeq_commerce::webhook::{Receipt, accept_verified};
+    let app = json!({"id":"app","deploymentId":"tenant","ownerId":"owner","environment":"sandbox","state":"connected","webhookId":"WH","revision":1});
+    let tx = Records {
+        deployment: "tenant",
+        state: RefCell::new(json!({"connections":{"app":app},"records":{},"uniques":{}})),
+    };
+    let now = time::OffsetDateTime::UNIX_EPOCH;
+    let raw = r#"{"id":"EV", "event_type":"PAYMENT.CAPTURE.COMPLETED"}"#;
+    tx.check_webhook_connection(&app).unwrap();
+    assert_eq!(accept_verified(&tx, &app, raw, now), Ok(Receipt::Accepted));
+    assert_eq!(accept_verified(&tx, &app, raw, now), Ok(Receipt::Duplicate));
+    let events = tx.list("event").unwrap();
+    let jobs = tx.list("job").unwrap();
+    assert_eq!((events.len(), jobs.len()), (1, 1));
+    assert_eq!(events[0]["payload"], raw);
+    assert_eq!(events[0]["payloadExpiresAt"], "1970-01-31T00:00:00.000Z");
+    assert_eq!(jobs[0]["referenceId"], events[0]["id"]);
+    assert_eq!(jobs[0]["kind"], "event");
+    assert_eq!(tx.list("entitlement").unwrap().len(), 0);
+    tx.state.borrow_mut()["connections"]["app"]["revision"] = json!(2);
+    assert_eq!(tx.check_webhook_connection(&app), Err(Error::StaleRevision));
+    tx.state.borrow_mut()["connections"]["app"]["state"] = json!("disconnected");
+    assert_eq!(tx.webhook_connection("app"), Ok(None));
+    tx.state.borrow_mut()["connections"]["app"]["deploymentId"] = json!("other");
+    assert_eq!(tx.webhook_connection("app"), Err(Error::ForeignScope));
+}
