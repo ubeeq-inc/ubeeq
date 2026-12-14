@@ -163,9 +163,9 @@ const requireMigrationOperator = (event: FunctionUrlEvent): void => {
   // Function URLs report a direct IAM principal for some callers and an STS
   // assumed-role ARN for SSO/session callers. Match the configured role ARN,
   // never an account-wide prefix or an arbitrary assumed role.
-  const role = expected.match(/^arn:aws(?:-us-gov|-cn)?:iam::(\d{12}):role\/(?:.*\/)?([^/]+)$/);
-  const assumed = actual?.match(/^arn:aws(?:-us-gov|-cn)?:sts::(\d{12}):assumed-role\/([^/]+)\/[^/]+$/);
-  if (actual !== expected && !(role && assumed && role[1] === assumed[1] && role[2] === assumed[2])) throw new Error("Operator authorization is required.");
+  const role = expected.match(/^arn:(aws(?:-us-gov|-cn)?):iam::(\d{12}):role\/(?:.*\/)?([^/]+)$/);
+  const assumed = actual?.match(/^arn:(aws(?:-us-gov|-cn)?):sts::(\d{12}):assumed-role\/([^/]+)\/[^/]+$/);
+  if (actual !== expected && !(role && assumed && role[1] === assumed[1] && role[2] === assumed[2] && role[3] === assumed[3])) throw new Error("Operator authorization is required.");
 };
 
 /**
@@ -179,6 +179,18 @@ export const migrationControlApi = async (event: FunctionUrlEvent): Promise<Func
     const path = event.rawPath ?? "/", method = event.requestContext?.http?.method ?? "GET", query = new URLSearchParams(event.rawQueryString ?? "");
     const tableName = required("UBEEQ_ROUTING_DIRECTORY_TABLE_NAME"), region = required("UBEEQ_ROUTING_DIRECTORY_REGION"), queueUrl = required("UBEEQ_MIGRATION_COMMANDS_QUEUE_URL");
     const control = createAwsRoutingControlPlane({ tableName, region }), limit = Math.max(1, Math.min(100, Number(query.get("limit") ?? 50)));
+    const cursor = query.get("cursor");
+    const partition = new Map([
+      ["/v1/operations/regional/routes", "route"],
+      ["/v1/operations/regional/migrations", "migration"],
+      ["/v1/operations/regional/cells", "cell"],
+    ]).get(path);
+    if (method === "GET" && partition && cursor) {
+      const key = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+      if (key?.pk !== partition || typeof key.sk !== "string" || !key.sk || Object.keys(key).length !== 2) {
+        throw new Error("Invalid control-plane cursor.");
+      }
+    }
     if (method === "GET" && path === "/v1/operations/regional/routes") return { statusCode: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, body: JSON.stringify(await control.routingDirectory.list({ limit, cursor: query.get("cursor") ?? undefined })) };
     if (method === "GET" && path === "/v1/operations/regional/migrations") return { statusCode: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, body: JSON.stringify(await control.migrationCheckpoints.list({ limit, cursor: query.get("cursor") ?? undefined })) };
     if (method === "GET" && path === "/v1/operations/regional/cells") {
@@ -188,13 +200,14 @@ export const migrationControlApi = async (event: FunctionUrlEvent): Promise<Func
     const command = path.match(/^\/v1\/operations\/regional\/migrations\/([^/]+)\/(resume|rollback|retire)$/);
     if (method === "POST" && command) {
       const body = event.body ? JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body) as { rollbackWindowSeconds?: number } : {};
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Migration command body must be an object.");
       await createAwsMigrationCommandQueue({ queueUrl, region }).enqueue({ migrationId: command[1], operation: command[2] as "resume" | "rollback" | "retire", rollbackWindowSeconds: body.rollbackWindowSeconds });
       return { statusCode: 202, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, body: JSON.stringify({ migrationId: command[1], operation: command[2], state: "queued" }) };
     }
     return { statusCode: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, body: JSON.stringify({ error: { code: "not_found", message: "Operator control-plane route was not found" } }) };
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "Operator authorization is required.";
-    return { statusCode: unauthorized ? 403 : 500, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, body: JSON.stringify({ error: { code: unauthorized ? "operator_authorization_denied" : "control_plane_error", message: error instanceof Error ? error.message : "Control plane failed" } }) };
+    return { statusCode: unauthorized ? 403 : 500, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, body: JSON.stringify({ error: { code: unauthorized ? "operator_authorization_denied" : "control_plane_error", message: unauthorized ? "Operator authorization is required." : "Control plane failed" } }) };
   }
 };
 

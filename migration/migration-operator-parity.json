@@ -1,0 +1,156 @@
+{
+  "node": {
+    "source": "apps/reference-api/src/lambda.ts",
+    "export": "migrationControlApi"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/migration-control-rust/src/main.rs"
+  },
+  "cases": [
+    {
+      "id": "anonymous",
+      "path": "migrations/job/retire",
+      "status": 403,
+      "caller": "",
+      "method": "POST"
+    },
+    {
+      "id": "foreign-role",
+      "path": "migrations/job/retire",
+      "status": 403,
+      "caller": "arn:aws:sts::123456789012:assumed-role/other/test",
+      "method": "POST"
+    },
+    {
+      "id": "foreign-account",
+      "path": "migrations/job/retire",
+      "status": 403,
+      "caller": "arn:aws:sts::111111111111:assumed-role/operator/test",
+      "method": "POST"
+    },
+    {
+      "id": "foreign-partition",
+      "path": "migrations/job/retire",
+      "status": 403,
+      "caller": "arn:aws-cn:sts::123456789012:assumed-role/operator/test",
+      "method": "POST"
+    },
+    {
+      "id": "unknown",
+      "path": "invalid",
+      "status": 404
+    },
+    {
+      "id": "routes",
+      "path": "routes",
+      "status": 200,
+      "query": "limit=1",
+      "caller": "arn:aws:sts::123456789012:assumed-role/operator/test"
+    },
+    {
+      "id": "next",
+      "path": "routes",
+      "status": 200,
+      "after": "routes"
+    },
+    {
+      "id": "cells",
+      "path": "cells",
+      "status": 200
+    },
+    {
+      "id": "checkpoints",
+      "path": "migrations",
+      "status": 200
+    },
+    {
+      "id": "corrupt-page",
+      "path": "routes",
+      "status": 500,
+      "corrupt": true
+    },
+    {
+      "id": "cursor",
+      "path": "routes",
+      "status": 500,
+      "query": "cursor=%25"
+    },
+    {
+      "id": "malformed",
+      "path": "migrations/job/resume",
+      "status": 500,
+      "method": "POST",
+      "body": "{"
+    },
+    {
+      "id": "zero",
+      "path": "migrations/job/resume",
+      "status": 500,
+      "method": "POST",
+      "body": "{\"rollbackWindowSeconds\":0}"
+    },
+    {
+      "id": "array",
+      "path": "migrations/job/resume",
+      "status": 500,
+      "method": "POST",
+      "body": "[]"
+    },
+    {
+      "id": "too-big",
+      "path": "migrations/job/resume",
+      "status": 500,
+      "method": "POST",
+      "body": "{\"rollbackWindowSeconds\":9007199254740992}"
+    },
+    {
+      "id": "resume",
+      "path": "migrations/job/resume",
+      "status": 202,
+      "method": "POST",
+      "enqueue": "resume"
+    },
+    {
+      "id": "replay",
+      "path": "migrations/job/resume",
+      "status": 202,
+      "method": "POST",
+      "enqueue": "resume"
+    },
+    {
+      "id": "rollback",
+      "path": "migrations/job/rollback",
+      "status": 202,
+      "method": "POST",
+      "enqueue": "rollback"
+    },
+    {
+      "id": "retire",
+      "path": "migrations/job/retire",
+      "status": 202,
+      "method": "POST",
+      "enqueue": "retire"
+    },
+    {
+      "id": "lost-reply",
+      "path": "migrations/job/retire",
+      "status": 500,
+      "method": "POST",
+      "enqueue": "retire"
+    },
+    {
+      "id": "queue-denied",
+      "path": "migrations/job/rollback",
+      "status": 500,
+      "method": "POST",
+      "enqueue": "rollback"
+    },
+    {
+      "id": "foreign-cursor",
+      "path": "routes",
+      "query": "cursor=eyJwayI6ImNlbGwiLCJzayI6ImEifQ",
+      "status": 500
+    }
+  ]
+}

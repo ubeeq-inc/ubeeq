@@ -33,7 +33,7 @@
     "package.json",
     "package-lock.json"
   ],
-  "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+  "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
   "nodeRemovalAuthorized": false,
   "entries": [
     {
@@ -48,7 +48,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
         "command": "node scripts/verify-customer-scope-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-rust-parity.mjs",
@@ -128,7 +128,7 @@
       "id": "adapters/aws/src/index.ts#createCustomerIssuedScopeHandler",
       "nodePath": "adapters/aws/src/index.ts",
       "nodeExport": "createCustomerIssuedScopeHandler",
-      "nodeSha256": "dc1b447a8fc8df70eb595f91a37e0d2f4a1c1fe4fc37d240d828a5e24cac6c1e",
+      "nodeSha256": "99759946a429ab4fd29d2878932946c421cbe66822038ffa82cb8b6ca27c919f",
       "rust": {
         "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
         "source": "deployments/aws-serverless/customer-scope-claims/rust/src/scope.rs"
@@ -136,7 +136,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
         "command": "node scripts/verify-customer-scope-lambda-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-lambda-parity.mjs",
@@ -216,7 +216,7 @@
       "id": "apps/reference-api/src/lambda.ts#handler",
       "nodePath": "apps/reference-api/src/lambda.ts",
       "nodeExport": "handler",
-      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "nodeSha256": "3b79156408b35eda0708bdd6eb284f007ef733d5e508c787857c5bea513d81e9",
       "rust": {
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/reference_api.rs"
@@ -231,7 +231,7 @@
       "id": "apps/reference-api/src/lambda.ts#migrationCell",
       "nodePath": "apps/reference-api/src/lambda.ts",
       "nodeExport": "migrationCell",
-      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "nodeSha256": "3b79156408b35eda0708bdd6eb284f007ef733d5e508c787857c5bea513d81e9",
       "rust": {
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/cell.rs"
@@ -246,22 +246,104 @@
       "id": "apps/reference-api/src/lambda.ts#migrationControlApi",
       "nodePath": "apps/reference-api/src/lambda.ts",
       "nodeExport": "migrationControlApi",
-      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "nodeSha256": "3b79156408b35eda0708bdd6eb284f007ef733d5e508c787857c5bea513d81e9",
       "rust": {
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/main.rs"
       },
-      "status": "blocked",
-      "blockers": [
-        "A Rust target or unit-test count alone does not establish behavioral parity.",
-        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
-      ]
+      "status": "local-parity",
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
+        "command": "node scripts/verify-migration-operator-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-migration-operator-rust-parity.mjs",
+          "sha256": "81a3564844d5eba924e0dd275b4ccd3fda601d10c143213527a0d637ab93a17b"
+        },
+        "fixtures": [
+          {
+            "path": "migration/migration-operator-parity.json",
+            "sha256": "be70384000b9b2bd9ca4d034a3fc86888a74421369f06585b0365f8295dede18"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/main.rs",
+            "sha256": "907407edce79f47577d1268be83ead228591c6520cac03cdd9c5c18641b0c554"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/lib.rs",
+            "sha256": "2509168840471618e2036945a18b12169406316d35a1262c7012a4618201f7cc"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/store.rs",
+            "sha256": "c1c56946cd32755c397c73a61c9d184909fdcc98f76449700148f1e52eac3cb1"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+            "sha256": "eeb5c8df30ad195b240e52eb0bb311b9fcb0e2826e48ecf8683c13da7b18528e"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/Cargo.lock",
+            "sha256": "91a8074dfdd3d4d9af46cda2925ce20a5eeb1ef450d346cee5496f1d94e9ec7a"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "routes",
+              "next",
+              "cells",
+              "checkpoints",
+              "resume",
+              "rollback",
+              "retire"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "malformed",
+              "zero",
+              "array",
+              "too-big",
+              "cursor",
+              "foreign-cursor"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "anonymous",
+              "foreign-role",
+              "foreign-account",
+              "foreign-partition",
+              "routes"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "resume",
+              "replay"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "corrupt-page",
+              "queue-denied"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "lost-reply"
+            ]
+          }
+        }
+      }
     },
     {
       "id": "apps/reference-api/src/lambda.ts#migrationControlWorker",
       "nodePath": "apps/reference-api/src/lambda.ts",
       "nodeExport": "migrationControlWorker",
-      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "nodeSha256": "3b79156408b35eda0708bdd6eb284f007ef733d5e508c787857c5bea513d81e9",
       "rust": {
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/worker.rs"
@@ -276,7 +358,7 @@
       "id": "apps/reference-api/src/lambda.ts#web",
       "nodePath": "apps/reference-api/src/lambda.ts",
       "nodeExport": "web",
-      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "nodeSha256": "3b79156408b35eda0708bdd6eb284f007ef733d5e508c787857c5bea513d81e9",
       "rust": {
         "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
         "source": "deployments/aws-serverless/reference-web-rust/src/main.rs"
@@ -284,7 +366,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
         "command": "node scripts/verify-reference-web-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-reference-web-rust-parity.mjs",
@@ -363,7 +445,7 @@
       "id": "apps/reference-api/src/lambda.ts#worker",
       "nodePath": "apps/reference-api/src/lambda.ts",
       "nodeExport": "worker",
-      "nodeSha256": "f0099365890dbb6d984dd45d30f0ff7fedde2d270ed138a831efdd2190d7acaa",
+      "nodeSha256": "3b79156408b35eda0708bdd6eb284f007ef733d5e508c787857c5bea513d81e9",
       "rust": {
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/reference_worker.rs"
@@ -386,7 +468,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
         "command": "node scripts/verify-reference-web-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-reference-web-rust-parity.mjs",
@@ -473,7 +555,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
         "command": "node scripts/verify-customer-scope-lambda-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-lambda-parity.mjs",

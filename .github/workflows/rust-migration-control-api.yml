@@ -9,6 +9,13 @@ on:
       - deployments/aws-serverless/single-cell/**
       - deployments/aws-serverless/migration-control-rust/**
       - rust/adapters/media-image/**
+      - apps/reference-api/src/lambda.ts
+      - adapters/aws/src/index.ts
+      - packages/deployment-platform/src/index.ts
+      - scripts/verify-migration-operator-rust-parity.mjs
+      - migration/migration-operator-parity.json
+      - migration/backend-parity.json
+      - package-lock.json
   push:
     branches: [main]
     paths:
@@ -17,11 +24,43 @@ on:
       - deployments/aws-serverless/single-cell/**
       - deployments/aws-serverless/migration-control-rust/**
       - rust/adapters/media-image/**
+      - apps/reference-api/src/lambda.ts
+      - adapters/aws/src/index.ts
+      - packages/deployment-platform/src/index.ts
+      - scripts/verify-migration-operator-rust-parity.mjs
+      - migration/migration-operator-parity.json
+      - migration/backend-parity.json
+      - package-lock.json
 
 permissions:
   contents: read
 
 jobs:
+  operator-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
+        ports:
+          - 127.0.0.1:8000:8000
+    env:
+      TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+      - run: rustup toolchain install 1.100.0 --profile minimal
+      - run: cargo +1.100.0 fetch --locked --manifest-path deployments/aws-serverless/migration-control-rust/Cargo.toml
+      - run: node scripts/verify-migration-operator-rust-parity.mjs
+      - run: node scripts/backend-parity.mjs
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 30
