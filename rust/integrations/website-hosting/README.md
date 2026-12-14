@@ -4,7 +4,8 @@ This unpublished crate implements Netlify draft promotion and Cloudflare Pages
 Direct Upload with read-only recovery for root HTTPS sites. It also checks the public
 release marker, a sample of generated paths and the missing-page response.
 The SFTP protocol supports publishing and removal on existing managed roots.
-Provisioning and domain management remain separate.
+Hostinger supports resumable static archive uploads and deployment to an
+approved website root. Provisioning and domain management remain separate.
 
 ## Netlify worker contract
 
@@ -90,6 +91,32 @@ release ID. A failed or missing response after arming requires read-only
 Use `probe::verify` or `probe::verify_removed` after the association check.
 Only a 404 or 410 at the public marker confirms removal. Preserve the prior
 serving pointer in durable state when the outcome is uncertain.
+
+## Hostinger worker contract
+
+Use `hostinger::publish` for a publish or rollback with a verified retained ZIP.
+Bind the account, API token, domain, hosting username, acknowledged adoption
+mode, previous release, artifact digest and attempt to the execution lease.
+Supply the configured archive limit and any additional approved upload hosts.
+Use `Http` with an address policy that checks public DNS results on every
+request. The upload endpoint receives only the temporary session keys.
+Serialize calls for the same credential across workers and respect provider
+retry delays. The built-in transport spaces sequential control requests by
+one second and disables redirects, proxies and automatic retries.
+
+The journal must conditionally save the archive name, original start time,
+confirmed byte offset, completion flag and deployment reservation. Map these
+to the existing checkpoint data fields `archive`, `uploadStartedAt` (ISO time),
+`offset`, `uploaded` and `deployRequested` (string values). Preserve the original
+preparation time across retries. Record `requestedAt` when arming. Never store
+a session URL or session keys. An interrupted upload uses HEAD to check the
+remote length and offset before sending more bytes. A changed identity,
+expired upload or conflicting root needs review.
+
+After arming, including on ambiguous failures, use only `hostinger::reconcile`.
+A successful publish call still requires public confirmation. Advance the
+serving pointer to the artifact marker only when the evidence confirms it.
+Removal requires operator action.
 
 ## Local validation
 

@@ -1,5 +1,6 @@
 //! Hosting protocols for already approved, immutable website artifacts.
 //! The caller owns tenant scope, durable checkpoints, and access revocation.
+pub mod hostinger;
 pub mod netlify;
 pub mod probe;
 pub mod sftp;
