@@ -69,3 +69,21 @@ and compares JSON structurally. Binary and text responses are compared by
 digest. The Rust bootstrap must return an empty body for HEAD. These checks
 exercise local behavior. They do not establish AWS payload limits, routing
 or permissions in a deployed environment.
+
+## Migration operator API
+
+Build the workspace and fetch the locked dependencies for
+`deployments/aws-serverless/migration-control-rust/Cargo.toml`. Set
+`TEST_DYNAMODB_ENDPOINT` to the HTTP address of DynamoDB Local on 127.0.0.1
+with an explicit port. Run `node scripts/verify-migration-operator-rust-parity.mjs`.
+The driver creates a disposable synthetic table and a loopback SQS receiver.
+It compares the compiled operator entry point with the Rust bootstrap,
+including IAM partition checks, cell redaction, cursor continuation, a
+corrupt page and the exact command delivered to the queue.
+
+An operator command now makes a single SDK send attempt. If the reply is
+lost, a 500 response leaves delivery unknown. Check the migration checkpoint
+before resubmitting. A repeated operator request or SQS delivery can still
+produce duplicate work. The worker must enforce the checkpoint transition.
+The API keeps internal queue diagnostics out of error responses. Commands
+require an object body when supplied, and cursors belong to one collection.
