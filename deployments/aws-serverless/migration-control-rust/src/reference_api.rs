@@ -20,9 +20,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+#[cfg(not(test))]
+use ubeeq_migration_control_api::reference_identity::{AccountScope, CognitoIdentity, SignInError};
 use ubeeq_migration_control_api::{
     lifecycle::Failure,
-    reference_identity::{AccountScope, CognitoIdentity, SignInError},
     reference_jobs::{processing_job_id, public_job, transaction_revision_conflict},
     reference_processing::ProcessingWorker,
     regional::portability::{
@@ -30,6 +31,35 @@ use ubeeq_migration_control_api::{
     },
     store::{MigrationStore, attribute, document},
 };
+#[cfg(test)]
+pub mod fixture_identity {
+    include!("reference_identity.rs");
+
+    // Only this test executable can preload local keys and direct GetUser to a fixture.
+    pub(super) fn local(mut identity: CognitoIdentity) -> CognitoIdentity {
+        let address: std::net::SocketAddr = std::env::var("TEST_IDENTITY_ADDRESS")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(address.ip().is_loopback());
+        identity.endpoint = format!("http://{address}");
+        let jwks: Jwks = serde_json::from_str(&std::env::var("TEST_JWKS").unwrap()).unwrap();
+        identity.keys = Mutex::new(Some(KeySet {
+            fetched_at: Instant::now(),
+            keys: jwks.keys,
+        }));
+        identity
+    }
+}
+#[cfg(test)]
+use fixture_identity::{AccountScope, CognitoIdentity, SignInError};
+
+#[test]
+#[ignore = "run via scripts/verify-reference-api-rust-parity.mjs with DynamoDB Local"]
+fn local_api_runtime() {
+    main().unwrap();
+}
+
 use url::Url;
 use uuid::Uuid;
 
@@ -155,6 +185,7 @@ struct Cell {
 }
 
 struct Runtime {
+    operator_api: bool,
     instance_id: String,
     cell: Cell,
     records: Option<(Client, String)>,
@@ -337,11 +368,10 @@ async fn sign_in(request: &Request, runtime: &Runtime, id: &str) -> Response {
         .await
     {
         Ok((token, exp)) => {
-            if let Some(timestamp) = OffsetDateTime::from_unix_timestamp(exp)
+            if let Some(expires_at) = OffsetDateTime::from_unix_timestamp(exp)
                 .ok()
-                .and_then(|timestamp| timestamp.format(&Rfc3339).ok())
+                .and_then(|timestamp| iso_millis(timestamp).ok())
             {
-                let expires_at = timestamp.replace('Z', ".000Z");
                 return respond(
                     200,
                     id,
@@ -1165,7 +1195,7 @@ async fn create_collection(
             "This library needs a reviewed collection migration before management is enabled.",
         ));
     }
-    let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let now = iso_millis(OffsetDateTime::now_utc())?;
     let stamp = |id: &str| {
         json!({"id":id,"instanceId":repository.instance,"homeCellId":repository.cell,
         "dataHomeRegion":creator["dataHomeRegion"],"dataHomeAssignedAt":creator["dataHomeAssignedAt"],
@@ -1424,7 +1454,7 @@ async fn mutate_collection(
     if collection["revision"].as_u64() != Some(revision) || revision >= 9_007_199_254_740_991 {
         return Ok(conflict());
     }
-    let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let now = iso_millis(OffsetDateTime::now_utc())?;
     let mut cover_guard = None;
     let requested = if let Some((requested, expected)) = membership {
         if collection["status"] == "deleted" {
@@ -2018,9 +2048,7 @@ impl CreatorRecords<'_> {
                 .ok_or(WorkWriteError::Failed);
         }
 
-        let now = OffsetDateTime::now_utc()
-            .format(&Rfc3339)
-            .map_err(|_| WorkWriteError::Failed)?;
+        let now = iso_millis(OffsetDateTime::now_utc()).map_err(|_| WorkWriteError::Failed)?;
         let work_id = digest
             .map(|key| format!("work-{key}"))
             .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -2227,11 +2255,12 @@ fn work_edit(work: &Value, body: &Value, deleting: bool, id: &str) -> Result<Val
             .ok_or_else(|| error(400, id, "invalid_request", "title is required"))?;
         updated["title"] = json!(title);
     }
-    updated["updatedAt"] = json!(
-        OffsetDateTime::now_utc()
-            .format(&Rfc3339)
-            .map_err(|_| error(500, id, "internal_error", "Unable to update Work"))?
-    );
+    updated["updatedAt"] = json!(iso_millis(OffsetDateTime::now_utc()).map_err(|_| error(
+        500,
+        id,
+        "internal_error",
+        "Unable to update Work"
+    ))?);
     Ok(updated)
 }
 
@@ -2675,7 +2704,7 @@ async fn create_creator(
             "This Creator already exists without the matching intake receipt.",
         ));
     }
-    let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let now = iso_millis(OffsetDateTime::now_utc())?;
     let stamp = |record_id: &str| {
         json!({"id":record_id,"instanceId":repository.instance,"homeCellId":repository.cell,
         "dataHomeRegion":intent.region,"dataHomeAssignedAt":now,"routingRevision":1,
@@ -3058,7 +3087,7 @@ async fn execute_import(
             json!({"dryRun":true,"plan":plan,"requestId":id}),
         ));
     }
-    let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let now = iso_millis(OffsetDateTime::now_utc())?;
     let mut actions = Vec::new();
     for (_, name) in IMPORT_RESOURCES {
         for row in manifest[name].as_array().into_iter().flatten() {
@@ -3276,7 +3305,7 @@ async fn export_creator(
             .filter(|row| row["accountId"] == creator_id)
             .collect::<Vec<_>>()
     );
-    let now = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let now = iso_millis(OffsetDateTime::now_utc())?;
     manifest["exportedAt"] = json!(now);
     let mut manifest = create_export(manifest)?;
     let digest = manifest["checksum"]
@@ -3339,6 +3368,41 @@ fn iso_millis(timestamp: OffsetDateTime) -> Result<String, Failure> {
         whole.trim_end_matches('Z'),
         timestamp.millisecond()
     ))
+}
+
+fn upload_accounting(instance: &str, upload_id: &str) -> Value {
+    let digest = upload_digest(&json!([instance, upload_id]));
+    json!({"key":format!("upload-original:{digest}"),"state":"reserved"})
+}
+
+// The reference AWS host has the unmetered port. Keep physical storage
+// evidence in the asset transaction even when queue notification fails.
+fn original_receipt(
+    instance: &str,
+    creator: &Value,
+    upload_id: &str,
+    object: &Value,
+    now: &str,
+) -> Result<Value, Failure> {
+    let owner = creator["id"].as_str().ok_or("Missing upload owner")?;
+    let key = upload_accounting(instance, upload_id)["key"].clone();
+    let namespace = "runtime-usage-settlement";
+    let id = upload_digest(&json!([instance, namespace, owner, key]));
+    let bytes = object["byteLength"]
+        .as_u64()
+        .ok_or("Missing original object length")?;
+    let observed = object["writtenAt"]
+        .as_str()
+        .ok_or("Missing original object observation")?;
+    if iso_millis(OffsetDateTime::parse(observed, &Rfc3339)?)? != observed {
+        return Err("Invalid storage observation".into());
+    }
+    let mut record = json!({"id":id,"namespace":namespace,"scopeId":owner,"key":key,
+        "value":{"state":"settled","input":{"creatorId":owner,"operation":"upload.original",
+        "idempotencyKey":key,"storageBytesDelta":bytes,"observedAt":observed},
+        "fingerprint":json!([owner,"upload.original",key,0,bytes,0,observed]).to_string()}});
+    rehome_import(&mut record, creator, now);
+    Ok(record)
 }
 
 fn upload_response(intent: &Value, runtime: &Runtime, id: &str) -> Result<Response, Failure> {
@@ -3473,7 +3537,7 @@ async fn initiate_upload(
             let mut row = json!({"id":row_id,"namespace":"runtime-upload","scopeId":creator_id,"key":upload_id,
                 "value":{"schemaVersion":1,"uploadId":upload_id,"actorId":actor,"workId":work_id,"creatorId":creator_id,
                     "expected":expected,"requestHash":request_hash,"expiresAt":expires,"object":object,
-                    "phase":"prepared","assetId":format!("asset-{}",upload_digest(&json!([repository.instance,upload_id]))),"queueState":"pending"}});
+                    "accounting":upload_accounting(repository.instance,&upload_id),"phase":"prepared","assetId":format!("asset-{}",upload_digest(&json!([repository.instance,upload_id]))),"queueState":"pending"}});
             rehome_import(&mut row, creator, &iso_millis(now)?);
             let creator_revision = creator["revision"]
                 .as_u64()
@@ -3540,7 +3604,8 @@ async fn initiate_upload(
     }
     match intent["phase"].as_str() {
         Some("issued" | "completed") => return upload_response(intent, runtime, id),
-        Some("prepared") if intent.get("accounting").is_none() => {}
+        Some("prepared")
+            if intent["accounting"] == upload_accounting(repository.instance, &upload_id) => {}
         _ => {
             return Ok(error(
                 409,
@@ -3752,7 +3817,9 @@ async fn complete_upload(
         return Err("Invalid upload asset identity".into());
     }
     if intent["phase"] != "completed" {
-        if intent["phase"] != "issued" || intent.get("accounting").is_some() {
+        if intent["phase"] != "issued"
+            || intent["accounting"] != upload_accounting(repository.instance, upload_id)
+        {
             return Ok(error(
                 409,
                 id,
@@ -3841,6 +3908,8 @@ async fn complete_upload(
             .as_u64()
             .filter(|revision| *revision < 9_007_199_254_740_991)
             .ok_or("Invalid upload revision")?;
+        let receipt = original_receipt(repository.instance, creator, upload_id, &object, &now)?;
+        row["value"]["usageIntentId"] = receipt["id"].clone();
         row["value"]["completion"] = completion.clone();
         row["value"]["completedObject"] = object;
         row["value"]["phase"] = json!("completed");
@@ -3851,6 +3920,7 @@ async fn complete_upload(
         let asset_fence = "__ubeeq_repository_snapshot#assets";
         let actions = vec![
             repository.create_item("assets", &asset)?,
+            repository.create_item("hostRecords", &receipt)?,
             repository.create_item("moderationEvidence", &evidence)?,
             repository.create_item("auditEvents", &audit)?,
             repository.create_item("durableJobs", &job)?,
@@ -3907,6 +3977,39 @@ async fn complete_upload(
             }
             row = saved;
         }
+    }
+    let receipt = original_receipt(
+        repository.instance,
+        creator,
+        upload_id,
+        &row["value"]["completedObject"],
+        &iso_millis(OffsetDateTime::now_utc())?,
+    )?;
+    if row["value"]["accounting"] != upload_accounting(repository.instance, upload_id)
+        || row["value"]["usageIntentId"] != receipt["id"]
+    {
+        return Err("Upload settlement identity conflicts".into());
+    }
+    let saved = repository
+        .read(
+            "hostRecords",
+            receipt["id"].as_str().ok_or("Missing usage identity")?,
+        )
+        .await?
+        .ok_or("Missing upload settlement")?;
+    if [
+        "id",
+        "namespace",
+        "instanceId",
+        "homeCellId",
+        "scopeId",
+        "key",
+        "value",
+    ]
+    .iter()
+    .any(|key| saved[*key] != receipt[*key])
+    {
+        return Err("Upload settlement requires reconciliation".into());
     }
     let version = row["value"]["completedObject"]["versionId"]
         .as_str()
@@ -5247,7 +5350,7 @@ async fn public_work(runtime: &Runtime, work_id: &str) -> Result<Option<Value>, 
         .delivery
         .as_ref()
         .ok_or("Delivery is not configured")?;
-    let expires_at = (OffsetDateTime::now_utc() + time::Duration::hours(1)).format(&Rfc3339)?;
+    let expires_at = iso_millis(OffsetDateTime::now_utc() + time::Duration::hours(1))?;
     let mut delivered = Vec::with_capacity(assets.len());
     for mut asset in assets {
         let storage = &asset["storage"];
@@ -6279,6 +6382,16 @@ async fn handle(request: Request, runtime: &Runtime) -> Response {
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let method = request.request_context.http.method.as_str();
     let path = request.raw_path.as_str();
+    // The reference Lambda has no operator authorization by default. A
+    // Creator claiming the instance must not implicitly enable operations.
+    if !runtime.operator_api && (path == "/v1/operations" || path.starts_with("/v1/operations/")) {
+        return error(
+            404,
+            &id,
+            "operations_unavailable",
+            "Operator operations are not configured",
+        );
+    }
     if method == "GET"
         && matches!(
             path,
@@ -6690,6 +6803,8 @@ async fn main() -> Result<(), Error> {
         (Err(env::VarError::NotPresent), Err(env::VarError::NotPresent)) => None,
         _ => return Err("Cognito user pool and app client must both be configured".into()),
     };
+    #[cfg(test)]
+    let identity = identity.map(fixture_identity::local);
     let password_authentication = env::var("UBEEQ_PASSWORD_AUTH_ENABLED").as_deref() == Ok("true");
     let credentials = if password_authentication && identity.is_some() {
         configuration.credentials_provider()
@@ -6710,6 +6825,8 @@ async fn main() -> Result<(), Error> {
         _ => None,
     };
     let runtime = Runtime {
+        operator_api: env::var("UBEEQ_REFERENCE_INSTANCE_OPERATOR_API_ENABLED").as_deref()
+            == Ok("true"),
         instance_id,
         cell,
         records,
@@ -6842,6 +6959,7 @@ mod tests {
     #[tokio::test]
     async fn health_preserves_request_id_and_routes_require_configuration() {
         let runtime = Runtime {
+            operator_api: false,
             cell: Cell {
                 id: "test".into(),
                 region: "local".into(),
@@ -6887,13 +7005,13 @@ mod tests {
             ),
             (
                 "/v1/operations/regional/routes",
-                401,
-                json!({"error":{"code":"authentication_required","message":"A bearer session is required","requestId":"test-id"}}),
+                404,
+                json!({"error":{"code":"operations_unavailable","message":"Operator operations are not configured","requestId":"test-id"}}),
             ),
             (
                 "/v1/operations/regional/migrations",
-                401,
-                json!({"error":{"code":"authentication_required","message":"A bearer session is required","requestId":"test-id"}}),
+                404,
+                json!({"error":{"code":"operations_unavailable","message":"Operator operations are not configured","requestId":"test-id"}}),
             ),
         ] {
             let request = serde_json::from_value(json!({

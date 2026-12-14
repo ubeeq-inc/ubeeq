@@ -146,3 +146,34 @@ once more. The fixture checks these distinctions explicitly. Additional Rust
 cases cover recovery after a retry, invalid batches, scheduled notification
 repair and lease loss. These local checks do not qualify live AWS resources
 or custom processing and quota adapters.
+
+## Reference API
+
+With the same local dependencies, run
+`node scripts/verify-reference-api-rust-parity.mjs`. The authenticated
+comparison uses a test build of the Rust Lambda with synthetic signing
+keys and a loopback identity provider. It exercises token verification,
+account binding, creator and work mutations, collections, metadata
+import and export, uploads and failure recovery. It checks response bodies,
+headers, idempotency, queue notifications and durable storage settlements.
+A separate run exercises public routes on the ordinary Rust executable.
+Only the test build accepts the fixture identity settings.
+
+The default reference Lambda returns 404 for the entire operations
+namespace. A host can explicitly opt in to the Rust instance operator
+routes with `UBEEQ_REFERENCE_INSTANCE_OPERATOR_API_ENABLED=true`. A verified
+creator session and the current persisted instance operator claim are
+still required. Setting up a creator alone leaves these routes disabled.
+This does not affect the separate IAM migration operator endpoint.
+
+The local comparison allows two intentional differences. Rust commits
+imported records and the completed checkpoint atomically, so a new
+checkpoint has revision 1 where the prior three-step process reached 3.
+After an uncertain queue acknowledgement Rust can reoffer the same
+durable job ID. Replay must preserve the original asset, storage usage
+receipt and job identity. A pre-existing upload without an accounting
+receipt requires reconciliation before completion.
+
+The local inventory does not qualify external identity, live storage,
+abandoned upload cleanup, downstream applications or deployment packages.
+Keep Node retirement and deployment gated on those separate reviews.
