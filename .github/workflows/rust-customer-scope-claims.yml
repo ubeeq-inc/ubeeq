@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - scripts/verify-customer-scope-rust-parity.mjs
+      - scripts/verify-customer-scope-lambda-parity.mjs
+      - migration/customer-scope-package-parity.json
+      - migration/customer-scope-lambda-parity.json
+      - adapters/aws/src/index.ts
+      - adapters/aws/package.json
+      - package-lock.json
       - migration/backend-parity.json
       - migration/customer-scope-parity.json
       - migration/parity-tooling/**
@@ -15,6 +21,12 @@ on:
     branches: [main]
     paths:
       - scripts/verify-customer-scope-rust-parity.mjs
+      - scripts/verify-customer-scope-lambda-parity.mjs
+      - migration/customer-scope-package-parity.json
+      - migration/customer-scope-lambda-parity.json
+      - adapters/aws/src/index.ts
+      - adapters/aws/package.json
+      - package-lock.json
       - migration/backend-parity.json
       - migration/customer-scope-parity.json
       - migration/parity-tooling/**
@@ -54,6 +66,13 @@ jobs:
       - name: Verify Node and Rust behavior on the same fixtures
         working-directory: .
         run: npm ci --prefix migration/parity-tooling && node scripts/verify-customer-scope-rust-parity.mjs
+      - name: Compare the compiled AWS adapter and Lambda bootstrap on loopback
+        working-directory: .
+        run: |
+          npm ci
+          npm run build
+          node scripts/verify-customer-scope-lambda-parity.mjs
+          node scripts/backend-parity.mjs
       - name: Build the Linux Lambda ZIP
         run: |
           cargo build --locked --release --bin bootstrap

@@ -26,3 +26,29 @@ report, not an instruction to deploy. Deployment remains a separate explicit act
 Private consumers may pin this verification tool independently from their runtime
 library pins. Such a tool pin must identify an exact reviewed source commit. No
 private application pins are changed from this public repository.
+
+## Customer scope claims
+
+Build the workspace with `npm ci` and `npm run build`. Run
+`cargo test --locked --manifest-path deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml`
+to cache the locked dependencies, then run both comparisons from the root.
+
+- `node scripts/verify-customer-scope-rust-parity.mjs` compares the source
+  factory with the Rust scope functions.
+- `node scripts/verify-customer-scope-lambda-parity.mjs` imports the compiled
+  AWS package and invokes the actual Node trigger and Rust bootstrap. A local
+  Runtime API delivers synthetic events. A second loopback endpoint records
+  signed delegate invocations, including their region, invocation type and
+  payload. The fixtures cover warm replay, rejected realms, versioned ARNs,
+  malformed replies and an interrupted connection after receipt.
+
+Both additional fixture lists pin the shared event file by SHA-256. Review
+changes to the shared events before refreshing those pins. These tests use
+synthetic credentials and require no AWS account. Deployment and removal of
+the Node comparison sources remain separate decisions.
+
+Both triggers make one synchronous delegate attempt per invocation. This
+disables SDK retries, including retries for transient service failures.
+If a reply is lost, the trigger rejects the token request. The delegate
+may already have run. A new request from Cognito can invoke it again, so
+delegates must still tolerate replay.
