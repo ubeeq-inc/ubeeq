@@ -19,3 +19,12 @@ Reconcile unknown outcomes by observation alone.
 The tests require the built Node integration and commerce packages. They
 compare normalized evidence with the Node adapter using a synthetic fetch
 implementation and exercise HTTP behavior on loopback.
+
+### Incoming notifications
+
+Pass the original body and a case-insensitive, single-value header reader
+to `webhook::verify`. Use the stored environment, client and webhook ID.
+Only the fixed verification endpoint receives the certificate URL.
+On success, pass the returned payload to the commerce inbox inside a
+transaction that rechecks the connection. Never acknowledge a storage
+failure or use the event itself as evidence of a completed payment.

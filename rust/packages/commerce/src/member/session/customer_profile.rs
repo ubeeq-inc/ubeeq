@@ -57,6 +57,22 @@ pub fn http_limit(
     )
 }
 
+/// Use the independent webhook bucket for provider callbacks.
+pub fn webhook_limit(
+    repo: &mut impl Repository,
+    source: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<()> {
+    credentials::rate_limit(
+        repo,
+        "webhook_http",
+        source,
+        300,
+        Duration::minutes(1),
+        &clock,
+    )
+}
+
 fn scopes(tx: &impl Transaction, id: &str, revoke: bool) -> Result<Vec<V>> {
     let mut scopes = BTreeMap::new();
     for mut row in tx.list("entitlement")? {

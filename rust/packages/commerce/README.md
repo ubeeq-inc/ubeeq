@@ -367,3 +367,14 @@ portable ZIP limit before charging.
 External purchases without a checkout and recurring provider discovery
 require separate handlers. The local fixture compares payment, refund,
 grant, package, delivery and audit rows with the Node implementation.
+
+### Verified webhook inbox
+
+Call `webhook::accept_verified` only after provider verification. Read
+the connection in the same transaction and compare it with the snapshot
+used during verification. The AWS adapter exposes `webhook_connection`
+and `check_webhook_connection` for this purpose. Roll back on any error.
+The event and pending job share the SHA-256 ID of the JSON array containing
+connection ID, environment and provider event ID. Duplicate deliveries
+preserve the original payload and its 30-day expiry. A worker still needs
+to reconcile independent payment evidence before granting access.
