@@ -47,17 +47,40 @@ impl Upload {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+    fn matches_object(&self, row: &V) -> bool {
+        // Only the storage version may change, and only at confirmation.
+        if row["uploadPending"] == true {
+            return row["objectId"] == self.object.to_string();
+        }
+        let Some(mut saved) = row["objectId"]
+            .as_str()
+            .and_then(|s| serde_json::from_str::<V>(s).ok())
+        else {
+            return false;
+        };
+        if !saved["versionId"].as_str().is_some_and(valid_version) {
+            return false;
+        }
+        saved["versionId"] = self.object["versionId"].clone();
+        saved == self.object
+    }
     fn matches(&self, row: &V) -> bool {
         same(&self.scope, row)
             && row["id"] == self.id
             && row.get("source") == self.source.as_ref()
             && row["label"] == self.label
             && row["publicPreview"] == self.public
-            && row["objectId"] == self.object.to_string()
+            && self.matches_object(row)
             && ["byteLength", "checksum", "contentType"]
                 .iter()
                 .all(|k| row[*k] == self.object[*k])
     }
+}
+fn valid_version(version: &str) -> bool {
+    !version.is_empty()
+        && version.trim() == version
+        && version != "null"
+        && !version.chars().any(char::is_control)
 }
 fn mime(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -169,7 +192,7 @@ impl Manager<'_> {
                 && asset["state"] == "available"
                 && asset["publicPreview"] == false
                 && asset.get("source") == upload.source.as_ref()
-                && asset["objectId"] == upload.object.to_string()
+                && upload.matches_object(asset)
                 && asset["label"] == upload.label
                 && asset["checksum"] == upload.object["checksum"]
             {
@@ -206,6 +229,21 @@ impl Manager<'_> {
         upload: &Upload,
         now: OffsetDateTime,
     ) -> Result<V> {
+        self.confirm_upload_version(tx, upload, string(&upload.object["versionId"])?, now)
+    }
+
+    /// Confirm a verified private write with its immutable storage version.
+    /// Never accept a version from the caller's HTTP request.
+    pub fn confirm_upload_version(
+        &self,
+        tx: &impl Transaction,
+        upload: &Upload,
+        version: &str,
+        now: OffsetDateTime,
+    ) -> Result<V> {
+        if !valid_version(version) {
+            return Err(Error::Storage);
+        }
         if self.0.deployment != tx.deployment() || !self.owns(upload.scope()) {
             return Err(Error::ForeignScope);
         }
@@ -213,7 +251,12 @@ impl Manager<'_> {
         if !upload.matches(&row) {
             return Err(Error::StaleRevision);
         }
+        let mut receipt = upload.object.clone();
+        receipt["versionId"] = json!(version);
         if row["uploadPending"] != true {
+            if row["objectId"] != receipt.to_string() {
+                return Err(Error::StaleRevision);
+            }
             return Ok(row);
         }
         if row["state"] != "preparing" {
@@ -223,6 +266,7 @@ impl Manager<'_> {
         row.as_object_mut()
             .ok_or(Error::InvalidRecord)?
             .shift_remove("uploadPending");
+        row["objectId"] = json!(receipt.to_string());
         row["state"] = json!("available");
         row["updatedAt"] = json!(at);
         tx.update("asset", &row)?;
