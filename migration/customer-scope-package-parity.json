@@ -1,0 +1,77 @@
+{
+  "node": {
+    "source": "adapters/aws/src/index.ts",
+    "export": "createCustomerIssuedScopeHandler"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/customer-scope-claims/rust/src/scope.rs",
+    "bin": "parity-fixtures"
+  },
+  "cases": [
+    {
+      "id": "customer-success"
+    },
+    {
+      "id": "creator-v3"
+    },
+    {
+      "id": "unscoped-pass-through"
+    },
+    {
+      "id": "delegate-preservation"
+    },
+    {
+      "id": "replay"
+    },
+    {
+      "id": "foreign-pool"
+    },
+    {
+      "id": "foreign-client"
+    },
+    {
+      "id": "wrong-version"
+    },
+    {
+      "id": "missing-subject"
+    },
+    {
+      "id": "unknown-scope"
+    },
+    {
+      "id": "invalid-attributes"
+    },
+    {
+      "id": "invalid-response"
+    },
+    {
+      "id": "delegate-pool"
+    },
+    {
+      "id": "delegate-subject"
+    },
+    {
+      "id": "override-conflict"
+    },
+    {
+      "id": "suppression-conflict"
+    },
+    {
+      "id": "malformed-suppression"
+    },
+    {
+      "id": "null-overrides"
+    },
+    {
+      "id": "delegate-failure"
+    },
+    {
+      "id": "duplicate-client-config"
+    },
+    {
+      "id": "numeric-subject-rejected"
+    }
+  ],
+  "sharedSha256": "b29316fef335ae7f7eb58bb8d8a3770350ae21a1f895be4a01a5b179055f07e6"
+}
