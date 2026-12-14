@@ -283,7 +283,7 @@
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/reference_processing.rs",
-            "sha256": "33f8db45958660ca186258766302c1a82650caaebeace9ff663bf2aff35191fe"
+            "sha256": "c386fd0fe5ef19ba68c6e54a72098f98c422c42e245efceeeccd2c7e9b979fa3"
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/reference_processing/usage.rs",
@@ -813,7 +813,7 @@
         "command": "node scripts/verify-reference-worker-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-reference-worker-rust-parity.mjs",
-          "sha256": "30f2808339d3ba90fa5d9e5ce303f02a74e55a9c67b7254aa3870707ee206ee6"
+          "sha256": "afc3be6d6528e9b53f9a5b46dedc90bea4e23c15a0d8c087cfa222f898191c86"
         },
         "fixtures": [
           {
@@ -856,7 +856,7 @@
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/reference_processing.rs",
-            "sha256": "33f8db45958660ca186258766302c1a82650caaebeace9ff663bf2aff35191fe"
+            "sha256": "c386fd0fe5ef19ba68c6e54a72098f98c422c42e245efceeeccd2c7e9b979fa3"
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/reference_processing/usage.rs",
