@@ -60,6 +60,11 @@ pub trait Transaction {
     fn list(&self, kind: &str) -> Result<Vec<V>>;
     fn insert(&self, kind: &str, row: &V, unique: Option<&str>) -> Result<()>;
     fn update(&self, kind: &str, row: &V) -> Result<()>;
+    /// Record merchant verification from a payment in this transaction.
+    /// Stores that cannot participate must fail closed.
+    fn record_verified_payment(&self, _payment: &V) -> Result<()> {
+        Err(Error::Storage)
+    }
 }
 
 fn string(v: &V) -> Result<&str> {
@@ -243,3 +248,6 @@ fn active(grant: &V, now: &str) -> Result<bool> {
         && string(&grant["startsAt"])? <= now
         && (grant["endsAt"].is_null() || string(&grant["endsAt"])? > now))
 }
+
+#[cfg(feature = "access")]
+pub mod settlement;

@@ -1,7 +1,7 @@
 pub(super) use super::delivery::{queue, queue_roles};
 use super::*;
 
-fn period_end(at: OffsetDateTime, months: u64) -> Result<String> {
+pub(super) fn period_end(at: OffsetDateTime, months: u64) -> Result<String> {
     if !(1..=120).contains(&months) {
         return Err(Error::InvalidRecord);
     }
@@ -14,7 +14,7 @@ fn period_end(at: OffsetDateTime, months: u64) -> Result<String> {
     stamp(utc.replace_date(date))
 }
 
-fn contents(tx: &impl Transaction, offer: &V) -> Result<V> {
+pub(super) fn contents(tx: &impl Transaction, offer: &V) -> Result<V> {
     string(&offer["offerId"])?;
     let mut latest = offer.clone();
     for row in tx.list("offer")? {

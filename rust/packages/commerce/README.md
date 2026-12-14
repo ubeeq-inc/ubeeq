@@ -342,3 +342,28 @@ expiry or a lost reply. If a reservation exists and the remote order stays
 approved without evidence, manual reconciliation is required. Preserve
 the original checkout and request ID. The dispatch interface alone does
 not enable a payment worker.
+
+### Checkout settlement
+
+The access feature exposes `settlement::reconcile` for independently
+verified payment evidence belonging to an existing checkout. Supply the
+current checkout, a single transaction, and the scoped verified event ID
+when processing a notification. Never use an incoming webhook body as
+payment evidence. Purchases remain bound to the financial offer version.
+Collection access follows the latest scoped contents. Full refunds and
+reversals revoke entitlements. Replays preserve completed refunds and
+append reconciliation audits.
+
+Capture hosts can use `settlement::settle_capture` inside the worker's
+settlement transaction. It requires atomic merchant verification through
+`Transaction::record_verified_payment`. The default returns a storage
+error so existing implementations compile and roll back unsupported
+settlements. The DynamoDB adapter verifies the stored payment, checkout
+and connection before updating the connection revision and audit.
+One-time payments with multiple capture IDs go to review. Erased members
+cannot receive new grants. Use `settlement::package_size` to check the
+portable ZIP limit before charging.
+
+External purchases without a checkout and recurring provider discovery
+require separate handlers. The local fixture compares payment, refund,
+grant, package, delivery and audit rows with the Node implementation.

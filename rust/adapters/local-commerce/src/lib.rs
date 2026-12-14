@@ -196,3 +196,6 @@ mod downloads;
 
 #[cfg(all(test, feature = "access"))]
 mod checkout;
+
+#[cfg(all(test, feature = "access"))]
+mod settlement;
