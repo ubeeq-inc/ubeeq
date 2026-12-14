@@ -55,6 +55,8 @@ export const EXPECTED_STEP_OUTCOMES = [
   "terminal_failure"
 ];
 
+export const EXPECTED_PRIORITY_TIERS = ["P1", "P2", "P3", "P4"];
+
 export const REQUIRED_CREATOR_ROUTES = {
   "/v1/creators/{creatorId}/integrations/providers": ["get"],
   "/v1/creators/{creatorId}/integrations/providers/{provider}": ["get"],
@@ -360,6 +362,7 @@ export function verifyOpenApiIntegrations({
     );
   }
 
+  assert.deepEqual(schemas.PriorityTier?.enum, EXPECTED_PRIORITY_TIERS, "PriorityTier enum must match P1..P4");
   assert.deepEqual(schemas.JobState?.enum, EXPECTED_JOB_STATES, "JobState enum must match 14 states");
   assert.deepEqual(schemas.RemoteState?.enum, EXPECTED_REMOTE_STATES, "RemoteState enum must match 6 states");
   assert.deepEqual(schemas.StepOutcomeKind?.enum, EXPECTED_STEP_OUTCOMES, "StepOutcomeKind enum must match 7 outcomes");
@@ -368,15 +371,45 @@ export function verifyOpenApiIntegrations({
   const providerSummary = schemas.ProviderCapabilitySummary;
   assert.ok(providerSummary, "ProviderCapabilitySummary schema required");
   for (const field of [
-    "providerId", "provider", "productCode", "fit", "availability", "ownerModel",
-    "registrationModes", "planEligibility", "featureGates", "limits", "acceptedMedia",
-    "audiences", "readiness", "reasonCodes", "operations", "operatorDiagnostics"
+    "providerId", "provider", "displayName", "priority", "productCode", "fit",
+    "availability", "ownerModel", "registrationModes", "planEligibility",
+    "featureGates", "limits", "acceptedMedia", "audiences", "readiness",
+    "reasonCodes", "operations", "operatorDiagnostics"
   ]) {
     assert.ok(providerSummary.required.includes(field), `ProviderCapabilitySummary missing required field ${field}`);
   }
+  assert.equal(
+    providerSummary.properties?.displayName?.type,
+    "string",
+    "ProviderCapabilitySummary.properties.displayName must have type \"string\""
+  );
+  assert.equal(
+    providerSummary.properties?.priority?.$ref,
+    "#/components/schemas/PriorityTier",
+    "ProviderCapabilitySummary.properties.priority must ref #/components/schemas/PriorityTier"
+  );
   assert.deepEqual(schemas.ManifestProductCode?.enum, ["UB", "ES", "NF", "BP", "COMMERCIAL"]);
 
+  // 4b. ApprovalRecord binding contract
+  const approval = schemas.ApprovalRecord;
+  assert.ok(approval, "ApprovalRecord schema required");
+  assert.equal(approval.additionalProperties, false, "ApprovalRecord must disallow unknown fields");
+  for (const field of [
+    "id", "previewId", "digest", "organizationId", "workId", "workRevision",
+    "applicationId", "destinationId", "audience", "approvedBy", "approvedAt"
+  ]) {
+    assert.ok(approval.required.includes(field), `ApprovalRecord missing required field ${field}`);
+  }
+  assert.equal(approval.properties?.workId?.type, "string", "ApprovalRecord.properties.workId must have type \"string\"");
+  assert.equal(approval.properties?.workId?.minLength, 1, "ApprovalRecord.properties.workId must enforce minLength: 1");
+  assert.deepEqual(
+    approval.properties?.applicationId?.type,
+    ["string", "null"],
+    "ApprovalRecord.properties.applicationId must have type [\"string\", \"null\"]"
+  );
+
   // 5. TaggedOperationRequest invariants
+  assert.equal(schemas.TaggedOperationBase, undefined, "Unreferenced TaggedOperationBase must be removed");
   const tagged = schemas.TaggedOperationRequest;
   assert.ok(Array.isArray(tagged?.oneOf) && tagged.oneOf.length >= 20, "TaggedOperationRequest must define oneOf variants");
   assert.equal(tagged.discriminator?.propertyName, "operation");
@@ -401,6 +434,14 @@ export function verifyOpenApiIntegrations({
     assert.equal(variant.additionalProperties, false, `${opName}: additionalProperties must be false`);
     assert.deepEqual(variant.properties?.schemaVersion?.enum, ["1"], `${opName}: schemaVersion must be pinned to "1"`);
     assert.deepEqual(variant.properties?.operation?.enum, [opName], `${opName}: operation discriminator enum mismatch`);
+    assert.equal(variant.properties?.connectionId?.minLength, 1, `${opName}: connectionId must enforce minLength: 1`);
+    assert.equal(variant.properties?.destinationId?.minLength, 1, `${opName}: destinationId must enforce minLength: 1`);
+    if (variant.properties?.workId) {
+      assert.equal(variant.properties.workId.minLength, 1, `${opName}: workId must enforce minLength: 1`);
+    }
+    if (variant.properties?.workRevision) {
+      assert.equal(variant.properties.workRevision.minLength, 1, `${opName}: workRevision must enforce minLength: 1`);
+    }
     if (VISIBILITY_EXPLICIT_OPS.has(opName)) {
       for (const explicitField of ["visibility", "notify", "subscriberEmail"]) {
         assert.ok(

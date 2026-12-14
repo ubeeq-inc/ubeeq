@@ -1,0 +1,1585 @@
+use crate::crypto::{redact_sensitive_text, sha256_hex};
+use crate::memory_store::CrashPoint;
+use crate::network::{AllowedHostPolicy, AuthorizedHttpBridge};
+use crate::policy::{
+    evaluate_execution_authority, evaluate_nightframe_policy, evaluate_registration_policy,
+};
+use crate::ports::{
+    ActorContext, ClockPort, HostAuthorityPort, HostMediaPort, HostPersistencePort, HostSecretPort,
+    OutboundHttpPort, PersistenceWrite, SecretPayload, SecurityAlertKind, TelemetryPort,
+    TransitionTelemetryEvent, WriteCondition,
+};
+use crate::records::{
+    ActivityEventRecord, AttemptOutboxLease, ConnectionGrantRecord, IntegrationJobSummary,
+    JobPayloadKind, MembershipProjection, MembershipStateRecord, ReceiptAndEventInbox,
+    ReceiptRecord, ScopeKey, WebhookInboxRecord,
+};
+use crate::service::ProviderRegistry;
+use crate::state_machine::{apply_reconcile_outcome, apply_step_outcome, transition_job_state};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use ubeeq_integration_contracts::{
+    ActorId, AuthorizedStepContext, CellId, DerivedGrantRevocationRequest, EventId,
+    ExecutionReceiptDraft, IntegrationError, InventoryItemId, InventoryPageRequest, IsoTimestamp,
+    JobDetail, JobId, JobState, NormalizedProviderEvent, ProductCode, ReceiptDetail, ReceiptId,
+    ReconciliationHint, RemoteState, RequestId, StepOutcome, StepOutcomeKind, TargetProviderSlug,
+    WebhookVerificationResult,
+};
+
+pub const MAX_WEBHOOK_BYTES: usize = 1024 * 1024;
+
+pub struct WorkerContext<'a> {
+    pub registry: &'a ProviderRegistry,
+    pub authority: &'a dyn HostAuthorityPort,
+    pub secrets: &'a dyn HostSecretPort,
+    pub persistence: &'a dyn HostPersistencePort,
+    pub media: &'a dyn HostMediaPort,
+    pub http: Arc<dyn OutboundHttpPort>,
+    pub clock: &'a dyn ClockPort,
+    pub telemetry: &'a dyn TelemetryPort,
+    pub allow_http_local_test: bool,
+    pub crash_probe: Option<&'a dyn Fn(CrashPoint) -> Result<(), IntegrationError>>,
+}
+
+pub fn add_seconds_to_iso(base_iso: &str, seconds: i64) -> IsoTimestamp {
+    let dt = OffsetDateTime::parse(base_iso, &Rfc3339).unwrap_or(OffsetDateTime::UNIX_EPOCH);
+    let next = dt + time::Duration::seconds(seconds);
+    let formatted = next
+        .format(&Rfc3339)
+        .unwrap_or_else(|_| base_iso.to_string());
+    IsoTimestamp::try_new(formatted).expect("valid iso")
+}
+
+pub fn job_detail_from_record(job: &AttemptOutboxLease) -> JobDetail {
+    JobDetail {
+        job_id: job.job_id.clone(),
+        provider: job.provider,
+        operation: job.operation.clone(),
+        state: job.state,
+        remote_state: job.remote_state,
+        last_outcome: job.last_outcome,
+        revision: job.revision,
+        receipt_id: job.receipt_id.clone(),
+        safe_error: job.safe_error.clone(),
+        next_action: job.next_action.clone(),
+        updated_at: job.updated_at.clone(),
+    }
+}
+
+/// Recovers unpublished `OutboxEntry` records older than `grace_seconds` and emits queue wakeups.
+pub async fn dispatch_outbox_tick(
+    wctx: &WorkerContext<'_>,
+    scope: &ScopeKey,
+    grace_seconds: u64,
+    limit: u32,
+) -> Result<usize, IntegrationError> {
+    let now_iso = wctx.clock.now_iso();
+    let cutoff = add_seconds_to_iso(now_iso.as_str(), -(grace_seconds as i64));
+    let entries = wctx
+        .persistence
+        .list_unpublished_outbox(scope, cutoff.as_str(), limit)
+        .await?;
+
+    let mut dispatched = 0usize;
+    for mut entry in entries {
+        wctx.telemetry
+            .notify_queue_wakeup(&entry.scope, &entry.job_id, entry.schema_version)
+            .await?;
+        let prev_rev = entry.revision;
+        entry.published_at = Some(now_iso.clone());
+        entry.dispatch_attempts += 1;
+        entry.revision += 1;
+        let write = PersistenceWrite::PutOutbox(entry, WriteCondition::ExactRevision(prev_rev));
+        if wctx.persistence.commit(vec![write]).await.is_ok() {
+            dispatched += 1;
+        }
+    }
+    Ok(dispatched)
+}
+
+fn build_host_policy(
+    descriptor: &ubeeq_integration_contracts::ProviderDescriptor,
+    instance_url: Option<&str>,
+    allow_http_local_test: bool,
+) -> AllowedHostPolicy {
+    let mut hosts = descriptor.allowed_hosts.clone();
+    if descriptor.supports_custom_instance_url
+        && let Some(raw) = instance_url
+        && let Ok(parsed) = url::Url::parse(raw)
+        && let Some(h) = parsed.host_str()
+    {
+        hosts.push(h.to_string());
+    }
+    AllowedHostPolicy {
+        allowed_hosts: hosts,
+        allow_http_local_test,
+        allowed_test_ports: if allow_http_local_test {
+            vec![8080, 8443, 3000, 9000]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+async fn resolve_auth_header(
+    secrets: &dyn HostSecretPort,
+    scope: &ScopeKey,
+    conn: &ConnectionGrantRecord,
+) -> Result<Option<String>, IntegrationError> {
+    let Some(secret_ref) = &conn.secret_ref else {
+        return Ok(None);
+    };
+    let raw = secrets.get_secret(scope, secret_ref).await?;
+    let payload: SecretPayload = serde_json::from_slice(&raw).unwrap_or_default();
+    if let Some(tok) = payload.access_token {
+        return Ok(Some(format!("Bearer {tok}")));
+    }
+    if let Some(api_key) = payload.api_key {
+        return Ok(Some(format!("Bearer {api_key}")));
+    }
+    Ok(None)
+}
+
+fn build_actor_ctx(job: &AttemptOutboxLease, req_id: &RequestId) -> ActorContext {
+    ActorContext {
+        scope: job.scope.clone(),
+        creator_id: job.creator_id.clone(),
+        actor_id: job.actor_id.clone(),
+        actor_roles: vec!["owner".to_string()],
+        organization_id: None,
+        is_operator: false,
+        request_id: req_id.clone(),
+    }
+}
+
+/// Claims a lease on `job_id`, enforces execution-time authority, persists
+/// `provider_idempotency_key` BEFORE remote write, runs one step, and commits outcome atomically.
+pub async fn claim_and_execute_job(
+    wctx: &WorkerContext<'_>,
+    scope: &ScopeKey,
+    job_id: &JobId,
+    worker_id: &str,
+    lease_duration_seconds: u64,
+) -> Result<JobDetail, IntegrationError> {
+    let req_id = RequestId::try_new(format!("req_wk_{}", wctx.clock.new_uuid_v4())).expect("req");
+    let now = wctx.clock.now_iso();
+    let mut job = wctx
+        .persistence
+        .get_job(scope, job_id)
+        .await?
+        .ok_or_else(|| IntegrationError::not_found("NOT_FOUND", "Job not found", req_id.clone()))?;
+
+    // If a previous worker died/expired after persisting a submission attempt, NEVER write again:
+    // transition directly to Uncertain and run reconciliation.
+    if job.state == JobState::Running {
+        let expired = job
+            .lease_expires_at
+            .as_ref()
+            .is_none_or(|exp| exp.as_str() <= now.as_str());
+        if expired && job.has_unreconciled_submission_attempt {
+            let prev_rev = job.revision;
+            transition_job_state(&mut job, JobState::Uncertain, now.clone(), &req_id)?;
+            job.lease_owner = None;
+            job.lease_expires_at = None;
+            job.revision += 1;
+            let proj = IntegrationJobSummary {
+                scope: job.scope.clone(),
+                id: job.job_id.clone(),
+                integration_account_id: job.connection_id.clone(),
+                operation: job.operation.clone(),
+                state: IntegrationJobSummary::projected_state(job.state).to_string(),
+                revision: job.revision,
+            };
+            wctx.persistence
+                .commit(vec![
+                    PersistenceWrite::PutJobAndLease(
+                        job.clone(),
+                        WriteCondition::ExactRevision(prev_rev),
+                    ),
+                    PersistenceWrite::PutJobProjection(proj, WriteCondition::Unconditional),
+                ])
+                .await?;
+            return reconcile_uncertain_job(wctx, scope, job_id, worker_id).await;
+        }
+        return Err(IntegrationError::conflict(
+            "LEASE_HELD",
+            "Job lease is currently held by an active worker",
+            req_id,
+            None,
+        ));
+    }
+
+    if job.state == JobState::Uncertain {
+        return Err(IntegrationError::conflict(
+            "UNCERTAIN_REQUIRES_RECONCILE",
+            "Uncertain job must be reconciled before any retry or execution",
+            req_id,
+            Some("reconcile".to_string()),
+        ));
+    }
+
+    if job.state == JobState::Scheduled {
+        if job.next_due_at.as_str() > now.as_str() {
+            return Err(IntegrationError::conflict(
+                "JOB_NOT_DUE",
+                "Scheduled job is not yet due",
+                req_id,
+                None,
+            ));
+        }
+        let prev_rev = job.revision;
+        transition_job_state(&mut job, JobState::Queued, now.clone(), &req_id)?;
+        job.revision += 1;
+        wctx.persistence
+            .commit(vec![PersistenceWrite::PutJobAndLease(
+                job.clone(),
+                WriteCondition::ExactRevision(prev_rev),
+            )])
+            .await?;
+    }
+
+    if !matches!(job.state, JobState::Queued | JobState::RetryWait) {
+        return Err(IntegrationError::conflict(
+            "INVALID_STATE_TRANSITION",
+            format!(
+                "Job in state '{}' cannot be claimed for execution",
+                job.state.as_str()
+            ),
+            req_id,
+            None,
+        ));
+    }
+
+    if job.next_due_at.as_str() > now.as_str() {
+        return Err(IntegrationError::conflict(
+            "JOB_NOT_DUE",
+            "Job backoff/schedule window has not elapsed",
+            req_id,
+            None,
+        ));
+    }
+
+    // Cooperative cancel before dispatch
+    if job.cancel_requested {
+        let prev_rev = job.revision;
+        transition_job_state(&mut job, JobState::Cancelled, now.clone(), &req_id)?;
+        job.revision += 1;
+        wctx.persistence
+            .commit(vec![PersistenceWrite::PutJobAndLease(
+                job.clone(),
+                WriteCondition::ExactRevision(prev_rev),
+            )])
+            .await?;
+        return Ok(job_detail_from_record(&job));
+    }
+
+    // Step 1: Claim lease atomically
+    let prev_rev = job.revision;
+    let from_state = job.state;
+    transition_job_state(&mut job, JobState::Running, now.clone(), &req_id)?;
+    job.fence_token += 1;
+    job.attempt += 1;
+    job.lease_owner = Some(worker_id.to_string());
+    job.lease_expires_at = Some(add_seconds_to_iso(
+        now.as_str(),
+        lease_duration_seconds as i64,
+    ));
+    job.revision += 1;
+
+    let active_fence = job.fence_token;
+    let lease_cond = WriteCondition::ActiveLease {
+        fence_token: active_fence,
+        lease_owner: worker_id.to_string(),
+    };
+
+    wctx.persistence
+        .commit(vec![PersistenceWrite::PutJobAndLease(
+            job.clone(),
+            WriteCondition::ExactRevision(prev_rev),
+        )])
+        .await?;
+
+    // Step 2: Re-verify connection, revocation generation & authority before any remote effect
+    let conn = wctx
+        .persistence
+        .get_connection(scope, &job.connection_id)
+        .await?
+        .ok_or_else(|| {
+            IntegrationError::not_found("NOT_FOUND", "Connection not found", req_id.clone())
+        })?;
+
+    if conn.disconnected_at.is_some()
+        || conn.revocation_generation != job.connection_revocation_generation
+    {
+        return finish_job_blocked(
+            wctx,
+            &mut job,
+            lease_cond,
+            "CONNECTION_DISCONNECTED",
+            "Connection disconnected or fenced before step execution",
+            Some("reconnect".to_string()),
+            from_state,
+            &req_id,
+        )
+        .await;
+    }
+
+    let provider_adapter = wctx.registry.get(job.provider).ok_or_else(|| {
+        IntegrationError::unprocessable_entity(
+            "PROVIDER_NOT_REGISTERED",
+            format!("Provider '{}' is not registered", job.provider),
+            req_id.clone(),
+        )
+    })?;
+    let descriptor = provider_adapter.descriptor();
+
+    let actor_ctx = build_actor_ctx(&job, &req_id);
+    let authority = match wctx
+        .authority
+        .check_actor_authority(&actor_ctx, job.provider)
+        .await
+    {
+        Ok(a) => a,
+        Err(err) => {
+            return finish_job_failed(wctx, &mut job, lease_cond, err, from_state, &req_id).await;
+        }
+    };
+
+    if !authority.creator_active
+        || !authority.actor_allowed_manage
+        || !authority.active_holds.is_empty()
+    {
+        return finish_job_blocked(
+            wctx,
+            &mut job,
+            lease_cond,
+            "AUTHORITY_REVOKED",
+            "Authority or hold check failed at worker execution",
+            None,
+            from_state,
+            &req_id,
+        )
+        .await;
+    }
+
+    // Step 3: Persist deterministic provider_idempotency_key BEFORE remote submission
+    let idempotency_seed = format!(
+        "{}|{}|{}|{}|{}",
+        scope.product_code.as_str(),
+        scope.tenant_id.as_str(),
+        scope.cell_id.as_str(),
+        job.job_id.as_str(),
+        job.attempt
+    );
+    let provider_idem_key = sha256_hex(idempotency_seed.as_bytes());
+    job.provider_idempotency_key = Some(provider_idem_key.clone());
+    job.has_unreconciled_submission_attempt = true;
+    job.revision += 1;
+    wctx.persistence
+        .commit(vec![PersistenceWrite::PutJobAndLease(
+            job.clone(),
+            lease_cond.clone(),
+        )])
+        .await?;
+
+    if let Some(probe) = wctx.crash_probe {
+        probe(CrashPoint::AfterPersistIdempotencyKeyBeforeRemoteWrite)?;
+    }
+
+    // Step 4: Execute payload with narrow AuthorizedHttpBridge
+    let auth_header = resolve_auth_header(wctx.secrets, scope, &conn).await?;
+    let host_policy = build_host_policy(
+        descriptor,
+        conn.instance_url.as_deref(),
+        wctx.allow_http_local_test,
+    );
+    let bridge = AuthorizedHttpBridge::new(Arc::clone(&wctx.http), host_policy, auth_header);
+    let step_ctx = AuthorizedStepContext {
+        product_code: scope.product_code,
+        tenant_id: scope.tenant_id.clone(),
+        creator_id: job.creator_id.clone(),
+        cell_id: scope.cell_id.clone(),
+        connection_id: job.connection_id.clone(),
+        registration_mode: conn.registration_mode,
+        instance_url: conn.instance_url.clone(),
+        granted_scopes: conn.granted_scopes.clone(),
+        actor_id: actor_ctx.actor_id.clone(),
+        correlation_id: req_id.clone(),
+        attempt: job.attempt,
+        provider_idempotency_key: provider_idem_key.clone(),
+        cancel_requested: job.cancel_requested,
+        http: &bridge,
+    };
+
+    let outcome = match &job.payload_kind {
+        JobPayloadKind::Operation {
+            operation,
+            approval_id,
+            preview_digest,
+            ..
+        } => {
+            // Full execution-time authority recheck (including Work & BP/NF gates)
+            if let Some(cap) = &authority.capability_summary {
+                if let Err(err) = evaluate_registration_policy(
+                    scope,
+                    &authority,
+                    cap,
+                    conn.registration_mode,
+                    &req_id,
+                ) {
+                    return finish_job_failed(wctx, &mut job, lease_cond, err, from_state, &req_id)
+                        .await;
+                }
+                let work_snap = if let Some((work_id, work_rev)) = operation.work_ref() {
+                    match wctx
+                        .authority
+                        .check_work_authority(
+                            scope,
+                            &job.creator_id,
+                            work_id,
+                            work_rev,
+                            operation.assets(),
+                        )
+                        .await
+                    {
+                        Ok(w) => Some(w),
+                        Err(err) => {
+                            return finish_job_failed(
+                                wctx, &mut job, lease_cond, err, from_state, &req_id,
+                            )
+                            .await;
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                let approval = if let Some(aid) = approval_id {
+                    wctx.persistence.get_approval(scope, aid).await?
+                } else {
+                    None
+                };
+                let required_scopes = descriptor
+                    .scope_requirements
+                    .get(operation.operation_name().as_str())
+                    .cloned()
+                    .unwrap_or_default();
+
+                if let Err(err) = evaluate_execution_authority(
+                    scope,
+                    &authority,
+                    cap,
+                    &conn,
+                    None,
+                    operation,
+                    &required_scopes,
+                    work_snap.as_ref(),
+                    approval.as_ref(),
+                    Some(preview_digest.as_str()),
+                    false,
+                    &req_id,
+                ) {
+                    return finish_job_failed(wctx, &mut job, lease_cond, err, from_state, &req_id)
+                        .await;
+                }
+                if scope.product_code == ProductCode::Nf
+                    && let Some(w) = &work_snap
+                {
+                    let vis = operation
+                        .explicit_visibility()
+                        .unwrap_or(ubeeq_integration_contracts::VisibilityLevel::Private);
+                    evaluate_nightframe_policy(w, cap, vis, &req_id)?;
+                }
+            }
+
+            let pub_adapter = provider_adapter.publication().ok_or_else(|| {
+                IntegrationError::unprocessable_entity(
+                    "UNSUPPORTED_OPERATION",
+                    "Provider does not implement PublicationAdapter",
+                    req_id.clone(),
+                )
+            })?;
+            pub_adapter
+                .execute_step(&step_ctx, operation, job.checkpoint.as_ref())
+                .await
+        }
+        JobPayloadKind::InventorySnapshot {
+            inventory_id,
+            destination_id,
+            max_items,
+            cursor,
+        } => {
+            let inv_adapter = provider_adapter.inventory().ok_or_else(|| {
+                IntegrationError::unprocessable_entity(
+                    "UNSUPPORTED_OPERATION",
+                    "Provider does not implement InventoryAdapter",
+                    req_id.clone(),
+                )
+            })?;
+            let page_req = InventoryPageRequest {
+                destination_id: destination_id.clone(),
+                cursor: cursor.clone(),
+                max_items: *max_items,
+            };
+            match inv_adapter.snapshot_page(&step_ctx, &page_req).await {
+                Ok(page) => {
+                    commit_inventory_page(wctx, &job, inventory_id, &page).await?;
+                    if let Some(next_c) = page.next_cursor {
+                        StepOutcome::ContinueWithCheckpoint {
+                            checkpoint: ubeeq_integration_contracts::StepCheckpoint {
+                                stage: ubeeq_integration_contracts::NonEmptyString::try_new(
+                                    "inventory_page",
+                                )
+                                .expect("literal"),
+                                cursor: Some(next_c),
+                                uploaded_offset: None,
+                                total_bytes: None,
+                                ticket_ref: None,
+                                last_confirmed_item: None,
+                                state: BTreeMap::new(),
+                            },
+                            next_due_after_seconds: Some(0),
+                        }
+                    } else {
+                        StepOutcome::CompletedWithReceipt {
+                            receipt: ExecutionReceiptDraft {
+                                remote_id: inventory_id.as_str().to_string(),
+                                remote_version: None,
+                                observed_remote_state: RemoteState::Private,
+                                observed_visibility:
+                                    ubeeq_integration_contracts::VisibilityLevel::Private,
+                                verified_at: wctx.clock.now_iso(),
+                                disposition:
+                                    ubeeq_integration_contracts::ReceiptDisposition::Succeeded,
+                                provenance: BTreeMap::new(),
+                            },
+                        }
+                    }
+                }
+                Err(err) => StepOutcome::TerminalFailure {
+                    error: err,
+                    observed_remote_state: None,
+                },
+            }
+        }
+        JobPayloadKind::SelectiveImport { items, .. } => StepOutcome::CompletedWithReceipt {
+            receipt: ExecutionReceiptDraft {
+                remote_id: format!("import:{}", items.len()),
+                remote_version: None,
+                observed_remote_state: RemoteState::Private,
+                observed_visibility: ubeeq_integration_contracts::VisibilityLevel::Private,
+                verified_at: wctx.clock.now_iso(),
+                disposition: ubeeq_integration_contracts::ReceiptDisposition::Succeeded,
+                provenance: BTreeMap::new(),
+            },
+        },
+        JobPayloadKind::RemoteRevocation { .. } => {
+            let conn_adapter = provider_adapter.connection().ok_or_else(|| {
+                IntegrationError::unprocessable_entity(
+                    "UNSUPPORTED_OPERATION",
+                    "Provider does not implement ConnectionAdapter",
+                    req_id.clone(),
+                )
+            })?;
+            match conn_adapter.revoke_grant(&step_ctx).await {
+                Ok(_rev) => StepOutcome::CompletedWithReceipt {
+                    receipt: ExecutionReceiptDraft {
+                        remote_id: job.connection_id.as_str().to_string(),
+                        remote_version: None,
+                        observed_remote_state: RemoteState::Withdrawn,
+                        observed_visibility: ubeeq_integration_contracts::VisibilityLevel::Private,
+                        verified_at: wctx.clock.now_iso(),
+                        disposition: ubeeq_integration_contracts::ReceiptDisposition::Succeeded,
+                        provenance: BTreeMap::new(),
+                    },
+                },
+                Err(err) => StepOutcome::TerminalFailure {
+                    error: err,
+                    observed_remote_state: None,
+                },
+            }
+        }
+    };
+
+    if let Some(probe) = wctx.crash_probe {
+        probe(CrashPoint::AfterRemoteWriteBeforeReceiptCommit)?;
+    }
+
+    // Re-read job to detect cooperative cancel requested while step was in-flight
+    let latest_job = wctx
+        .persistence
+        .get_job(scope, job_id)
+        .await?
+        .unwrap_or_else(|| job.clone());
+    job.cancel_requested = latest_job.cancel_requested;
+    if latest_job.state == JobState::CancelRequested {
+        job.state = JobState::CancelRequested;
+    }
+
+    commit_step_outcome(
+        wctx, &mut job, &conn, lease_cond, outcome, from_state, &req_id,
+    )
+    .await
+}
+
+async fn commit_inventory_page(
+    wctx: &WorkerContext<'_>,
+    job: &AttemptOutboxLease,
+    inventory_id: &ubeeq_integration_contracts::InventoryId,
+    page: &ubeeq_integration_contracts::InventorySnapshotPage,
+) -> Result<(), IntegrationError> {
+    let Some(mut snap) = wctx
+        .persistence
+        .get_inventory(&job.scope, inventory_id)
+        .await?
+    else {
+        return Ok(());
+    };
+    let prev_rev = snap.revision;
+    let mut writes = Vec::new();
+    let base_pos = snap.item_count;
+    for (idx, item) in page.items.iter().enumerate() {
+        let item_id = InventoryItemId::try_new(format!(
+            "{}_{}",
+            inventory_id.as_str(),
+            base_pos + idx as u64 + 1
+        ))
+        .expect("item id");
+        let rec = crate::records::InventoryItemRecord {
+            scope: job.scope.clone(),
+            id: item_id,
+            inventory_id: inventory_id.clone(),
+            connection_id: job.connection_id.clone(),
+            remote_id: item.remote_id.clone(),
+            remote_owner: item.remote_owner.clone(),
+            object_kind: item.object_kind.clone(),
+            parent_remote_id: item.parent_remote_id.clone(),
+            title: item.title.clone(),
+            remote_revision: item.remote_revision.clone(),
+            import_mode: item.suggested_import_mode,
+            tombstoned: item.tombstoned,
+            metadata: item.metadata.clone(),
+            position: base_pos + idx as u64,
+        };
+        writes.push(PersistenceWrite::PutInventory(
+            crate::records::InventorySourceMapping::Item(rec),
+            WriteCondition::MustNotExist,
+        ));
+    }
+    snap.committed_cursor = page.next_cursor.clone();
+    if page.watermark_at.is_some() {
+        snap.watermark_at = page.watermark_at.clone();
+    }
+    snap.item_count += page.items.len() as u64;
+    snap.status = if page.next_cursor.is_some() {
+        JobState::Running
+    } else {
+        JobState::Succeeded
+    };
+    snap.revision += 1;
+    snap.updated_at = wctx.clock.now_iso();
+    writes.push(PersistenceWrite::PutInventory(
+        crate::records::InventorySourceMapping::Snapshot(snap),
+        WriteCondition::ExactRevision(prev_rev),
+    ));
+    wctx.persistence.commit(writes).await
+}
+
+async fn commit_step_outcome(
+    wctx: &WorkerContext<'_>,
+    job: &mut AttemptOutboxLease,
+    conn: &ConnectionGrantRecord,
+    lease_cond: WriteCondition,
+    outcome: StepOutcome,
+    from_state: JobState,
+    req_id: &RequestId,
+) -> Result<JobDetail, IntegrationError> {
+    let now = wctx.clock.now_iso();
+    let transition = apply_step_outcome(job, &outcome);
+    let outcome_kind = outcome.kind();
+
+    let mut writes = Vec::new();
+    job.last_outcome = Some(outcome_kind);
+    job.remote_state = transition.new_remote_state;
+    if transition.clear_unreconciled_attempt {
+        job.has_unreconciled_submission_attempt = false;
+    }
+
+    match &outcome {
+        StepOutcome::CompletedWithReceipt { receipt } => {
+            let rcp_id =
+                ReceiptId::try_new(format!("rcp_{}", wctx.clock.new_uuid_v4())).expect("rcp");
+            let rcp = ReceiptRecord {
+                scope: job.scope.clone(),
+                id: rcp_id.clone(),
+                job_id: job.job_id.clone(),
+                connection_id: job.connection_id.clone(),
+                creator_id: job.creator_id.clone(),
+                provider: job.provider,
+                operation: job.operation.clone(),
+                work_id: job.work_id.clone(),
+                remote_id: receipt.remote_id.clone(),
+                remote_version: receipt.remote_version.clone(),
+                observed_remote_state: receipt.observed_remote_state,
+                observed_visibility: receipt.observed_visibility,
+                verified_at: receipt.verified_at.clone(),
+                provenance: receipt.provenance.clone(),
+                revision: 1,
+            };
+            job.receipt_id = Some(rcp_id);
+            job.safe_error = None;
+            job.next_action = None;
+            writes.push(PersistenceWrite::PutReceiptAndEvent(
+                ReceiptAndEventInbox::Receipt(rcp),
+                WriteCondition::MustNotExist,
+            ));
+        }
+        StepOutcome::ContinueWithCheckpoint { checkpoint, .. } => {
+            job.checkpoint = Some(checkpoint.clone());
+            if let Some(off) = checkpoint.uploaded_offset {
+                job.last_confirmed_offset = Some(off);
+            }
+            if let Some(secs) = transition.next_due_after_seconds {
+                job.next_due_at = add_seconds_to_iso(now.as_str(), secs as i64);
+            }
+        }
+        StepOutcome::RetryAfter {
+            reason_code,
+            message,
+            checkpoint,
+            ..
+        } => {
+            if let Some(cp) = checkpoint {
+                job.checkpoint = Some(cp.clone());
+            }
+            if let Some(secs) = transition.next_due_after_seconds {
+                job.next_due_at = add_seconds_to_iso(now.as_str(), secs as i64);
+            }
+            job.safe_error = Some(IntegrationError::new(
+                reason_code.as_str(),
+                redact_sensitive_text(message),
+                true,
+                req_id.clone(),
+                Some("retry_wait".to_string()),
+            ));
+            job.next_action = Some("wait_for_retry".to_string());
+        }
+        StepOutcome::ReconnectRequired {
+            reason_code,
+            message,
+            ..
+        } => {
+            job.safe_error = Some(IntegrationError::new(
+                reason_code.as_str(),
+                redact_sensitive_text(message),
+                false,
+                req_id.clone(),
+                Some("reconnect".to_string()),
+            ));
+            job.next_action = Some("reconnect".to_string());
+        }
+        StepOutcome::PolicyBlocked {
+            reason_code,
+            message,
+            remediation,
+        } => {
+            job.safe_error = Some(IntegrationError::new(
+                reason_code.as_str(),
+                redact_sensitive_text(message),
+                false,
+                req_id.clone(),
+                remediation.clone(),
+            ));
+            job.next_action = remediation
+                .clone()
+                .or_else(|| Some("review_policy".to_string()));
+        }
+        StepOutcome::UncertainOutcome {
+            reason_code,
+            message,
+            reconciliation_hint,
+        } => {
+            job.reconciliation_hint = reconciliation_hint.clone().or_else(|| {
+                Some(ReconciliationHint {
+                    remote_id: None,
+                    ticket_ref: None,
+                    provider_idempotency_key: job.provider_idempotency_key.clone(),
+                    last_confirmed_offset: job.last_confirmed_offset,
+                })
+            });
+            job.safe_error = Some(IntegrationError::new(
+                reason_code.as_str(),
+                redact_sensitive_text(message),
+                false,
+                req_id.clone(),
+                Some("reconcile".to_string()),
+            ));
+            job.next_action = Some("reconcile".to_string());
+        }
+        StepOutcome::TerminalFailure { error, .. } => {
+            job.safe_error = Some(IntegrationError::new(
+                error.code.as_str(),
+                redact_sensitive_text(error.message.as_str()),
+                false,
+                req_id.clone(),
+                error.next_action.clone(),
+            ));
+            job.next_action = error.next_action.clone();
+        }
+    }
+
+    job.state = transition.new_state;
+    job.lease_owner = None;
+    job.lease_expires_at = None;
+    job.updated_at = now.clone();
+    job.revision += 1;
+
+    let proj = IntegrationJobSummary {
+        scope: job.scope.clone(),
+        id: job.job_id.clone(),
+        integration_account_id: job.connection_id.clone(),
+        operation: job.operation.clone(),
+        state: IntegrationJobSummary::projected_state(job.state).to_string(),
+        revision: job.revision,
+    };
+    writes.push(PersistenceWrite::PutJobAndLease(job.clone(), lease_cond));
+    writes.push(PersistenceWrite::PutJobProjection(
+        proj,
+        WriteCondition::Unconditional,
+    ));
+
+    wctx.persistence.commit(writes).await?;
+
+    wctx.telemetry.record_transition(TransitionTelemetryEvent {
+        correlation_id: req_id.clone(),
+        product_code: job.scope.product_code,
+        cell_id: job.scope.cell_id.clone(),
+        provider: job.provider,
+        operation: job.operation.clone(),
+        registration_mode: conn.registration_mode,
+        attempt: job.attempt,
+        from_state,
+        to_state: job.state,
+        remote_state: job.remote_state,
+        duration_ms: 0,
+        outcome_kind: Some(outcome_kind),
+        safe_reason_code: job.safe_error.as_ref().map(|e| e.code.as_str().to_string()),
+    });
+
+    // If in-flight cancellation reached a checkpoint boundary, reconcile immediately
+    if job.state == JobState::CancelRequested {
+        return reconcile_uncertain_job(wctx, &job.scope, &job.job_id, "cancel-boundary").await;
+    }
+
+    Ok(job_detail_from_record(job))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finish_job_blocked(
+    wctx: &WorkerContext<'_>,
+    job: &mut AttemptOutboxLease,
+    lease_cond: WriteCondition,
+    code: &str,
+    message: &str,
+    next_action: Option<String>,
+    from_state: JobState,
+    req_id: &RequestId,
+) -> Result<JobDetail, IntegrationError> {
+    let err = IntegrationError::new(code, message, false, req_id.clone(), next_action.clone());
+    job.state = JobState::RequiresAction;
+    job.last_outcome = Some(StepOutcomeKind::PolicyBlocked);
+    job.safe_error = Some(err);
+    job.next_action = next_action;
+    job.lease_owner = None;
+    job.lease_expires_at = None;
+    job.has_unreconciled_submission_attempt = false;
+    job.updated_at = wctx.clock.now_iso();
+    job.revision += 1;
+
+    let proj = IntegrationJobSummary {
+        scope: job.scope.clone(),
+        id: job.job_id.clone(),
+        integration_account_id: job.connection_id.clone(),
+        operation: job.operation.clone(),
+        state: IntegrationJobSummary::projected_state(job.state).to_string(),
+        revision: job.revision,
+    };
+    wctx.persistence
+        .commit(vec![
+            PersistenceWrite::PutJobAndLease(job.clone(), lease_cond),
+            PersistenceWrite::PutJobProjection(proj, WriteCondition::Unconditional),
+        ])
+        .await?;
+    wctx.telemetry.record_transition(TransitionTelemetryEvent {
+        correlation_id: req_id.clone(),
+        product_code: job.scope.product_code,
+        cell_id: job.scope.cell_id.clone(),
+        provider: job.provider,
+        operation: job.operation.clone(),
+        registration_mode: ubeeq_integration_contracts::RegistrationMode::ManagedUbeeqApp,
+        attempt: job.attempt,
+        from_state,
+        to_state: job.state,
+        remote_state: job.remote_state,
+        duration_ms: 0,
+        outcome_kind: Some(StepOutcomeKind::PolicyBlocked),
+        safe_reason_code: Some(code.to_string()),
+    });
+    Ok(job_detail_from_record(job))
+}
+
+async fn finish_job_failed(
+    wctx: &WorkerContext<'_>,
+    job: &mut AttemptOutboxLease,
+    lease_cond: WriteCondition,
+    err: IntegrationError,
+    from_state: JobState,
+    req_id: &RequestId,
+) -> Result<JobDetail, IntegrationError> {
+    job.state = JobState::Failed;
+    job.last_outcome = Some(StepOutcomeKind::TerminalFailure);
+    job.next_action = err.next_action.clone();
+    job.safe_error = Some(err.clone());
+    job.lease_owner = None;
+    job.lease_expires_at = None;
+    job.has_unreconciled_submission_attempt = false;
+    job.updated_at = wctx.clock.now_iso();
+    job.revision += 1;
+
+    let proj = IntegrationJobSummary {
+        scope: job.scope.clone(),
+        id: job.job_id.clone(),
+        integration_account_id: job.connection_id.clone(),
+        operation: job.operation.clone(),
+        state: IntegrationJobSummary::projected_state(job.state).to_string(),
+        revision: job.revision,
+    };
+    wctx.persistence
+        .commit(vec![
+            PersistenceWrite::PutJobAndLease(job.clone(), lease_cond),
+            PersistenceWrite::PutJobProjection(proj, WriteCondition::Unconditional),
+        ])
+        .await?;
+    wctx.telemetry.record_transition(TransitionTelemetryEvent {
+        correlation_id: req_id.clone(),
+        product_code: job.scope.product_code,
+        cell_id: job.scope.cell_id.clone(),
+        provider: job.provider,
+        operation: job.operation.clone(),
+        registration_mode: ubeeq_integration_contracts::RegistrationMode::ManagedUbeeqApp,
+        attempt: job.attempt,
+        from_state,
+        to_state: job.state,
+        remote_state: job.remote_state,
+        duration_ms: 0,
+        outcome_kind: Some(StepOutcomeKind::TerminalFailure),
+        safe_reason_code: Some(err.code.as_str().to_string()),
+    });
+    Ok(job_detail_from_record(job))
+}
+
+/// Reconciles an `Uncertain` or `CancelRequested` job by calling ONLY `reconcile_step`
+/// (NEVER `execute_step`).
+pub async fn reconcile_uncertain_job(
+    wctx: &WorkerContext<'_>,
+    scope: &ScopeKey,
+    job_id: &JobId,
+    worker_id: &str,
+) -> Result<JobDetail, IntegrationError> {
+    let req_id = RequestId::try_new(format!("req_rec_{}", wctx.clock.new_uuid_v4())).expect("req");
+    let mut job = wctx
+        .persistence
+        .get_job(scope, job_id)
+        .await?
+        .ok_or_else(|| IntegrationError::not_found("NOT_FOUND", "Job not found", req_id.clone()))?;
+
+    if !matches!(job.state, JobState::Uncertain | JobState::CancelRequested) {
+        return Err(IntegrationError::conflict(
+            "INVALID_STATE_TRANSITION",
+            format!(
+                "Job in state '{}' does not need reconciliation",
+                job.state.as_str()
+            ),
+            req_id,
+            None,
+        ));
+    }
+
+    let was_cancel_requested = job.cancel_requested || job.state == JobState::CancelRequested;
+    let prev_rev = job.revision;
+    job.fence_token += 1;
+    job.lease_owner = Some(worker_id.to_string());
+    job.lease_expires_at = Some(add_seconds_to_iso(wctx.clock.now_iso().as_str(), 60));
+    job.revision += 1;
+    let lease_cond = WriteCondition::ActiveLease {
+        fence_token: job.fence_token,
+        lease_owner: worker_id.to_string(),
+    };
+    wctx.persistence
+        .commit(vec![PersistenceWrite::PutJobAndLease(
+            job.clone(),
+            WriteCondition::ExactRevision(prev_rev),
+        )])
+        .await?;
+
+    let conn = wctx
+        .persistence
+        .get_connection(scope, &job.connection_id)
+        .await?
+        .ok_or_else(|| {
+            IntegrationError::not_found("NOT_FOUND", "Connection not found", req_id.clone())
+        })?;
+    let provider_adapter = wctx.registry.get(job.provider).ok_or_else(|| {
+        IntegrationError::unprocessable_entity(
+            "PROVIDER_NOT_REGISTERED",
+            "Provider not registered",
+            req_id.clone(),
+        )
+    })?;
+
+    let auth_header = resolve_auth_header(wctx.secrets, scope, &conn).await?;
+    let host_policy = build_host_policy(
+        provider_adapter.descriptor(),
+        conn.instance_url.as_deref(),
+        wctx.allow_http_local_test,
+    );
+    let bridge = AuthorizedHttpBridge::new(Arc::clone(&wctx.http), host_policy, auth_header);
+    let step_ctx = AuthorizedStepContext {
+        product_code: scope.product_code,
+        tenant_id: scope.tenant_id.clone(),
+        creator_id: job.creator_id.clone(),
+        cell_id: scope.cell_id.clone(),
+        connection_id: job.connection_id.clone(),
+        registration_mode: conn.registration_mode,
+        instance_url: conn.instance_url.clone(),
+        granted_scopes: conn.granted_scopes.clone(),
+        actor_id: ActorId::try_new(format!("reconciler:{}", job.creator_id)).expect("actor"),
+        correlation_id: req_id.clone(),
+        attempt: job.attempt,
+        provider_idempotency_key: job.provider_idempotency_key.clone().unwrap_or_default(),
+        cancel_requested: was_cancel_requested,
+        http: &bridge,
+    };
+
+    let outcome = match &job.payload_kind {
+        JobPayloadKind::Operation { operation, .. } => {
+            let pub_adapter = provider_adapter.publication().ok_or_else(|| {
+                IntegrationError::unprocessable_entity(
+                    "UNSUPPORTED_OPERATION",
+                    "Provider missing PublicationAdapter",
+                    req_id.clone(),
+                )
+            })?;
+            pub_adapter
+                .reconcile_step(
+                    &step_ctx,
+                    operation,
+                    job.reconciliation_hint.as_ref(),
+                    job.checkpoint.as_ref(),
+                )
+                .await
+        }
+        _ => StepOutcome::TerminalFailure {
+            error: IntegrationError::bad_request(
+                "RECONCILE_UNAVAILABLE",
+                "Payload kind cannot be reconciled remotely",
+                req_id.clone(),
+            ),
+            observed_remote_state: Some(RemoteState::Unknown),
+        },
+    };
+
+    let transition = apply_reconcile_outcome(was_cancel_requested, &outcome);
+    let mut writes = Vec::new();
+    job.state = transition.new_state;
+    job.remote_state = transition.new_remote_state;
+    job.last_outcome = Some(outcome.kind());
+    if transition.clear_unreconciled_attempt {
+        job.has_unreconciled_submission_attempt = false;
+    }
+
+    if let StepOutcome::CompletedWithReceipt { receipt } = &outcome {
+        let rcp_id = ReceiptId::try_new(format!("rcp_{}", wctx.clock.new_uuid_v4())).expect("rcp");
+        let rcp = ReceiptRecord {
+            scope: job.scope.clone(),
+            id: rcp_id.clone(),
+            job_id: job.job_id.clone(),
+            connection_id: job.connection_id.clone(),
+            creator_id: job.creator_id.clone(),
+            provider: job.provider,
+            operation: job.operation.clone(),
+            work_id: job.work_id.clone(),
+            remote_id: receipt.remote_id.clone(),
+            remote_version: receipt.remote_version.clone(),
+            observed_remote_state: receipt.observed_remote_state,
+            observed_visibility: receipt.observed_visibility,
+            verified_at: receipt.verified_at.clone(),
+            provenance: receipt.provenance.clone(),
+            revision: 1,
+        };
+        job.receipt_id = Some(rcp_id);
+        job.safe_error = None;
+        job.next_action = None;
+        writes.push(PersistenceWrite::PutReceiptAndEvent(
+            ReceiptAndEventInbox::Receipt(rcp),
+            WriteCondition::MustNotExist,
+        ));
+    }
+
+    job.lease_owner = None;
+    job.lease_expires_at = None;
+    job.updated_at = wctx.clock.now_iso();
+    job.revision += 1;
+
+    let proj = IntegrationJobSummary {
+        scope: job.scope.clone(),
+        id: job.job_id.clone(),
+        integration_account_id: job.connection_id.clone(),
+        operation: job.operation.clone(),
+        state: IntegrationJobSummary::projected_state(job.state).to_string(),
+        revision: job.revision,
+    };
+    writes.push(PersistenceWrite::PutJobAndLease(job.clone(), lease_cond));
+    writes.push(PersistenceWrite::PutJobProjection(
+        proj,
+        WriteCondition::Unconditional,
+    ));
+    wctx.persistence.commit(writes).await?;
+
+    Ok(job_detail_from_record(&job))
+}
+
+pub async fn scan_and_run_due_jobs(
+    wctx: &WorkerContext<'_>,
+    scope: &ScopeKey,
+    worker_id: &str,
+    lease_duration_seconds: u64,
+    limit: u32,
+) -> Result<Vec<JobDetail>, IntegrationError> {
+    let now_iso = wctx.clock.now_iso();
+    let jobs = wctx
+        .persistence
+        .list_due_jobs(scope, now_iso.as_str(), limit)
+        .await?;
+    let mut results = Vec::new();
+    for job in jobs {
+        if let Ok(detail) =
+            claim_and_execute_job(wctx, scope, &job.job_id, worker_id, lease_duration_seconds).await
+        {
+            results.push(detail);
+        }
+    }
+    Ok(results)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebhookIngestResult {
+    pub deduplicated: bool,
+    pub echo_suppressed: bool,
+    pub hint_reconciled: bool,
+    pub delivery_id: ubeeq_integration_contracts::DeliveryId,
+    pub received_at: IsoTimestamp,
+}
+
+/// Verifies, deduplicates, isolates (`test_mode` vs `live`), orders by `provider_revision`,
+/// and suppresses echo events for inbound provider webhooks.
+pub async fn ingest_webhook(
+    wctx: &WorkerContext<'_>,
+    provider: TargetProviderSlug,
+    raw_bytes: &[u8],
+    headers: &BTreeMap<String, String>,
+    installation_hint: Option<&str>,
+    test_mode: bool,
+) -> Result<WebhookIngestResult, IntegrationError> {
+    let req_id = RequestId::try_new(format!("req_wh_{}", wctx.clock.new_uuid_v4())).expect("req");
+    let now = wctx.clock.now_iso();
+
+    if raw_bytes.len() > MAX_WEBHOOK_BYTES {
+        return Err(IntegrationError::bad_request(
+            "PAYLOAD_TOO_LARGE",
+            "Webhook payload exceeded 1 MiB limit",
+            req_id,
+        ));
+    }
+
+    let installation_id = installation_hint
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            IntegrationError::bad_request(
+                "MISSING_INSTALLATION_ID",
+                "Webhook must identify registered installation without trusting unsigned payload",
+                req_id.clone(),
+            )
+        })?;
+
+    let provider_adapter = wctx.registry.get(provider).ok_or_else(|| {
+        IntegrationError::not_found("NOT_FOUND", "Unknown webhook provider", req_id.clone())
+    })?;
+    let event_adapter = provider_adapter.events().ok_or_else(|| {
+        IntegrationError::unprocessable_entity(
+            "UNSUPPORTED_OPERATION",
+            "Provider does not support webhook events",
+            req_id.clone(),
+        )
+    })?;
+
+    // Look up registered connections matching (provider, installation_id, test_mode)
+    let conns = wctx
+        .persistence
+        .list_connections_by_installation(provider, installation_id, test_mode)
+        .await?;
+    let conn = conns.first().ok_or_else(|| {
+        IntegrationError::not_found(
+            "INSTALLATION_NOT_FOUND",
+            "No registered active connection for installation and mode",
+            req_id.clone(),
+        )
+    })?;
+
+    let mut installation_secret = Vec::new();
+    if let Some(secret_ref) = &conn.secret_ref
+        && let Ok(raw_secret) = wctx.secrets.get_secret(&conn.scope, secret_ref).await
+        && let Ok(payload) = serde_json::from_slice::<SecretPayload>(&raw_secret)
+    {
+        if let Some(wh) = payload.webhook_secret {
+            installation_secret = wh.into_bytes();
+        } else if let Some(cs) = payload.client_secret {
+            installation_secret = cs.into_bytes();
+        }
+    }
+
+    let verification =
+        match event_adapter.verify_and_parse_webhook(raw_bytes, headers, &installation_secret) {
+            Ok(v) => v,
+            Err(err) => {
+                wctx.telemetry.emit_security_alert(
+                    SecurityAlertKind::WebhookSignatureRejected,
+                    &conn.scope,
+                    err.message.as_str(),
+                );
+                return Err(err);
+            }
+        };
+
+    let (events, hint_only, hint_remote_id) = match verification {
+        WebhookVerificationResult::VerifiedEvents(evts) => (evts, false, None),
+        WebhookVerificationResult::HintRequiresAuthenticatedRead {
+            delivery_id,
+            remote_id,
+            test_mode: hint_test_mode,
+        } => {
+            if hint_test_mode != test_mode {
+                return Err(IntegrationError::forbidden(
+                    "TEST_MODE_MISMATCH",
+                    "Hint test_mode mismatch",
+                    req_id,
+                ));
+            }
+            let dedup_key = delivery_id
+                .clone()
+                .unwrap_or_else(|| format!("hint:{}", sha256_hex(raw_bytes)));
+            if wctx
+                .persistence
+                .get_inbox_event(provider, installation_id, test_mode, &dedup_key)
+                .await?
+                .is_some()
+            {
+                return Ok(WebhookIngestResult {
+                    deduplicated: true,
+                    echo_suppressed: false,
+                    hint_reconciled: false,
+                    delivery_id: ubeeq_integration_contracts::DeliveryId::try_new(dedup_key)
+                        .expect("id"),
+                    received_at: now,
+                });
+            }
+            // Perform authenticated read via ConnectionAdapter before ANY state mutation
+            let conn_adapter = provider_adapter.connection().ok_or_else(|| {
+                IntegrationError::unprocessable_entity(
+                    "UNSUPPORTED_OPERATION",
+                    "ConnectionAdapter required for authenticated read",
+                    req_id.clone(),
+                )
+            })?;
+            let auth_header = resolve_auth_header(wctx.secrets, &conn.scope, conn).await?;
+            let host_policy = build_host_policy(
+                provider_adapter.descriptor(),
+                conn.instance_url.as_deref(),
+                wctx.allow_http_local_test,
+            );
+            let bridge =
+                AuthorizedHttpBridge::new(Arc::clone(&wctx.http), host_policy, auth_header);
+            let step_ctx = AuthorizedStepContext {
+                product_code: conn.scope.product_code,
+                tenant_id: conn.scope.tenant_id.clone(),
+                creator_id: conn.owner_creator_id.clone(),
+                cell_id: conn.scope.cell_id.clone(),
+                connection_id: conn.id.clone(),
+                registration_mode: conn.registration_mode,
+                instance_url: conn.instance_url.clone(),
+                granted_scopes: conn.granted_scopes.clone(),
+                actor_id: ActorId::try_new("webhook:hint_reader").expect("actor"),
+                correlation_id: req_id.clone(),
+                attempt: 1,
+                provider_idempotency_key: dedup_key.clone(),
+                cancel_requested: false,
+                http: &bridge,
+            };
+            let inspection = conn_adapter.inspect_connection(&step_ctx).await?;
+            let synthesized = NormalizedProviderEvent {
+                delivery_id: Some(dedup_key),
+                event_type: format!("authenticated_read:{:?}", inspection.health),
+                remote_id: remote_id.clone(),
+                remote_version: None,
+                observed_remote_state: None,
+                provider_revision: None,
+                occurred_at: now.clone(),
+                test_mode,
+                payload: BTreeMap::new(),
+            };
+            (vec![synthesized], true, remote_id)
+        }
+    };
+
+    let mut echo_suppressed_any = false;
+    let mut primary_delivery_id = None;
+    let mut writes = Vec::new();
+
+    for ev in events {
+        if ev.test_mode != test_mode {
+            return Err(IntegrationError::forbidden(
+                "TEST_MODE_MISMATCH",
+                "Event test_mode does not match registered installation mode",
+                req_id,
+            ));
+        }
+        let dedup_key = ev
+            .delivery_id
+            .clone()
+            .unwrap_or_else(|| format!("sha256:{}", sha256_hex(raw_bytes)));
+        let delivery_id =
+            ubeeq_integration_contracts::DeliveryId::try_new(dedup_key.clone()).expect("deliv");
+        if primary_delivery_id.is_none() {
+            primary_delivery_id = Some(delivery_id.clone());
+        }
+
+        if wctx
+            .persistence
+            .get_inbox_event(provider, installation_id, test_mode, &dedup_key)
+            .await?
+            .is_some()
+        {
+            return Ok(WebhookIngestResult {
+                deduplicated: true,
+                echo_suppressed: false,
+                hint_reconciled: false,
+                delivery_id,
+                received_at: now,
+            });
+        }
+
+        let mut is_echo = false;
+        if let Some(rem_id) = ev.remote_id.as_deref().or(hint_remote_id.as_deref())
+            && let Some(mut rcp) = wctx
+                .persistence
+                .get_receipt_by_remote(&conn.scope, provider, rem_id)
+                .await?
+        {
+            let detail = ReceiptDetail {
+                id: rcp.id.clone(),
+                provider: rcp.provider,
+                operation: rcp.operation.clone(),
+                remote_id: rcp.remote_id.clone(),
+                remote_version: rcp.remote_version.clone(),
+                observed_remote_state: rcp.observed_remote_state,
+                observed_visibility: rcp.observed_visibility,
+                verified_at: rcp.verified_at.clone(),
+            };
+            if event_adapter.is_echo_of_receipt(&ev, &detail) {
+                is_echo = true;
+                echo_suppressed_any = true;
+            } else if let Some(obs_state) = ev.observed_remote_state {
+                // Apply monotonic update when event carries newer revision or no revision check needed
+                let stale = ev
+                    .provider_revision
+                    .zip(
+                        rcp.provenance
+                            .get("providerRevision")
+                            .and_then(|v| v.as_u64()),
+                    )
+                    .is_some_and(|(incoming, existing)| incoming <= existing);
+                if !stale {
+                    let prev_rev = rcp.revision;
+                    rcp.observed_remote_state = obs_state;
+                    if let Some(rv) = &ev.remote_version {
+                        rcp.remote_version = Some(rv.clone());
+                    }
+                    if let Some(pr) = ev.provider_revision {
+                        rcp.provenance
+                            .insert("providerRevision".to_string(), serde_json::json!(pr));
+                    }
+                    rcp.revision += 1;
+                    writes.push(PersistenceWrite::PutReceiptAndEvent(
+                        ReceiptAndEventInbox::Receipt(rcp),
+                        WriteCondition::ExactRevision(prev_rev),
+                    ));
+                }
+            }
+        }
+
+        writes.push(PersistenceWrite::PutReceiptAndEvent(
+            ReceiptAndEventInbox::WebhookInbox(WebhookInboxRecord {
+                scope: conn.scope.clone(),
+                delivery_id: delivery_id.clone(),
+                provider,
+                installation_id: installation_id.to_string(),
+                test_mode,
+                dedup_key,
+                signature_verified: !hint_only,
+                hint_only,
+                provider_revision: ev.provider_revision,
+                echo_suppressed: is_echo,
+                processed_at: Some(now.clone()),
+                received_at: now.clone(),
+            }),
+            WriteCondition::MustNotExist,
+        ));
+
+        writes.push(PersistenceWrite::PutReceiptAndEvent(
+            ReceiptAndEventInbox::Activity(ActivityEventRecord {
+                scope: conn.scope.clone(),
+                id: EventId::try_new(format!("evt_{}", wctx.clock.new_uuid_v4())).expect("evt"),
+                connection_id: conn.id.clone(),
+                creator_id: conn.owner_creator_id.clone(),
+                event_type: ev.event_type.clone(),
+                summary: if is_echo {
+                    format!("Suppressed echo webhook {}", ev.event_type)
+                } else if hint_only {
+                    format!("Verified hint via authenticated read {}", ev.event_type)
+                } else {
+                    format!("Processed inbound webhook {}", ev.event_type)
+                },
+                occurred_at: ev.occurred_at.clone(),
+                safe_metadata: BTreeMap::new(),
+            }),
+            WriteCondition::MustNotExist,
+        ));
+    }
+
+    if !writes.is_empty() {
+        wctx.persistence.commit(writes).await?;
+    }
+
+    Ok(WebhookIngestResult {
+        deduplicated: false,
+        echo_suppressed: echo_suppressed_any,
+        hint_reconciled: hint_only,
+        delivery_id: primary_delivery_id.unwrap_or_else(|| {
+            ubeeq_integration_contracts::DeliveryId::try_new(format!(
+                "sha256:{}",
+                sha256_hex(raw_bytes)
+            ))
+            .expect("deliv")
+        }),
+        received_at: now,
+    })
+}
+
+/// Applies an incoming membership tier/cancellation change with monotonic `provider_revision`
+/// ordering and selective reversal (revoking ONLY derived grants attributed to this source
+/// when no manual override keeps them active, never touching pre-existing subscribers).
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_membership_reversal(
+    persistence: &dyn HostPersistencePort,
+    clock: &dyn ClockPort,
+    scope: &ScopeKey,
+    source_campaign_id: &str,
+    member_id: &str,
+    test_mode: bool,
+    incoming_provider_revision: u64,
+    active: bool,
+    tier_id: &str,
+) -> Result<Vec<DerivedGrantRevocationRequest>, IntegrationError> {
+    let now = clock.now_iso();
+    let existing = persistence
+        .get_membership_state(scope, source_campaign_id, member_id, test_mode)
+        .await?;
+
+    if let Some(prev) = &existing
+        && incoming_provider_revision <= prev.last_provider_revision
+    {
+        // Out-of-order / replayed older membership event ignored
+        return Ok(Vec::new());
+    }
+
+    let mut writes = Vec::new();
+    let state_cond = match &existing {
+        Some(prev) => WriteCondition::ExactRevision(prev.revision),
+        None => WriteCondition::MustNotExist,
+    };
+    let next_state = MembershipStateRecord {
+        scope: scope.clone(),
+        campaign_id: source_campaign_id.to_string(),
+        member_id: member_id.to_string(),
+        test_mode,
+        tier_id: tier_id.to_string(),
+        active,
+        effective_from: existing
+            .as_ref()
+            .map(|e| e.effective_from.clone())
+            .unwrap_or_else(|| now.clone()),
+        effective_until: if active { None } else { Some(now.clone()) },
+        last_provider_revision: incoming_provider_revision,
+        last_event_occurred_at: now.clone(),
+        revision: existing.as_ref().map(|e| e.revision + 1).unwrap_or(1),
+    };
+    writes.push(PersistenceWrite::PutMembership(
+        MembershipProjection::MembershipState(next_state),
+        state_cond,
+    ));
+
+    let mut revocations = Vec::new();
+    if !active {
+        let grants = persistence
+            .list_derived_grants_for_source(scope, source_campaign_id, member_id, test_mode)
+            .await?;
+        for mut grant in grants {
+            if !grant.active || grant.pre_existing_subscriber {
+                continue;
+            }
+            if let Some(link) = persistence
+                .get_membership_link(scope, &grant.mapping_id)
+                .await?
+                && link
+                    .manual_override
+                    .as_ref()
+                    .is_some_and(|ov| ov.grant_active)
+            {
+                continue;
+            }
+            let prev_rev = grant.revision;
+            grant.active = false;
+            grant.revoked_by_source_at = Some(now.clone());
+            grant.revision += 1;
+            revocations.push(DerivedGrantRevocationRequest {
+                destination_id: grant.target_destination_id.clone(),
+                remote_subscriber_id: grant.remote_subscriber_id.clone(),
+                source_campaign_id: source_campaign_id.to_string(),
+                source_member_id: member_id.to_string(),
+            });
+            writes.push(PersistenceWrite::PutMembership(
+                MembershipProjection::DerivedGrant(grant),
+                WriteCondition::ExactRevision(prev_rev),
+            ));
+        }
+    }
+
+    persistence.commit(writes).await?;
+    Ok(revocations)
+}
+
+#[allow(dead_code)]
+fn _unused_scope_type(_c: CellId) {}

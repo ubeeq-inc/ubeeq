@@ -1,0 +1,22 @@
+[package]
+name = "ubeeq-integration-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ubeeq-integration-contracts = { path = "../integration-contracts" }
+base64 = "0.22"
+ring = "0.17"
+ryu-js = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11"
+time = { version = "0.3", features = ["formatting", "parsing", "large-dates", "serde"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+zeroize = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

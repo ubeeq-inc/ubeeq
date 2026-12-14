@@ -418,3 +418,96 @@ test("OpenAPI schemas enforce ApprovalRecord applicationId/workId and minLength:
     }
   }
 });
+
+test("negative regression: verifyOpenApiIntegrations rejects ProviderCapabilitySummary, ApprovalRecord, tagged-op minLength, and TaggedOperationBase regressions", (t) => {
+  const writeMutatedSpec = (dir, mutatedSpec) => {
+    const json = serializeCanonicalJson(mutatedSpec);
+    writeFileSync(join(dir, "openapi/integrations.openapi.json"), json);
+    writeFileSync(join(dir, "openapi/integrations.openapi.yaml"), json);
+  };
+
+  // 1a. ProviderCapabilitySummary missing displayName or priority from required, or corrupted property/enum
+  for (const field of ["displayName", "priority"]) {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.ProviderCapabilitySummary.required =
+      spec.components.schemas.ProviderCapabilitySummary.required.filter((f) => f !== field);
+    writeMutatedSpec(dir, spec);
+    assert.throws(
+      () => verifyOpenApiIntegrations({ repoRoot: dir }),
+      new RegExp(`ProviderCapabilitySummary missing required field ${field}`)
+    );
+  }
+  {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.ProviderCapabilitySummary.properties.displayName = { type: "number" };
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), /ProviderCapabilitySummary\.properties\.displayName/);
+  }
+  {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.ProviderCapabilitySummary.properties.priority = { type: "string" };
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), /ProviderCapabilitySummary\.properties\.priority/);
+  }
+  {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.PriorityTier.enum = ["P1", "P2", "P3"];
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), /PriorityTier/);
+  }
+
+  // 2. ApprovalRecord missing workId or applicationId, missing workId.minLength, or non-nullable applicationId
+  for (const field of ["workId", "applicationId"]) {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.ApprovalRecord.required =
+      spec.components.schemas.ApprovalRecord.required.filter((f) => f !== field);
+    writeMutatedSpec(dir, spec);
+    assert.throws(
+      () => verifyOpenApiIntegrations({ repoRoot: dir }),
+      new RegExp(`ApprovalRecord missing required field ${field}`)
+    );
+  }
+  {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    delete spec.components.schemas.ApprovalRecord.properties.workId.minLength;
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), /ApprovalRecord\.properties\.workId/);
+  }
+  {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.ApprovalRecord.properties.applicationId.type = "string";
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), /ApprovalRecord\.properties\.applicationId/);
+  }
+
+  // 3. Tagged operation variant (PublishOperationRequest) missing or zero minLength: 1
+  for (const prop of ["connectionId", "destinationId", "workId", "workRevision"]) {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    delete spec.components.schemas.PublishOperationRequest.properties[prop].minLength;
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), new RegExp(`publish: ${prop} must enforce minLength: 1`));
+
+    const dirZero = createTempRepoFixture(t);
+    const specZero = parseYaml(readFileSync(join(dirZero, "openapi/integrations.openapi.yaml"), "utf8"));
+    specZero.components.schemas.PublishOperationRequest.properties[prop].minLength = 0;
+    writeMutatedSpec(dirZero, specZero);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dirZero }), new RegExp(`publish: ${prop} must enforce minLength: 1`));
+  }
+
+  // 4. Leftover unreferenced TaggedOperationBase schema
+  {
+    const dir = createTempRepoFixture(t);
+    const spec = parseYaml(readFileSync(join(dir, "openapi/integrations.openapi.yaml"), "utf8"));
+    spec.components.schemas.TaggedOperationBase = { type: "object", properties: {} };
+    writeMutatedSpec(dir, spec);
+    assert.throws(() => verifyOpenApiIntegrations({ repoRoot: dir }), /TaggedOperationBase/);
+  }
+});
