@@ -266,6 +266,10 @@ impl ubeeq_website_hosting::probe::PublicReader for PublicSite {
                 .into_bytes(),
         ))
     }
+    async fn content(&self, url: &reqwest::Url) -> Result<(u16, String, Vec<u8>), Error> {
+        assert_eq!(url.path(), "/");
+        Ok((200, "text/html".into(), b"home".to_vec()))
+    }
     async fn head(&self, url: &reqwest::Url) -> Result<(u16, String), Error> {
         Ok((
             if url.path().starts_with("/ubeeq-missing-") && self.1 {
@@ -311,4 +315,15 @@ async fn require_matching_marker_and_public_paths() {
             .unwrap()
             .confirmed()
     );
+    let mut changed = files.clone();
+    changed.insert("index.html".into(), b"new".to_vec());
+    let stale = Release {
+        files: &changed,
+        ..r
+    };
+    let observed = reconcile(&PublicSite("a", true), &target(), &stale)
+        .await
+        .unwrap();
+    assert!(!observed.confirmed());
+    assert_eq!(observed.reasons, ["file_hash_mismatch"]);
 }

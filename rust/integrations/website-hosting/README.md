@@ -114,7 +114,10 @@ remote length and offset before sending more bytes. A changed identity,
 expired upload or conflicting root needs review.
 
 After arming, including on ambiguous failures, use only `hostinger::reconcile`.
-A successful publish call still requires public confirmation. Advance the
+A successful publish call still requires public confirmation. The reader
+must implement `PublicReader::content` to compare sampled public GET bodies
+with the approved files. Each read is capped at 8 MiB. The default method
+fails closed for readers that only support HEAD and marker requests. Advance the
 serving pointer to the artifact marker only when the evidence confirms it.
 Removal requires operator action.
 

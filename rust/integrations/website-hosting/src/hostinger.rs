@@ -394,5 +394,5 @@ pub async fn reconcile(
 ) -> Result<probe::Evidence, Error> {
     t.validate()?;
     crate::validate_artifact(r.files, r.marker, 8 * 1024 * 1024)?;
-    probe::verify(reader, t.public_url, r.marker, r.files).await
+    probe::verify_samples(reader, t.public_url, r.marker, r.files, true).await
 }
