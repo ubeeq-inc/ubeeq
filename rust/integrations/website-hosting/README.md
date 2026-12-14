@@ -50,13 +50,25 @@ the live pointer. Rollback uses a new attempt with a retained artifact.
 
 ## SFTP worker contract
 
-Supply a host-key-pinned, SSH-key-authenticated `sftp::Session` for the exact
-approved endpoint. The host owns connection setup, DNS and network policy,
-deadlines, bounded reads, cleanup and any initial adoption or server capability
-probe. The protocol requires a pre-existing dedicated directory with the
-approved ownership marker. Use an exclusive writer for the root. The protocol
-checks path components with lstat but cannot prevent another process from
-changing a directory between SFTP operations.
+Use `sftp::transport::connect` with the exact approved target, SHA256 host
+key fingerprint, key credential and an `AuthorizeHost` implementation. The
+installation must authorize the hostname, port and resolved IP. The transport
+connects directly to that IP, checks the host key before authentication and
+requests only the SFTP subsystem. It accepts encrypted client keys. Keep
+credentials out of logs and checkpoints.
+
+Use an exclusive writer for a dedicated directory with the approved ownership
+marker. Initial adoption is separate. Before publishing, run
+`Connection::validate` with a fresh nonce and the scoped journal. It checks
+ownership and, for pointer mode, tests link replacement in a temporary
+directory. Recovery must remain read-only. The protocol checks each path
+component with lstat but cannot prevent another process from changing a
+directory between operations.
+
+Connection setup has a 15-second deadline. Operations have 30-second
+deadlines, including each complete file transfer. Reads are bounded by
+the caller's expected length and a 128 MiB cap. Close the connection when
+finished. Reconcile after an interrupted activation on a fresh session.
 
 Pass the verified artifact and the managed file list from the prior retained
 release. Bind `Journal::guard` to the current lease and authorization. Implement
@@ -67,9 +79,11 @@ release ID. A failed or missing response after arming requires read-only
 - Pointer mode requires protected staging, a retained-assets mapping and
   atomic link replacement. Staging checks existing immutable files before
   reusing them. Removal points to an empty directory for the exact generation.
-- In-place mode writes assets before pages and the marker last. Replacement
-  of an existing file requires atomic rename support. A rejected rename
-  leaves the old file intact. Cleanup uses the managed list, preserving
+- In-place mode writes assets before pages and the marker last. On servers
+  without atomic rename it verifies the staged bytes, checks ownership
+  again and guards removal and promotion separately. A failure between
+  those operations can leave a missing file. A lost rename response never
+  triggers a second rename. Cleanup uses the managed list, preserving
   content-addressed assets across publication and removing managed files
   on unpublish. An empty list cannot establish removal.
 
@@ -83,4 +97,8 @@ Run `cargo test --locked` in this directory. From the repository root after
 `npm ci` and `npm run build`, run `node scripts/verify-website-hosting-rust.mjs`.
 The latter runs the ignored wire comparisons against the TypeScript adapter.
 The SFTP comparison uses in-memory sessions to check complete remote trees
-after publish and removal in both modes. Tests require no credentials.
+after publish and removal in both modes. A second fixture starts an SSH server
+on loopback with ephemeral keys and an in-memory filesystem. It exercises
+denied egress, incorrect pins, key authentication, bounded reads, pointer
+replacement and in-place operation without the OpenSSH rename extension.
+Tests require no personal credentials or external servers.

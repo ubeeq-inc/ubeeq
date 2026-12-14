@@ -45,6 +45,11 @@ pub struct Attempt<'a> {
 /// The implementation must use lstat, enforce read limits, and fail closed
 /// on transport errors. None means a definitive missing path only.
 pub trait Session: Sync {
+    /// Only return true for an atomic replacement primitive. In-place mode
+    /// can promote a verified staging file with two guarded operations.
+    fn atomic_replace(&self) -> bool {
+        true
+    }
     fn stat(&self, path: &str) -> impl Future<Output = Result<Option<Kind>, Error>> + Send;
     fn realpath(&self, path: &str) -> impl Future<Output = Result<String, Error>> + Send;
     fn read(&self, path: &str, limit: usize)
@@ -120,7 +125,7 @@ fn validate(a: &Attempt<'_>, artifact: Option<&Artifact<'_>>) -> Result<(), Erro
     }
     Ok(())
 }
-async fn owned(s: &impl Session, t: &Target<'_>) -> Result<(), Error> {
+fn validate_target(t: &Target<'_>) -> Result<(), Error> {
     if t.account.is_empty()
         || t.hostname.is_empty()
         || t.port == 0
@@ -131,6 +136,13 @@ async fn owned(s: &impl Session, t: &Target<'_>) -> Result<(), Error> {
         || (t.mode == Mode::Pointer && !(t.staging_protected && t.retained_assets_mapping))
     {
         return Err(Error::InvalidTarget);
+    }
+    Ok(())
+}
+async fn owned(s: &impl Session, t: &Target<'_>) -> Result<(), Error> {
+    validate_target(t)?;
+    if t.mode == Mode::Pointer && !s.atomic_replace() {
+        return Err(Error::Rejected);
     }
     let owner = format!("{}/{OWNER}", t.root);
     if s.stat(t.root).await? != Some(Kind::Directory)
@@ -286,13 +298,26 @@ async fn install(
         format!("{path}.ubeeq-{}", &hash(a.id)[..16])
     };
     mutate(s, j, Change::Create(&tmp, bytes)).await?;
+    let replace = exists && s.atomic_replace();
+    if exists && !replace {
+        // Never infer rename failure from a lost response. Decide the
+        // non-atomic path from negotiated capabilities before any rename.
+        if t.mode != Mode::InPlace
+            || s.stat(&tmp).await? != Some(Kind::File)
+            || s.read(&tmp, bytes.len()).await? != bytes
+        {
+            return Err(Error::Drift);
+        }
+        owned(s, t).await?;
+        remove(s, j, t, name).await?;
+    }
     mutate(
         s,
         j,
         Change::Rename {
             from: &tmp,
             to: &path,
-            replace: exists,
+            replace,
         },
     )
     .await
@@ -436,3 +461,5 @@ pub async fn reconcile(
     }
     Ok(!a.managed.is_empty())
 }
+
+pub mod transport;
