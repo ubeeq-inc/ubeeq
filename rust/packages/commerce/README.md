@@ -483,3 +483,17 @@ and mapping ID. Payment evidence must go through mapping validation.
 Publication inserts a new version, withdraws earlier versions, records the
 audit event and reconciles active access and package jobs atomically. The
 original purchase or gift continues to reference its financial version.
+
+### Private creator uploads
+
+Use the creator storage lock across environments and guard both writes with
+current management permissions. Reserve before writing to private storage.
+The asset remains in the preparing state with `uploadPending: true` and
+counts against quota until the host verifies the object and confirms it.
+An uncertain write must be retried with the same command. Never clear a
+reservation solely because an acknowledgement was lost.
+
+The optional request ID selects a stable asset per creator and environment.
+Without it, identical bytes, label and preview selection reuse the same ID.
+Retries never re-enable disabled assets. Public previews require a distinct
+image derivative. Availability changes also update dependent package states.

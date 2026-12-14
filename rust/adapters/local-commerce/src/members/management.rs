@@ -178,3 +178,141 @@ fn publication_parity() {
     drop(db);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn asset_parity() {
+    let dir = std::env::temp_dir().join(format!(
+        "assets-{}",
+        OffsetDateTime::now_utc().unix_timestamp_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("test.sqlite");
+    let run = |name: &str, extra: Vec<&str>| {
+        let out = std::process::Command::new("node")
+            .arg("tests/assets.mjs")
+            .arg(dir.join(name))
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let expected: Value = serde_json::from_slice(&run("node.sqlite", vec!["execute"])).unwrap();
+    run("test.sqlite", vec![]);
+    let mut db = Connection::open(&file).unwrap();
+    let mut repo = Store {
+        db: &mut db,
+        deployment: "tenant",
+        cipher: Cipher::new(&"x".repeat(32)).unwrap(),
+    };
+    let actor = || Actor {
+        subject: "admin",
+        owner: "writer",
+        deployment: "tenant",
+    };
+    assert!(Manager::authorize(actor(), |_| false).is_err());
+    let m = Manager::authorize(actor(), |_| true).unwrap();
+    let now = OffsetDateTime::now_utc();
+    for (i, flag) in [false, true].into_iter().enumerate() {
+        repo.transaction(|tx| {
+            assert_eq!(
+                m.availability(tx, "foreign", flag, now)?.unwrap_err().0,
+                404
+            );
+            m.availability(tx, "file", flag, now)?.unwrap();
+            for (j, kind) in ["package", "asset"].iter().enumerate() {
+                let mut states = json!({});
+                for row in tx.list(kind)?.iter().filter(|r| r["ownerId"] == "writer") {
+                    states[row["id"].as_str().unwrap()] = row["state"].clone();
+                }
+                assert_eq!(states, expected[i][j]);
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    let mut body = json!({"base64":"iVBORw0KGgo=","label":"image.png","environment":"sandbox","requestId":"upload-01"});
+    let upload = m.upload(&body).unwrap();
+    assert_eq!(upload.object()["contentType"], "image/png");
+    assert_eq!(
+        repo.transaction(|tx| m.reserve_upload(tx, &upload, 10, now))
+            .unwrap()
+            .unwrap_err()
+            .1,
+        "creator_storage_limit"
+    );
+    let pending = repo
+        .transaction(|tx| m.reserve_upload(tx, &upload, 11, now))
+        .unwrap()
+        .unwrap();
+    let id = pending["id"].as_str().unwrap();
+    assert_eq!(pending["state"], "preparing");
+    assert_eq!(
+        repo.transaction(|tx| m.availability(tx, id, true, now))
+            .unwrap()
+            .unwrap_err()
+            .1,
+        "asset_upload_pending"
+    );
+    body["publicPreview"] = json!(true);
+    assert_eq!(
+        repo.transaction(|tx| m.reserve_upload(tx, &m.upload(&body).unwrap(), 99, now))
+            .unwrap()
+            .unwrap_err()
+            .1,
+        "idempotency_conflict"
+    );
+    body["environment"] = json!("live");
+    assert_eq!(
+        repo.transaction(|tx| m.reserve_upload(tx, &m.upload(&body).unwrap(), 99, now))
+            .unwrap()
+            .unwrap_err()
+            .1,
+        "public_preview_requires_separate_derivative"
+    );
+    body["base64"] = json!("YWJj");
+    assert_eq!(
+        m.upload(&body).err().unwrap().1,
+        "public_preview_image_required"
+    );
+    assert_eq!(
+        repo.transaction(|tx| m.reserve_upload(tx, &upload, 11, now))
+            .unwrap()
+            .unwrap(),
+        pending
+    );
+    let saved = repo
+        .transaction(|tx| m.confirm_upload(tx, &upload, now))
+        .unwrap();
+    assert_eq!(saved["state"], "available");
+    assert!(saved.get("uploadPending").is_none());
+    assert_eq!(
+        repo.transaction(|tx| m.confirm_upload(tx, &upload, now))
+            .unwrap(),
+        saved
+    );
+    repo.transaction(|tx| {
+        m.availability(tx, id, false, now)?.unwrap();
+        assert_eq!(
+            m.reserve_upload(tx, &upload, 11, now)?.unwrap()["state"],
+            "unavailable"
+        );
+        for action in ["asset.reserve", "asset.register"] {
+            assert_eq!(
+                tx.list("audit")?
+                    .iter()
+                    .filter(|r| r["action"] == action)
+                    .count(),
+                1
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
+}
