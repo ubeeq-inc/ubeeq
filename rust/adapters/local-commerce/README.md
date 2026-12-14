@@ -5,13 +5,21 @@ operation takes a mutable SQLite connection and opens an immediate transaction.
 The clock is sampled after the write lock is acquired. The adapter uses the
 existing records and uniqueness tables without a schema migration. Use `resolve_member` to resolve the current account before reading
 access. Supply the deployment's existing encryption secret and a scoped
-identity authority. Only member resolution opens member account records.
+identity authority. Member resolution and session authentication open encrypted member records.
 The adapter uses the existing AES-256-GCM envelope with a fresh nonce for
 each write. An invalid encrypted record fails the transaction. No
 credentials are required for local fixtures.
 
 See the [Commerce contract](../../packages/commerce) for the required
 identity checks and collection refresh.
+
+## Session authentication
+
+Use `resolve_auth` with a tenant-bound session authority for an account
+credential. A missing session returns `Ok(None)`. Treat authority, recovery
+and storage errors as failures. Never fall back to a customer ID from
+the request. Use `revoke_session` for idempotent sign-out. A
+`customer_subject` lookup alone grants no account permissions.
 
 ## Differential test
 

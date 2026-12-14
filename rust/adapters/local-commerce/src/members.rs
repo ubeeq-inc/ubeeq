@@ -122,3 +122,75 @@ pub fn resolve_member(
     };
     member::resolve(&mut store, authority, config, user, clock)
 }
+
+use member::session::{self, SessionAuthority};
+
+impl session::Revocation for Local<'_> {
+    fn remove_session(&self, id: &str) -> Result<()> {
+        self.db.execute("DELETE FROM commerce_records WHERE deployment=? AND kind='session' AND id=? AND environment='live'",params![self.deployment,id]).map_err(storage)?;
+        Ok(())
+    }
+}
+
+pub fn revoke_session(db: &mut Connection, deployment: &str, credential: &str) -> Result<()> {
+    atomic(db, deployment, |tx| session::revoke(tx, credential))
+}
+
+pub fn customer_subject(
+    db: &mut Connection,
+    deployment: &str,
+    credential: &str,
+    clock: impl FnOnce() -> OffsetDateTime,
+) -> Result<Option<String>> {
+    atomic(db, deployment, |tx| {
+        session::customer_subject(tx, credential, clock())
+    })
+}
+
+pub fn resolve_auth(
+    db: &mut Connection,
+    deployment: &str,
+    secret: &str,
+    authority: &mut impl SessionAuthority,
+    config: &Config<'_>,
+    credential: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<Option<Value>> {
+    let mut store = Store {
+        db,
+        deployment,
+        cipher: Cipher::new(secret)?,
+    };
+    session::resolve_auth(&mut store, authority, config, credential, clock)
+}
+
+/// Separate the Commerce token key from the database encryption key.
+pub struct SessionKeys<'a> {
+    pub encryption: &'a str,
+    pub token: &'a str,
+}
+
+pub fn issue_local_session(
+    db: &mut Connection,
+    deployment: &str,
+    keys: SessionKeys<'_>,
+    authority: &mut impl session::LocalAuthority,
+    config: &Config<'_>,
+    credential: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<Value> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use ring::hmac;
+    if keys.token.encode_utf16().count() < 32 {
+        return Err(Error::AccountUnavailable);
+    }
+    let key = hmac::Key::new(hmac::HMAC_SHA256, keys.token.as_bytes());
+    let mut store = Store {
+        db,
+        deployment,
+        cipher: Cipher::new(keys.encryption)?,
+    };
+    session::issue_local(&mut store, authority, config, credential, clock, |bytes| {
+        URL_SAFE_NO_PAD.encode(hmac::sign(&key, bytes).as_ref())
+    })
+}

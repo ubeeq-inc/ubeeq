@@ -14,6 +14,9 @@ pub mod refresh;
 pub enum Error {
     AuthenticationRequired,
     AccountInactive,
+    StandardSignInRequired,
+    IdentityMigrationRequired,
+    PasswordRecoveryRequired,
     AccountUnavailable,
     CustomerErased,
     IdentityConflict,
