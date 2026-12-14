@@ -1,0 +1,124 @@
+//! Compatible with SqliteCommerceStore's encryptedMemberAccount envelope.
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use ring::{
+    aead::{self, Aad, LessSafeKey, Nonce, UnboundKey},
+    digest,
+    rand::{SecureRandom, SystemRandom},
+};
+use serde_json::json;
+use ubeeq_commerce::member::{self, Authority, Config, Repository};
+
+pub(super) struct Cipher(LessSafeKey);
+impl Cipher {
+    fn new(secret: &str) -> Result<Self> {
+        if secret.encode_utf16().count() < 32 {
+            return Err(Error::AccountUnavailable);
+        }
+        let mut digest = digest::Context::new(&digest::SHA256);
+        digest.update(b"commerce-payload:");
+        digest.update(secret.as_bytes());
+        let key = UnboundKey::new(&aead::AES_256_GCM, digest.finish().as_ref())
+            .map_err(|_| Error::Storage)?;
+        Ok(Self(LessSafeKey::new(key)))
+    }
+
+    fn seal(&self, row: &Value) -> Result<String> {
+        let mut iv = [0u8; 12];
+        SystemRandom::new()
+            .fill(&mut iv)
+            .map_err(|_| Error::Storage)?;
+        let mut bytes = row.to_string().into_bytes();
+        let tag = self
+            .0
+            .seal_in_place_separate_tag(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut bytes)
+            .map_err(|_| Error::Storage)?;
+        let envelope = json!({"v":1,"iv":STANDARD.encode(iv),"tag":STANDARD.encode(tag.as_ref()),"ciphertext":STANDARD.encode(bytes)});
+        Ok(json!({"encryptedMemberAccount":envelope.to_string()}).to_string())
+    }
+
+    fn open(&self, outer: Value) -> Result<Value> {
+        let Some(sealed) = outer.get("encryptedMemberAccount") else {
+            // The original adapter can still read legacy unwrapped records.
+            return Ok(outer);
+        };
+        let envelope: Value = serde_json::from_str(sealed.as_str().ok_or(Error::InvalidRecord)?)
+            .map_err(|_| Error::InvalidRecord)?;
+        if envelope["v"] != 1 {
+            return Err(Error::InvalidRecord);
+        }
+        let decode = |key: &str| {
+            STANDARD
+                .decode(text(&envelope, key)?)
+                .map_err(|_| Error::InvalidRecord)
+        };
+        let nonce =
+            Nonce::try_assume_unique_for_key(&decode("iv")?).map_err(|_| Error::InvalidRecord)?;
+        let mut bytes = decode("ciphertext")?;
+        let tag = decode("tag")?;
+        if tag.len() != aead::AES_256_GCM.tag_len() {
+            return Err(Error::InvalidRecord);
+        }
+        bytes.extend(tag);
+        let plaintext = self
+            .0
+            .open_in_place(nonce, Aad::empty(), &mut bytes)
+            .map_err(|_| Error::Storage)?;
+        serde_json::from_slice(plaintext).map_err(|_| Error::InvalidRecord)
+    }
+}
+impl Local<'_> {
+    fn cipher(&self) -> Result<&Cipher> {
+        self.members.ok_or(Error::AccountUnavailable)
+    }
+    pub(super) fn encode(&self, kind: &str, row: &Value) -> Result<String> {
+        if kind == "memberAccount" {
+            self.cipher()?.seal(row)
+        } else {
+            Ok(row.to_string())
+        }
+    }
+    pub(super) fn decode(&self, kind: &str, row: Value) -> Result<Value> {
+        if kind == "memberAccount" {
+            self.cipher()?.open(row)
+        } else {
+            Ok(row)
+        }
+    }
+}
+
+struct Store<'a> {
+    db: &'a mut Connection,
+    deployment: &'a str,
+    cipher: Cipher,
+}
+impl Repository for Store<'_> {
+    type Tx<'a> = Local<'a>;
+    fn transaction<T>(&mut self, operation: impl FnOnce(&Self::Tx<'_>) -> Result<T>) -> Result<T> {
+        atomic(self.db, self.deployment, |local| {
+            operation(&Local {
+                members: Some(&self.cipher),
+                ..*local
+            })
+        })
+    }
+}
+
+/// Resolve the Commerce identity using the existing local database and
+/// the same deployment encryption secret used by the local adapter.
+pub fn resolve_member(
+    db: &mut Connection,
+    deployment: &str,
+    secret: &str,
+    authority: &mut impl Authority,
+    config: &Config<'_>,
+    user: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<String> {
+    let mut store = Store {
+        db,
+        deployment,
+        cipher: Cipher::new(secret)?,
+    };
+    member::resolve(&mut store, authority, config, user, clock)
+}

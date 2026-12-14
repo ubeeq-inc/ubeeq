@@ -9,8 +9,22 @@ and the customer update in `attachAccountCustomer`. See the
 Resolve the current, active member and their Commerce subject through a
 trusted account service. Attach an email only after verifying the association
 between that user, address and subject. Never accept those values directly
-from request parameters. Account discovery, member profile creation and
-authentication remain host responsibilities.
+from request parameters. The host authenticates the caller and supplies the current account,
+subject and profile repositories to `member::resolve`. Use the configured
+account namespace, owner, username prefix and identity provider. Resolve
+legacy configuration before passing these settings to the crate.
+
+The resolver reuses a unique member association or matches a verified
+address to a unique existing Commerce customer. An unverified account
+without an association keeps its original subject. Only a persisted
+pending profile birth permits conditional profile creation. Recovery
+preserves its original ID and timestamp. Missing committed and legacy
+profiles require separate recovery.
+
+The resolver checks the account and subject again after profile work.
+The final transaction verifies the same association, preserves concurrent
+password metadata and commits the birth and customer attachment together.
+Host profile writes remain separate from the Commerce transaction.
 
 For deployments with dynamic collection preparation, run the collection
 refresh before the access transaction. The transaction reads the latest

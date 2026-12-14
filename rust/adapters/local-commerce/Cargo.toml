@@ -10,3 +10,5 @@ ubeeq-commerce = { path = "../../packages/commerce" }
 serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 time = "0.3"
+ring = "0.17.14"
+base64 = "0.22"
