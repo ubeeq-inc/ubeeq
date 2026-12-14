@@ -11,7 +11,7 @@ use ubeeq_commerce::member::{self, Authority, Config, Repository};
 
 pub(super) struct Cipher(LessSafeKey);
 impl Cipher {
-    fn new(secret: &str) -> Result<Self> {
+    pub(super) fn new(secret: &str) -> Result<Self> {
         if secret.encode_utf16().count() < 32 {
             return Err(Error::AccountUnavailable);
         }
@@ -23,27 +23,22 @@ impl Cipher {
         Ok(Self(LessSafeKey::new(key)))
     }
 
-    fn seal(&self, row: &Value) -> Result<String> {
+    fn seal(&self, raw: &str) -> Result<String> {
         let mut iv = [0u8; 12];
         SystemRandom::new()
             .fill(&mut iv)
             .map_err(|_| Error::Storage)?;
-        let mut bytes = row.to_string().into_bytes();
+        let mut bytes = raw.as_bytes().to_vec();
         let tag = self
             .0
             .seal_in_place_separate_tag(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut bytes)
             .map_err(|_| Error::Storage)?;
         let envelope = json!({"v":1,"iv":STANDARD.encode(iv),"tag":STANDARD.encode(tag.as_ref()),"ciphertext":STANDARD.encode(bytes)});
-        Ok(json!({"encryptedMemberAccount":envelope.to_string()}).to_string())
+        Ok(envelope.to_string())
     }
 
-    fn open(&self, outer: Value) -> Result<Value> {
-        let Some(sealed) = outer.get("encryptedMemberAccount") else {
-            // The original adapter can still read legacy unwrapped records.
-            return Ok(outer);
-        };
-        let envelope: Value = serde_json::from_str(sealed.as_str().ok_or(Error::InvalidRecord)?)
-            .map_err(|_| Error::InvalidRecord)?;
+    fn open(&self, sealed: &str) -> Result<String> {
+        let envelope: Value = serde_json::from_str(sealed).map_err(|_| Error::InvalidRecord)?;
         if envelope["v"] != 1 {
             return Err(Error::InvalidRecord);
         }
@@ -64,7 +59,7 @@ impl Cipher {
             .0
             .open_in_place(nonce, Aad::empty(), &mut bytes)
             .map_err(|_| Error::Storage)?;
-        serde_json::from_slice(plaintext).map_err(|_| Error::InvalidRecord)
+        String::from_utf8(plaintext.to_vec()).map_err(|_| Error::InvalidRecord)
     }
 }
 impl Local<'_> {
@@ -73,17 +68,30 @@ impl Local<'_> {
     }
     pub(super) fn encode(&self, kind: &str, row: &Value) -> Result<String> {
         if kind == "memberAccount" {
-            self.cipher()?.seal(row)
-        } else {
-            Ok(row.to_string())
+            return Ok(
+                json!({"encryptedMemberAccount":self.cipher()?.seal(&row.to_string())?})
+                    .to_string(),
+            );
         }
+        if kind == "event" && !row["payload"].is_null() {
+            let mut record = row.clone();
+            record["payload"] = json!(self.cipher()?.seal(&text(row, "payload")?)?);
+            return Ok(record.to_string());
+        }
+        Ok(row.to_string())
     }
-    pub(super) fn decode(&self, kind: &str, row: Value) -> Result<Value> {
+    pub(super) fn decode(&self, kind: &str, mut row: Value) -> Result<Value> {
         if kind == "memberAccount" {
-            self.cipher()?.open(row)
-        } else {
-            Ok(row)
+            if let Some(sealed) = row.get("encryptedMemberAccount") {
+                let plain = self
+                    .cipher()?
+                    .open(sealed.as_str().ok_or(Error::InvalidRecord)?)?;
+                return serde_json::from_str(&plain).map_err(|_| Error::InvalidRecord);
+            }
+        } else if kind == "event" && !row["payload"].is_null() {
+            row["payload"] = json!(self.cipher()?.open(&text(&row, "payload")?)?);
         }
+        Ok(row)
     }
 }
 
@@ -399,5 +407,5 @@ pub fn customer_library(
     session::library::read(&mut store, config, actor, view, source, clock)
 }
 
-#[cfg(all(test,feature="access"))]
+#[cfg(all(test, feature = "access"))]
 mod subscription;

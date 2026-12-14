@@ -56,11 +56,11 @@ const POST: &str = "POST /v2/checkout/orders/O-1/capture ";
 const DETAIL: &str = "GET /v2/payments/captures/C-1 ";
 
 // A zero status closes the socket without acknowledging the request.
-async fn run(currency: &str, mut steps: Vec<(&'static str, u16, Value)>) -> Result<Vec<Value>> {
+pub(super) fn server(mut steps: Vec<(String, u16, Value)>) -> (String, thread::JoinHandle<()>) {
     steps.insert(
         0,
         (
-            "POST /v1/oauth2/token ",
+            "POST /v1/oauth2/token ".into(),
             200,
             json!({"access_token":"fixture","expires_in":90,"token_type":"Bearer"}),
         ),
@@ -97,7 +97,7 @@ async fn run(currency: &str, mut steps: Vec<(&'static str, u16, Value)>) -> Resu
                 }
             }
             let text = String::from_utf8(data).unwrap();
-            assert!(text.starts_with(path), "expected {path}");
+            assert!(text.starts_with(&path), "expected {path}");
             let headers = text.to_ascii_lowercase();
             if !path.contains("oauth") {
                 assert!(headers.contains("authorization: bearer fixture\r\n"));
@@ -118,6 +118,16 @@ async fn run(currency: &str, mut steps: Vec<(&'static str, u16, Value)>) -> Resu
             .unwrap();
         }
     });
+    (origin, task)
+}
+
+async fn run(currency: &str, steps: Vec<(&'static str, u16, Value)>) -> Result<Vec<Value>> {
+    let (origin, task) = server(
+        steps
+            .into_iter()
+            .map(|(k, n, v)| (k.into(), n, v))
+            .collect(),
+    );
     let result = match checkout(currency).read(&origin, "app", "fixture").await {
         Ok(Observation::Approved(session)) => session.capture().await,
         Ok(Observation::Evidence(rows)) => Ok(rows),

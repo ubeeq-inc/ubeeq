@@ -378,3 +378,17 @@ The event and pending job share the SHA-256 ID of the JSON array containing
 connection ID, environment and provider event ID. Duplicate deliveries
 preserve the original payload and its 30-day expiry. A worker still needs
 to reconcile independent payment evidence before granting access.
+
+### Event processing
+
+With the access feature, call `webhook::claim` in a transaction. Commit
+before calling the provider. Use `Claim::request` to distinguish events
+that require independent evidence. Match and recheck the exact connection
+before calling `complete` in a new transaction. Roll back on any error
+and use `retry` in a separate transaction. A stale lease cannot commit.
+
+Approval schedules one capture. An approval reversal fails an unsettled
+order. Payment events settle against the checkout under the same tenant,
+creator, environment and connection. Events for purchases without a known
+checkout remain retryable until external mapping is available. An expired
+payload requires a separate recheck. Unknown event types grant no access.

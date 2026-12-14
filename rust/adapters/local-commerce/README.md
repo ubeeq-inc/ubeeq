@@ -106,3 +106,9 @@ The lower-level `history` function expects an already authenticated Commerce
 subject and refreshed collections. It commits gift claims atomically with
 the history read. The access tests compare local SQLite fixtures against
 the Node service and exercise customer erasure during preparation.
+
+Use `encrypted_transaction` with the existing payload key for webhook
+operations. Event payloads use the same AES-GCM envelope as the Node store.
+The surrounding event metadata remains queryable. Compare the original
+`payment_connection` snapshot before settlement. Verification revisions,
+connection audits, access changes and job completion commit atomically.

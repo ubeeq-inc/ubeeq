@@ -28,3 +28,12 @@ Only the fixed verification endpoint receives the certificate URL.
 On success, pass the returned payload to the commerce inbox inside a
 transaction that rechecks the connection. Never acknowledge a storage
 failure or use the event itself as evidence of a completed payment.
+
+### Event evidence
+
+Use `capture::events::reconcile` with the verified event resource and
+the merchant from the original connection. Capture, refund and dispute
+lookups require independent order and payee checks. Subscription reads
+cover up to 400 days in windows of at most 179 days. Incomplete pages
+and contradictory overlapping transactions fail reconciliation. These
+lookups never send capture or subscription changes.
