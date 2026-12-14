@@ -3628,6 +3628,25 @@ async fn initiate_upload(
             "Upload request identity already belongs to different input.",
         ));
     }
+    if matches!(
+        intent["phase"].as_str(),
+        Some("prepared" | "issued" | "closing")
+    ) && intent["accounting"].is_object()
+        && OffsetDateTime::parse(
+            intent["expiresAt"]
+                .as_str()
+                .ok_or("Missing upload expiry")?,
+            &Rfc3339,
+        )? <= OffsetDateTime::now_utc()
+    {
+        // Keep the nested SDK futures off the Lambda request stack.
+        let worker = runtime
+            .processing
+            .as_ref()
+            .ok_or("Upload recovery unavailable")?;
+        row = Box::pin(worker.recover_upload_retry(&row)).await?;
+    }
+    let intent = &row["value"];
     if let Some(response) = upload_replay_error(intent, id) {
         return Ok(response);
     }

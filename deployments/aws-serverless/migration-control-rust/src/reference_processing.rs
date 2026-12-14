@@ -1,3 +1,4 @@
+mod uploads;
 mod usage;
 use std::collections::HashMap;
 
@@ -368,7 +369,7 @@ impl ProcessingWorker {
             let page = self.db.query().table_name(&self.table)
                 .index_name("repository-id-index")
                 .key_condition_expression("#repository = :repository")
-                .filter_expression("#value.#namespace = :namespace AND #value.#instance = :instance AND #value.#cell = :cell AND ((#value.#intent.#phase = :completed AND #value.#intent.#queue = :pending) OR (#value.#intent.#phase = :prepared AND #value.#intent.#expiry <= :now AND attribute_not_exists(#value.#intent.#provider)))")
+                .filter_expression("#value.#namespace = :namespace AND #value.#instance = :instance AND #value.#cell = :cell AND ((#value.#intent.#phase = :completed AND #value.#intent.#queue = :pending) OR (#value.#intent.#phase IN (:prepared,:issued,:closing) AND #value.#intent.#expiry <= :now))")
                 .expression_attribute_names("#repository","repository")
                 .expression_attribute_names("#value","value")
                 .expression_attribute_names("#namespace","namespace")
@@ -377,7 +378,8 @@ impl ProcessingWorker {
                 .expression_attribute_names("#intent","value")
                 .expression_attribute_names("#phase","phase")
                 .expression_attribute_names("#queue","queueState")
-                .expression_attribute_names("#provider","provider")
+                .expression_attribute_values(":issued",AttributeValue::S("issued".into()))
+                .expression_attribute_values(":closing",AttributeValue::S("closing".into()))
                 .expression_attribute_names("#expiry","expiresAt")
                 .expression_attribute_values(":now",AttributeValue::S(timestamp(OffsetDateTime::now_utc())?))
                 .expression_attribute_values(":prepared",AttributeValue::S("prepared".into()))
@@ -408,105 +410,8 @@ impl ProcessingWorker {
         }
     }
 
-    // Initiation returns a signed URL only after persisting the provider
-    // receipt. A revision check on that same row makes closure and issuance
-    // mutually exclusive. Issued objects require independent S3 evidence.
-    async fn close_unissued(&self, id: &str, mut row: Value) -> Result<bool, Failure> {
-        use sha2::{Digest, Sha256};
-        use time::format_description::well_known::Rfc3339;
-        let hash = |v: Value| {
-            Sha256::digest(v.to_string())
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        };
-        let intent = &row["value"];
-        let now = OffsetDateTime::now_utc();
-        if intent["phase"] != "prepared"
-            || intent.get("provider").is_some()
-            || intent.get("completion").is_some()
-            || intent.get("completedObject").is_some()
-            || intent.get("usageIntentId").is_some()
-            || intent.get("seal").is_some()
-            || intent.get("closureIntentId").is_some()
-            || intent.get("jobId").is_some()
-            || OffsetDateTime::parse(field(intent, "expiresAt")?, &Rfc3339)? > now
-        {
-            return Ok(false);
-        }
-        let creator = field(intent, "creatorId")?;
-        let upload = field(intent, "uploadId")?;
-        let expected = &intent["expected"];
-        let bytes = expected["byteLength"]
-            .as_u64()
-            .filter(|n| *n <= 9_007_199_254_740_991)
-            .ok_or("Invalid upload length")?;
-        let mut canonical = expected.clone();
-        canonical.sort_all_objects();
-        let identity = hash(json!([self.instance, upload]));
-        let key = format!("upload-original:{identity}");
-        if row["id"] != id
-            || row["key"] != upload
-            || row["scopeId"] != creator
-            || id
-                != format!(
-                    "upload-{}",
-                    hash(json!([self.instance, "runtime-upload", upload]))
-                )
-            || intent["schemaVersion"] != 1
-            || intent["assetId"] != format!("asset-{identity}")
-            || intent["requestHash"] != hash(json!([field(intent, "workId")?, creator, canonical]))
-            || intent["queueState"] != "pending"
-            || intent["accounting"]["key"] != key
-            || !matches!(
-                intent["accounting"]["state"].as_str(),
-                Some("pending" | "reserved")
-            )
-            || intent["object"]["bucket"] != self.cell
-            || intent["object"]["key"]
-                != format!("cells/{}/creators/{creator}/uploads/{upload}", self.cell)
-            || intent["object"]["scope"] != "private"
-            || intent["object"]["byteLength"] != bytes
-            || intent["object"]["contentType"] != field(expected, "mimeType")?
-            || intent["object"]["checksum"] != expected["checksum"]
-        {
-            return Err("Invalid unissued upload evidence".into());
-        }
-        let at = timestamp(now)?;
-        let proof = hash(json!([id, "never-issued", at]));
-        let namespace = "runtime-storage-closure";
-        let closure_id = format!(
-            "storage-close-{}",
-            hash(json!([namespace, self.instance, creator, key]))
-        );
-        let input = json!({"creatorId":creator,"operation":"upload.original","idempotencyKey":key,
-            "reservedBytes":bytes,"proofId":proof,"observedAt":at});
-        let fingerprint = json!([creator, "upload.original", key, bytes, proof, at]).to_string();
-        // The reference host is unmetered. No external quota call is pending.
-        let mut closure = json!({"id":closure_id,"namespace":namespace,"scopeId":creator,"key":key,
-            "value":{"input":input,"fingerprint":fingerprint,"state":"closed"}});
-        stamp(&mut closure, &row, &at);
-        let prior = revision(&row)?;
-        row["revision"] = json!(prior + 1);
-        row["updatedAt"] = json!(at);
-        let value = &mut row["value"];
-        value["phase"] = json!("sealed");
-        value["closingAt"] = json!(at);
-        value["queueState"] = json!("none");
-        value["seal"] = json!({"state":"sealed","closedAt":at,"proofId":proof});
-        value["closureIntentId"] = json!(closure_id);
-        self.commit(vec![
-            self.put("hostRecords", &row, Some(prior))?,
-            self.put("hostRecords", &closure, None)?,
-            self.fence("hostRecords").await?,
-            self.check("__ubeeq_repository_snapshot#global-v2", "fence", None)?,
-        ])
-        .await?;
-        Ok(true)
-    }
-
     async fn repair_upload(&self, id: &str) -> Result<bool, Failure> {
-        let Some(mut row) = self.read("hostRecords", id).await? else {
+        let Some(row) = self.read("hostRecords", id).await? else {
             return Ok(false);
         };
         let intent = &row["value"];
@@ -516,12 +421,21 @@ impl ProcessingWorker {
         {
             return Ok(false);
         }
-        if intent["phase"] == "prepared" {
-            return self.close_unissued(id, row).await;
+        if matches!(
+            intent["phase"].as_str(),
+            Some("prepared" | "issued" | "closing")
+        ) {
+            return self.recover_expired(id, row).await;
         }
         if intent["phase"] != "completed" || intent["queueState"] != "pending" {
             return Ok(false);
         }
+        self.notify_completed(row).await
+    }
+
+    async fn notify_completed(&self, mut row: Value) -> Result<bool, Failure> {
+        let id = field(&row, "id")?;
+        let intent = &row["value"];
         let asset_id = field(intent, "assetId")?;
         let version = field(&intent["completedObject"], "versionId")?;
         if row["scopeId"] != intent["creatorId"] || row["key"] != intent["uploadId"] {

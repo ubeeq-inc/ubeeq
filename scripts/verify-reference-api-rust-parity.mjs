@@ -93,9 +93,15 @@ function queues(req,res,raw){
   res.setHeader('content-type','application/x-amz-json-1.0');
   res.end(JSON.stringify({MessageId:'local'}));
 }
+let expiredKey,marker;
 function storage(req,res){
   assert.equal(req.method,'HEAD');
   assert.match(req.url,/^\/fixture-bucket\/cells\/a\/creators\/creator-[a-f0-9]+\/uploads\/[a-f0-9]+/);
+  if(expiredKey && req.url.includes(expiredKey)){
+    return res.writeHead(200,{'x-amz-version-id':'seal-v1','x-amz-meta-ubeeq-upload-seal':marker,
+      'x-amz-checksum-sha256':createHash('sha256').digest('base64'),'x-amz-meta-scope':'private',
+      'content-type':'application/octet-stream','content-length':'0','last-modified':'Thu, 01 Jan 2026 00:00:00 GMT'}).end();
+  }
   res.writeHead(200,{'x-amz-version-id':'source-v1','x-amz-meta-checksum':'a'.repeat(64),
     'x-amz-checksum-sha256':Buffer.alloc(32,170).toString('base64'),'x-amz-meta-scope':'private',
     'x-amz-meta-bytelength':'3','content-type':'image/png','content-length':'3','last-modified':'Thu, 01 Jan 2026 00:00:00 GMT'}).end();
@@ -118,6 +124,15 @@ async function run(rust,env,handler){
   // Exercise both entry points against the same persisted recovery states.
   let issued, snapshot;
   async function prepare(c){
+    if(c.id==='expired-retry'){
+      const record=await db.get('hostRecords#upload-'+digest(['fixture','runtime-upload',ids.upload]),'record');
+      const v=record.value.value;
+      v.expiresAt=v.provider.expiresAt='2025-01-01T00:00:00.000Z';
+      const o=v.provider.object;
+      expiredKey=o.key;
+      marker=digest([o.bucket,o.key,o.byteLength,o.checksum,o.contentType,o.scope]);
+      await db.put(record);
+    }
     if(!c.uploadState) return;
     const pk='hostRecords#upload-'+digest(['fixture','runtime-upload',ids.upload]);
     issued=await db.get(pk,'record');
@@ -137,6 +152,14 @@ async function run(rust,env,handler){
   async function capture(c,res){
     assert.equal(res.statusCode,c.status,c.id);
     const value=res.body?JSON.parse(res.body):null;
+    if(c.id==='expired-retry'||c.id==='expired-replay'){
+      assert.equal(value.error.code,'upload_closed');
+      const saved=await db.get('hostRecords#upload-'+digest(['fixture','runtime-upload',ids.upload]),'record');
+      assert.equal(saved.value.value.seal.retainedFence.versionId,'seal-v1');
+      assert.equal(queued.length,0);
+      if(c.id==='expired-retry') receipts.set('sealed',saved);
+      else assert.deepEqual(saved,receipts.get('sealed'));
+    }
     if(c.uploadState){
       assert.equal(value.error.code,c.errorCode,c.id);
       assert.deepEqual(await db.get(snapshot.pk,snapshot.sk),snapshot,c.id);
