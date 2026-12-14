@@ -52,6 +52,7 @@ fn main() -> Result<(), Error> {
             },
         )
     }?;
+    assert_eq!(vips.library_sha256(), sha256);
     let mut results = Vec::new();
     for c in input["cases"].as_array().ok_or("Expected SVG fixtures")? {
         let result = (|| -> Result<Value, Error> {
@@ -61,7 +62,19 @@ fn main() -> Result<(), Error> {
                 max_output_pixels: c["maxOutputPixels"].as_u64().unwrap_or(40_000_000),
                 max_output_bytes: c["maxOutputBytes"].as_u64().unwrap_or(50 * 1024 * 1024) as usize,
             };
-            let output = if let Some(source) = c.get("bytes") {
+            let output = if c.get("bytes").is_some() && c["format"] == "webp" {
+                ubeeq_media_image::vips::preparation::prepare_webp(
+                    &vips,
+                    serde_json::from_value(c["bytes"].clone())?,
+                    c["width"].as_u64().ok_or("Expected width")?.try_into()?,
+                    c["height"].as_u64().ok_or("Expected height")?.try_into()?,
+                    c["quality"]
+                        .as_u64()
+                        .ok_or("Expected quality")?
+                        .try_into()?,
+                    limits,
+                )?
+            } else if let Some(source) = c.get("bytes") {
                 use ubeeq_media_image::vips::preparation::{Encoding, Fit, Options, prepare};
                 prepare(
                     &vips,

@@ -64,6 +64,42 @@ pub fn prepare(
     options: Options,
     limits: Limits,
 ) -> Result<Output, Error> {
+    prepare_inner(vips, bytes, options, limits, false)
+}
+
+/// Orient a still image, fit within the given bounds without enlarging it,
+/// and encode lossy WebP while preserving transparency. Quality is 1 to 100.
+pub fn prepare_webp(
+    vips: &Vips,
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+    quality: u8,
+    limits: Limits,
+) -> Result<Output, Error> {
+    prepare_inner(
+        vips,
+        bytes,
+        Options {
+            width,
+            height,
+            fit: Fit::Inside,
+            encoding: Encoding::PreserveAlpha,
+            jpeg_quality: quality,
+            subsample: false,
+        },
+        limits,
+        true,
+    )
+}
+
+fn prepare_inner(
+    vips: &Vips,
+    bytes: Vec<u8>,
+    options: Options,
+    limits: Limits,
+    webp: bool,
+) -> Result<Output, Error> {
     if bytes.is_empty()
         || bytes.len() > limits.max_source_bytes
         || limits.max_output_bytes == 0
@@ -131,7 +167,9 @@ pub fn prepare(
     }
     let image = image.output_srgb()?;
     let (width, height) = image.dimensions()?;
-    let (format, mime_type) = if alpha && matches!(options.encoding, Encoding::PreserveAlpha) {
+    let (format, mime_type) = if webp {
+        (Format::Webp, "image/webp")
+    } else if alpha && matches!(options.encoding, Encoding::PreserveAlpha) {
         (Format::Png, "image/png")
     } else {
         (Format::Jpeg, "image/jpeg")
