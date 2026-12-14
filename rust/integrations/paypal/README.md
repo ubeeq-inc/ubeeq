@@ -37,3 +37,8 @@ lookups require independent order and payee checks. Subscription reads
 cover up to 400 days in windows of at most 179 days. Incomplete pages
 and contradictory overlapping transactions fail reconciliation. These
 lookups never send capture or subscription changes.
+
+`capture::events::recheck` reads a stored capture, order or subscription with
+an expected merchant. Only verified one-time event processing may discover
+an unbound merchant from a provider order. Subscription reads require a
+bound merchant. No lookup issues a payment mutation.

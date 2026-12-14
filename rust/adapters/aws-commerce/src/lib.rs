@@ -3,7 +3,7 @@ mod state;
 mod storage;
 use aws_sdk_dynamodb::{
     Client,
-    types::{AttributeValue as A, Put, TransactWriteItem},
+    types::{AttributeValue as A, ConditionCheck, Put, TransactWriteItem},
 };
 use ring::digest;
 use serde_json::{Value, json};
@@ -212,7 +212,13 @@ impl Store {
         }
         Ok(())
     }
-    async fn publish(&self, old: u64, state: &Value, lease: Option<&Lease>) -> Result<()> {
+    async fn publish(
+        &self,
+        old: u64,
+        state: &Value,
+        lease: Option<&Lease>,
+        checks: Vec<ConditionCheck>,
+    ) -> Result<()> {
         if old >= 9007199254740991 {
             return Err(Error::Storage);
         }
@@ -272,6 +278,10 @@ impl Store {
         if let Some(lease) = lease {
             write = write.transact_items(lease.condition(self)?);
         }
+        for check in checks {
+            write =
+                write.transact_items(TransactWriteItem::builder().condition_check(check).build());
+        }
         if let Err(err) = write.send().await {
             use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
             if let Some(TransactWriteItemsError::TransactionCanceledException(e)) =
@@ -299,6 +309,29 @@ impl Store {
         operation: impl FnOnce(&Records<'_>) -> Result<T>,
         lease: Option<&Lease>,
     ) -> Result<T> {
+        self.transaction_with_checks(operation, lease, vec![]).await
+    }
+    /// Fence a changed publication with trusted same-table authorization
+    /// snapshots. A read-only callback does not evaluate write conditions.
+    pub async fn guarded_transaction<T>(
+        &self,
+        checks: Vec<ConditionCheck>,
+        operation: impl FnOnce(&Records<'_>) -> Result<T>,
+    ) -> Result<T> {
+        if checks.is_empty()
+            || checks.len() > 99
+            || checks.iter().any(|c| c.table_name() != self.table)
+        {
+            return Err(Error::ForeignScope);
+        }
+        self.transaction_with_checks(operation, None, checks).await
+    }
+    async fn transaction_with_checks<T>(
+        &self,
+        operation: impl FnOnce(&Records<'_>) -> Result<T>,
+        lease: Option<&Lease>,
+        checks: Vec<ConditionCheck>,
+    ) -> Result<T> {
         if let Some(lease) = lease {
             lease.live()?;
         }
@@ -310,7 +343,7 @@ impl Store {
         let result = operation(&tx)?;
         let changed = tx.state.into_inner();
         if changed != state {
-            self.publish(revision, &changed, lease).await?;
+            self.publish(revision, &changed, lease, checks).await?;
         } else if let Some(lease) = lease {
             lease.verify(self).await?;
         }

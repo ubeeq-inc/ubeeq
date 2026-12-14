@@ -70,7 +70,10 @@ impl Reader<'_> {
             )
             .await?;
         let units = order["purchase_units"].as_array().ok_or(Error::Identity)?;
-        if units.len() != 1 || units[0]["payee"]["merchant_id"] != self.merchant {
+        if units.len() != 1
+            || text(&units[0]["payee"]["merchant_id"]).is_err()
+            || (!self.merchant.is_empty() && units[0]["payee"]["merchant_id"] != self.merchant)
+        {
             return Err(Error::Identity);
         }
         let rows = units[0]["payments"]["captures"]
@@ -88,7 +91,13 @@ impl Reader<'_> {
             } else {
                 "id"
             };
-            return self.transactions(id(&resource[field])?, now).await;
+            if self.merchant.is_empty() {
+                return Err(Error::Identity);
+            }
+            let sub = self
+                .get("/v1/billing/subscriptions", id(&resource[field])?)
+                .await?;
+            return self.transactions(&sub, now).await;
         }
         if kind.starts_with("CUSTOMER.DISPUTE.") {
             let dispute = self
@@ -139,8 +148,8 @@ impl Reader<'_> {
         }
         Err(Error::Identity)
     }
-    async fn transactions(&self, subscription: &str, now: OffsetDateTime) -> Result<Vec<Value>> {
-        let sub = self.get("/v1/billing/subscriptions", subscription).await?;
+    async fn transactions(&self, sub: &Value, now: OffsetDateTime) -> Result<Vec<Value>> {
+        let subscription = id(&sub["id"])?;
         let reference = text(&sub["custom_id"])?;
         if (!sub["plan_overridden"].is_null() && sub["plan_overridden"] != false)
             || (!sub["quantity"].is_null() && sub["quantity"] != "1")
@@ -248,7 +257,9 @@ pub async fn reconcile(
     now: OffsetDateTime,
 ) -> Result<Vec<Value>> {
     let origin = api_origin(environment)?;
-    if merchant.is_empty() {
+    if merchant.is_empty()
+        && (kind.starts_with("BILLING.SUBSCRIPTION.") || kind.starts_with("PAYMENT.SALE."))
+    {
         return Err(Error::Identity);
     }
     let (client, token) = authenticate(origin, client_id, secret).await?;
@@ -260,6 +271,89 @@ pub async fn reconcile(
     }
     .read(kind, resource, now)
     .await
+}
+
+/// A lookup from a persisted checkout or payment, never a supplied URL.
+pub enum Lookup<'a> {
+    Capture(&'a str),
+    Order(&'a str),
+    Subscription {
+        subscription: &'a str,
+        reference: Option<&'a str>,
+        plan: Option<&'a str>,
+    },
+}
+pub async fn recheck(
+    environment: &str,
+    client_id: &str,
+    secret: &str,
+    merchant: &str,
+    lookup: Lookup<'_>,
+    now: OffsetDateTime,
+) -> Result<(Vec<Value>, Option<String>)> {
+    if merchant.is_empty() {
+        return Err(Error::Identity);
+    }
+    let origin = api_origin(environment)?;
+    let (client, token) = authenticate(origin, client_id, secret).await?;
+    Reader {
+        origin,
+        merchant,
+        client,
+        token,
+    }
+    .lookup(lookup, now)
+    .await
+}
+impl Reader<'_> {
+    async fn lookup(
+        &self,
+        lookup: Lookup<'_>,
+        now: OffsetDateTime,
+    ) -> Result<(Vec<Value>, Option<String>)> {
+        match lookup {
+            Lookup::Capture(key) => Ok((vec![self.detail(key).await?], None)),
+            Lookup::Order(key) => {
+                let order = self.get("/v2/checkout/orders", key).await?;
+                let units = order["purchase_units"].as_array().ok_or(Error::Identity)?;
+                if units.len() != 1 || units[0]["payee"]["merchant_id"] != self.merchant {
+                    return Err(Error::Identity);
+                }
+                let captures = match &units[0]["payments"]["captures"] {
+                    Value::Null => &[][..],
+                    Value::Array(rows) => rows.as_slice(),
+                    _ => return Err(Error::Identity),
+                };
+                let mut result = vec![];
+                let mut seen = HashSet::new();
+                for row in captures {
+                    let capture_id = id(&row["id"])?;
+                    if !seen.insert(capture_id) {
+                        return Err(Error::Identity);
+                    }
+                    let capture = self.get("/v2/payments/captures", capture_id).await?;
+                    result.push(evidence(&order, &capture, capture_id, captures.len() > 1)?);
+                }
+                Ok((result, Some(text(&order["status"])?.to_owned())))
+            }
+            Lookup::Subscription {
+                subscription,
+                reference,
+                plan,
+            } => {
+                let sub = self.get("/v1/billing/subscriptions", subscription).await?;
+                if reference.is_some_and(|r| sub["custom_id"] != r)
+                    || plan.is_some_and(|p| sub["plan_id"] != p)
+                {
+                    return Err(Error::Identity);
+                }
+                Ok((
+                    self.transactions(&sub, now).await?,
+                    Some(text(&sub["status"])?.to_owned()),
+                ))
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -292,6 +386,32 @@ mod tests {
                 .await;
             task.join().unwrap();
             assert_eq!(json!(rows.unwrap()), case["expected"]);
+        }
+    }
+    #[tokio::test]
+    async fn pending_order_requires_the_intended_seller() {
+        for merchant in ["M", "other"] {
+            let (origin, task) = super::super::tests::server(vec![(
+                "GET /v2/checkout/orders/O ".into(),
+                200,
+                json!({"id":"O","status":"APPROVED","purchase_units":[{"payee":{"merchant_id":merchant}}]}),
+            )]);
+            let (client, token) = authenticate(&origin, "app", "fixture").await.unwrap();
+            let reader = Reader {
+                client,
+                token,
+                origin: &origin,
+                merchant: "M",
+            };
+            let result = reader
+                .lookup(Lookup::Order("O"), OffsetDateTime::now_utc())
+                .await;
+            task.join().unwrap();
+            if merchant == "M" {
+                assert_eq!(result.unwrap(), (vec![], Some("APPROVED".into())))
+            } else {
+                assert!(matches!(result, Err(Error::Identity)))
+            }
         }
     }
     #[test]

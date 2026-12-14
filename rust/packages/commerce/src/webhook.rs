@@ -136,13 +136,15 @@ pub fn verified_connection(tx: &impl Transaction, payment: &V, app: &V) -> Resul
     if !same(app, payment)
         || app["deploymentId"] != tx.deployment()
         || app["id"] != connection
-        || app["merchantId"] != merchant
+        || (app["merchantId"] != merchant
+            && !(payment["checkoutId"].is_null() && app["merchantId"].is_null()))
         || app["state"] == "disconnected"
         || string(&app["credentialReference"]).is_err()
     {
         return Err(Error::ForeignScope);
     }
     let mut row = app.clone();
+    row["merchantId"] = json!(merchant);
     let revision = row["revision"]
         .as_u64()
         .filter(|n| *n < 9_007_199_254_740_991)
