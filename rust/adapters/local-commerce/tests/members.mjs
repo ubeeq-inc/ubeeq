@@ -2,7 +2,8 @@
 import { createCustomerAccounts } from "../../../../packages/commerce-runtime/dist/index.js";
 import { CommerceService } from "../../../../packages/commerce/dist/index.js";
 import { SqliteCommerceStore } from "../../../../adapters/local/dist/index.js";
-import { mkdtempSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -15,6 +16,7 @@ const user = "user";
 const at = "2024-01-31T12:34:56.789Z";
 const Clock = Date;
 globalThis.Date = class extends Clock {
+  static now() { return Clock.parse(at); }
   constructor(...args) {
     super(...(args.length ? args : [at]));
   }
@@ -34,10 +36,25 @@ const provider = {
 };
 const subject = {
   id: user,
-  email: " Reader@Example.invalid ",
+  email: mode === "session" ? email : " Reader@Example.invalid ",
   accountScope: mode === "custom" ? "creator_operator" : "customer_account",
   emailVerified: mode !== "unverified",
 };
+if (mode === "session") {
+  subject.roles = ["operator"];
+  subject.scopes = ["other"];
+  provider.verifyConfiguration = async () => {};
+  provider.current = async () => ({
+    userId: user,
+    account: { subjectId: user, status: "active" },
+    accountScope: "customer_account",
+    provider: "local",
+    email,
+    emailVerified: true,
+    standardSignInRequired: false,
+    passwordSetupRequired: false,
+  });
+}
 async function run(store, reference) {
   const service = new CommerceService({
     store,
@@ -71,7 +88,7 @@ async function run(store, reference) {
         if (interrupted) throw Error("interrupted");
         return (profile ??= row);
       },
-      ordinaryCustomer: unexpected,
+      ordinaryCustomer: mode === "session" ? async () => true : unexpected,
     },
     { service, store },
   );
@@ -108,6 +125,11 @@ async function run(store, reference) {
       });
     }
   }
+  if (mode === "session") {
+    const id = await resolve();
+    const { token } = await service.issueAccountSession(id, user);
+    return { profile, token, auth: await accounts.resolveAuth(token), id };
+  }
   if (!reference) return { profile };
   let result;
   try {
@@ -126,7 +148,20 @@ function inspect(store) {
   }));
 }
 const store = new SqliteCommerceStore("tenant", file, key);
-if (path) {
+if (mode === "verify-issued") {
+  const token = readFileSync(0, "utf8");
+  const [id, secret] = token.split(".");
+  const signature = createHmac("sha256", key)
+    .update(JSON.stringify(["tenant", "session", id]))
+    .digest("base64url");
+  if (secret !== signature) throw Error("unexpected session signature");
+  const service = new CommerceService({
+    store,
+    publicBaseUrl: "http://localhost",
+    tokenKey: key,
+  });
+  console.log(JSON.stringify(await service.accountSession(token)));
+} else if (path) {
   console.log(JSON.stringify(await inspect(store)));
 } else {
   const other = new SqliteCommerceStore("tenant", ":memory:", key);

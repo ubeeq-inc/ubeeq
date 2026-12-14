@@ -82,3 +82,24 @@ The Commerce transaction cannot roll back external storage.
 
 The catalogue adapter must preserve source storage metadata and property
 order. Revisions and private asset IDs use the serialized Node contract.
+
+## Customer sessions
+
+`member::session::resolve_auth` verifies an existing session, customer and
+member association, checks live account and profile evidence, then compares
+the stored records again after the authority calls. The host supplies the
+tenant-bound `SessionAuthority`, including current provider configuration
+checks and ordinary customer eligibility. The returned subject has no
+roles and only the commerce.customer scope. The host must still check
+resource ownership for each operation.
+
+The session parser accepts one nonempty ID and one nonempty secret separated
+by a single dot. All session operations reject trailing components, including
+empty ones. Session and customer records must belong to the same live owner.
+`IdentityMigrationRequired` and `PasswordRecoveryRequired` block access until
+provider state is reconciled. Password mutation recovery remains outstanding.
+For local credential exchange, `issue_local` requires a `LocalAuthority` that
+holds verified SDK session and password authority through the accepting
+write. Association preparation precedes the guard and can persist on failure.
+The adapter signs each session with the configured Commerce token key and
+persists only the secret hash. The caller must keep returned tokens private. A legacy local password hash requires explicit migration.

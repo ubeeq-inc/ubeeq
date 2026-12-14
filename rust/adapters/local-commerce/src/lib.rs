@@ -2,7 +2,10 @@
 //! or provider connections are needed.
 #![forbid(unsafe_code)]
 mod members;
-pub use members::resolve_member;
+pub use members::{
+    SessionKeys, customer_subject, issue_local_session, resolve_auth, resolve_member,
+    revoke_session,
+};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::Value;
 use time::OffsetDateTime;

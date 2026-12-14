@@ -1,6 +1,7 @@
 //! Resolve Commerce subjects from current account and profile evidence.
 //! Only a durable pending intent authorizes conditional profile creation.
 use super::*;
+pub mod session;
 
 pub trait Repository {
     type Tx<'a>: Transaction;
@@ -179,6 +180,10 @@ fn ensure_profile(
             return Err(Error::AccountUnavailable);
         }
     }
+    check_profile(authority, user)
+}
+
+fn check_profile(authority: &mut impl Authority, user: &str) -> Result<()> {
     let profile = authority.profile(user)?.ok_or(Error::AccountUnavailable)?;
     if profile["userId"] != user || string(&profile["username"]).is_err() {
         return Err(Error::AccountUnavailable);
