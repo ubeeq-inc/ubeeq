@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { commercePrivacyJavaScript } from '../packages/commerce-runtime/dist/page.js';
 import { commerceHtml, commerceJavaScript } from '../apps/reference-api/dist/commerce-page.js';
 import { renderWebsiteGalleryGroup, websiteGalleryViewerScript } from '@ubeeq/ui';
 
@@ -15,11 +16,12 @@ const profile=mkdtempSync(join(tmpdir(),'commerce-chromium-'));
 const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 const offer={id:'offer-1',offerId:'offer',version:1,ownerId:'creator',environment:'sandbox',slug:'gallery',title:'Autumn collection',description:'An independent creator’s private gallery and download collection.',amountMinor:1200,currency:'USD',files:['file-1'],previews:['preview-1'],terms:'One-time gallery and download access. Contact the creator for refund support.',supportEmail:'creator@example.test',published:true,benefits:[{type:'gallery',resourceId:'gallery'},{type:'download',resourceId:'file-1'}]};
 const grant={id:'grant',source:'payment',state:'active',startsAt:'2026-01-01T00:00:00.000Z',assetIds:['file-1'],benefit:{type:'gallery',resourceId:'gallery'}};
-const purchase={id:'purchase-1',ownerId:'creator',environment:'sandbox',state:'active',offer,payment:{id:'payment-1',state:'completed'},entitlements:[grant],packages:[],discord:[],discordInvites:[],discordJobs:[]};
+const purchase={id:'purchase-1',createdAt:grant.startsAt,ownerId:'creator',environment:'sandbox',state:'active',offer,payment:{id:'payment-1',state:'completed'},entitlements:[grant],packages:[],discord:[],discordInvites:[],discordJobs:[]};
 let submitted=0;
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  res.setHeader('cache-control','private, no-store');
+ if(url.pathname==='/commerce/media-privacy.js'){res.setHeader('content-type','text/javascript');res.end(commercePrivacyJavaScript);return;}
  if(url.pathname==='/commerce/client.js'){res.setHeader('content-type','text/javascript');res.end(commerceJavaScript);return;}
  if(url.pathname==='/commerce/gallery.js'){res.setHeader('content-type','text/javascript');res.end(websiteGalleryViewerScript);return;}
  if(url.pathname.startsWith('/commerce')){res.setHeader('content-type','text/html');res.setHeader('content-security-policy',"default-src 'self'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");res.end(commerceHtml);return;}
@@ -54,16 +56,17 @@ try{
  const screenshot=async name=>writeFileSync(join(output,name),(await call('Page.captureScreenshot',{format:'png'})).data,'base64');
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:base+'/commerce?owner=creator&environment=sandbox'});await wait("document.querySelector('#offers h3')?.textContent==='Autumn collection'");await evaluate("document.querySelector('#store').scrollIntoView()");await screenshot('desktop-storefront.png');
- await call('Page.navigate',{url:base+'/commerce/purchases'});await wait("document.querySelector('#purchaseList h3')?.textContent==='Autumn collection'");
+ await evaluate("sessionStorage.setItem('ubeeq.commerce.session','local.fixture')");
+ await call('Page.navigate',{url:base+'/commerce/purchases'});await wait("document.querySelector('#purchaseList .website-gallery-tile-title')?.textContent==='Autumn collection'");
  assert.equal(await evaluate("Array.from(document.querySelectorAll('#purchaseList button')).some(b=>b.textContent==='Download file')"),false,'gallery-only entitlements must not display download controls');
- await evaluate("Array.from(document.querySelectorAll('#purchaseList button')).find(b=>b.textContent==='Open gallery').click()");await wait("!!document.querySelector('[data-gallery-root] [aria-haspopup=dialog]')");await evaluate("document.querySelector('[data-gallery-open]').click()");await wait("document.querySelector('[data-gallery-dialog]').open");await screenshot('desktop-gallery.png');
+ await evaluate("document.querySelector('#purchaseList a[aria-haspopup=dialog]').click()");await wait("document.querySelector('[data-gallery-dialog]')?.open");await screenshot('desktop-gallery.png');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await call('Page.navigate',{url:base+'/commerce/creator'});await wait("!!document.querySelector('#history h3')");await evaluate("document.querySelector('#creator').scrollIntoView()");
  assert.ok(await evaluate('Math.max(document.body.scrollWidth,document.documentElement.scrollWidth)<=innerWidth'),'mobile creator layout overflows');await screenshot('mobile-creator.png');
  await evaluate("document.querySelector('#paypal [name=clientId]').value='test-app';document.querySelector('#paypal [name=clientSecret]').value='test-paypal-secret';document.querySelector('#paypal').requestSubmit()");
  await wait("document.querySelector('#notice').textContent.includes('connection configured') && document.querySelector('#paypal [name=clientSecret]').value===''");assert.equal(submitted,1);
  assert.equal(await evaluate("JSON.stringify({...sessionStorage,...localStorage}).includes('test-paypal-secret')"),false);
- await call('Page.navigate',{url:base+'/commerce/purchases'});await wait("!!document.querySelector('#purchaseList h3')");await evaluate("document.querySelector('#purchases').scrollIntoView()");
+ await call('Page.navigate',{url:base+'/commerce/purchases'});await wait("!!document.querySelector('#purchaseList .website-gallery-tile-title')");await evaluate("document.querySelector('#purchases').scrollIntoView()");
  assert.ok(await evaluate('Math.max(document.body.scrollWidth,document.documentElement.scrollWidth)<=innerWidth'),'mobile purchases layout overflows');await screenshot('mobile-purchases.png');
  assert.deepEqual(exceptions,[]);console.log('Chromium smoke passed: storefront, shared gallery viewer, creator credential submission, mobile layout, purchases; screenshots: '+output);
 }finally{socket?.close();browser.kill('SIGKILL');await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>setTimeout(resolve,100));rmSync(profile,{recursive:true,force:true});}

@@ -1,0 +1,12 @@
+[package]
+name = "ubeeq-local-commerce"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ubeeq-commerce = { path = "../../packages/commerce" }
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+time = "0.3"
