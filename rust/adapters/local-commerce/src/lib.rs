@@ -124,3 +124,52 @@ fn atomic<T>(
     tx.commit().map_err(storage)?;
     Ok(result)
 }
+
+/// Storage and policy callbacks must use the supplied deployment, owner and
+/// environment. The guard is held until the prepared version commits or fails.
+pub trait CollectionSource {
+    type Guard;
+    fn lock(&mut self, scope: &Value) -> Result<Self::Guard>;
+    fn assert_eligible(&mut self, current: &Value) -> Result<()>;
+    fn prepare(&mut self, current: &Value) -> Result<Option<Value>>;
+}
+
+/// Match CommerceService.myAccess when a collection source is configured.
+/// Preparation runs outside SQLite. A failed refresh is reported in its own
+/// transaction before access is resolved against the last committed contents.
+pub fn access_with_refresh(
+    db: &mut Connection,
+    deployment: &str,
+    subject: &str,
+    clock: impl Fn() -> OffsetDateTime,
+    source: &mut impl CollectionSource,
+) -> Result<Value> {
+    use ubeeq_commerce::refresh;
+    let offers = atomic(db, deployment, |tx| {
+        refresh::candidates(tx, subject, clock())
+    })?;
+    for offer in offers {
+        let mut refresh_one = || -> Result<()> {
+            let _guard = source.lock(offer.row())?;
+            let Some(current) = atomic(db, deployment, |tx| refresh::latest(tx, &offer))? else {
+                return Ok(());
+            };
+            source.assert_eligible(current.row())?;
+            let Some(prepared) = source.prepare(current.row())? else {
+                return Ok(());
+            };
+            if prepared["revision"].is_string()
+                && prepared["revision"] == current.row()["contentSourceRevision"]
+            {
+                return Ok(());
+            }
+            atomic(db, deployment, |tx| {
+                refresh::apply(tx, &current, &prepared, clock())
+            })
+        };
+        if refresh_one().is_err() {
+            atomic(db, deployment, |tx| refresh::failed(tx, &offer, clock()))?;
+        }
+    }
+    my_access(db, deployment, subject, clock)
+}

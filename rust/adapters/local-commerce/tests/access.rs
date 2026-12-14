@@ -13,8 +13,12 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::scenario("static")
+    }
+    fn scenario(mode: &str) -> Self {
         let output = Command::new("node")
             .arg("tests/reference.mjs")
+            .arg(mode)
             .output()
             .unwrap();
         assert!(
@@ -57,7 +61,13 @@ fn normalized(mut rows: Vec<Value>) -> Vec<Value> {
             item[1]["id"] = json!("generated");
         }
     }
-    rows.sort_by_key(|r| (r[0].to_string(), r[1]["id"].to_string()));
+    rows.sort_by_key(|r| {
+        (
+            r[0].to_string(),
+            r[1]["id"].to_string(),
+            r[1]["resourceId"].to_string(),
+        )
+    });
     rows
 }
 #[test]
@@ -169,4 +179,281 @@ fn scope_errors_do_not_claim() {
         Err(Error::ForeignScope)
     );
     assert_eq!(records(&db), before);
+}
+
+use ubeeq_local_commerce::{CollectionSource, access_with_refresh};
+struct Source<'a> {
+    prepared: &'a Value,
+    race: Option<Connection>,
+    calls: usize,
+    eligible: bool,
+}
+impl CollectionSource for Source<'_> {
+    type Guard = ();
+    fn lock(&mut self, scope: &Value) -> ubeeq_commerce::Result<()> {
+        assert_eq!(scope["ownerId"], "creator");
+        assert_eq!(scope["environment"], "sandbox");
+        self.eligible = false;
+        Ok(())
+    }
+    fn assert_eligible(&mut self, current: &Value) -> ubeeq_commerce::Result<()> {
+        assert_eq!(current["offerId"], "logical");
+        assert_eq!(current["environment"], "sandbox");
+        self.eligible = true;
+        Ok(())
+    }
+    fn prepare(&mut self, current: &Value) -> ubeeq_commerce::Result<Option<Value>> {
+        assert!(self.eligible);
+        self.calls += 1;
+        if let Some(db) = self.race.take() {
+            let mut winner = current.clone();
+            winner["version"] = json!(50);
+            winner["id"] = json!("winner");
+            db.execute("INSERT INTO commerce_records(deployment,kind,id,owner,environment,payload) VALUES('tenant','offer','winner','creator','sandbox',?)",[winner.to_string()]).unwrap();
+        }
+        Ok(Some(self.prepared.clone()))
+    }
+}
+
+#[test]
+fn refresh_matches_node_for_replay_removal_restore_and_failure() {
+    for mode in ["refresh", "restore", "invalid"] {
+        let f = Fixture::scenario(mode);
+        let mut db = f.open();
+        let mut source = Source {
+            prepared: &f.expected["prepared"],
+            calls: 0,
+            race: None,
+            eligible: false,
+        };
+        let initial = access_with_refresh(&mut db, "tenant", "member", now, &mut source).unwrap();
+        assert_eq!(initial, f.expected["access"], "{mode}");
+        if mode == "restore" {
+            source.prepared = &f.expected["restored"];
+        }
+        let repeated = access_with_refresh(&mut db, "tenant", "member", now, &mut source).unwrap();
+        assert_eq!(repeated, f.expected["repeated"], "{mode}");
+        assert_eq!(source.calls, 2);
+        let actual = normalized(records(&db));
+        let expected = normalized(f.expected["rows"].as_array().unwrap().clone());
+        for (a, b) in actual.iter().zip(&expected) {
+            assert_eq!(a, b, "{mode}");
+        }
+        assert_eq!(actual.len(), expected.len(), "{mode}");
+    }
+}
+#[test]
+fn concurrent_publication_is_never_overwritten() {
+    let f = Fixture::scenario("refresh");
+    let mut db = f.open();
+    let mut source = Source {
+        prepared: &f.expected["prepared"],
+        calls: 0,
+        race: Some(f.open()),
+        eligible: false,
+    };
+    access_with_refresh(&mut db, "tenant", "member", now, &mut source).unwrap();
+    let rows = records(&db);
+    assert!(
+        rows.iter()
+            .any(|r| r[0] == "offer" && r[1]["id"] == "winner")
+    );
+    assert!(rows.iter().any(
+        |r| r[0] == "audit" && r[1]["action"] == "operations.collection_content_refresh_failed"
+    ));
+    assert!(
+        !rows
+            .iter()
+            .any(|r| r[1]["objectId"] == "new-object" || r[1]["contentSourceRevision"] == "first")
+    );
+}
+
+struct Images {
+    data: Value,
+    writes: Vec<Value>,
+    change: Option<&'static str>,
+}
+use ubeeq_commerce::{Result as CommerceResult, contents};
+impl contents::Catalogue for Images {
+    fn tenant(&self) -> &str {
+        "tenant"
+    }
+    fn owner(&self) -> &str {
+        "creator"
+    }
+    fn creator_allowed(&mut self) -> CommerceResult<bool> {
+        Ok(self.change != Some("creator"))
+    }
+    fn collections(&mut self) -> CommerceResult<Vec<Value>> {
+        Ok(self.data["roots"].as_array().unwrap().clone())
+    }
+    fn members(&mut self, id: &str) -> CommerceResult<Vec<Value>> {
+        Ok(self.data["members"][id].as_array().unwrap().clone())
+    }
+    fn work(&mut self, id: &str) -> CommerceResult<Option<Value>> {
+        Ok(Some(self.data["works"][id].clone()))
+    }
+    fn allowed(&mut self, _: &Value) -> CommerceResult<bool> {
+        Ok(self.change != Some("denied")
+            && !(self.change == Some("policy") && !self.writes.is_empty()))
+    }
+    fn assets(&mut self, id: &str) -> CommerceResult<Vec<Value>> {
+        Ok(self.data["sources"][id].as_array().unwrap().clone())
+    }
+    fn read_source(&mut self, asset: &Value) -> CommerceResult<Vec<u8>> {
+        Ok(asset["assetId"].as_str().unwrap().as_bytes().to_vec())
+    }
+    fn put_private(&mut self, object: &Value, body: &[u8]) -> CommerceResult<()> {
+        self.writes
+            .push(json!([object, std::str::from_utf8(body).unwrap()]));
+        match self.change {
+            Some("root") => self.data["roots"][0]["revision"] = json!(99),
+            Some("work") => self.data["works"]["a"]["revision"] = json!(99),
+            Some("asset") => self.data["sources"]["a"][0]["storage"]["key"] = json!("changed"),
+            Some("unknown") => return Err(Error::Storage),
+            _ => {}
+        }
+        Ok(())
+    }
+}
+impl CollectionSource for Images {
+    type Guard = ();
+    fn lock(&mut self, _: &Value) -> CommerceResult<()> {
+        Ok(())
+    }
+    fn assert_eligible(&mut self, v: &Value) -> CommerceResult<()> {
+        assert_eq!(v["ownerId"], "creator");
+        Ok(())
+    }
+    fn prepare(&mut self, v: &Value) -> CommerceResult<Option<Value>> {
+        contents::prepare(self, v)
+    }
+}
+#[test]
+fn image_refresh_and_private_writes_match_node() {
+    let f = Fixture::scenario("images");
+    let mut db = f.open();
+    let mut images = Images {
+        data: f.expected["catalogue"].clone(),
+        writes: vec![],
+        change: None,
+    };
+    for key in ["access", "repeated"] {
+        let result = access_with_refresh(&mut db, "tenant", "member", now, &mut images).unwrap();
+        assert_eq!(result, f.expected[key]);
+        assert_eq!(images.writes.len(), 3);
+        assert_eq!(json!(images.writes), f.expected["writes"]);
+    }
+    assert_eq!(
+        normalized(records(&db)),
+        normalized(f.expected["rows"].as_array().unwrap().clone())
+    );
+}
+#[test]
+fn preparation_denials_and_stale_reads() {
+    let f = Fixture::scenario("images");
+    let offer = json!({"ownerId":"creator","collectionRoots":["collection"]});
+    for (change, error, writes) in [
+        ("creator", Error::CollectionUnavailable, 0),
+        ("denied", Error::WorkUnavailable, 0),
+        ("root", Error::StaleCollection, 3),
+        ("work", Error::StaleWork, 3),
+        ("asset", Error::StaleWork, 3),
+        ("policy", Error::StaleWork, 3),
+        ("unknown", Error::Storage, 1),
+    ] {
+        let mut images = Images {
+            data: f.expected["catalogue"].clone(),
+            writes: vec![],
+            change: Some(change),
+        };
+        assert_eq!(
+            contents::prepare(&mut images, &offer),
+            Err(error),
+            "{change}"
+        );
+        assert_eq!(images.writes.len(), writes);
+    }
+}
+
+#[test]
+fn failed_refresh_audit_rolls_back_new_content_but_keeps_private_write_evidence() {
+    let f = Fixture::scenario("images");
+    let mut db = f.open();
+    db.execute_batch(
+        "CREATE TRIGGER reject_refresh BEFORE INSERT ON commerce_records
+   WHEN NEW.kind='audit' AND json_extract(NEW.payload,'$.action')='collection.contents.updated'
+   BEGIN SELECT RAISE(ABORT,'fixture'); END",
+    )
+    .unwrap();
+    let mut images = Images {
+        data: f.expected["catalogue"].clone(),
+        writes: vec![],
+        change: None,
+    };
+    let snapshot = |db: &Connection| {
+        records(db)
+            .into_iter()
+            .filter(|r| {
+                r[0] == "offer"
+                    || r[0] == "purchase"
+                    || (r[0] == "asset" && r[1]["source"].is_object())
+                    || !r[1]["purchaseId"].is_null()
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = snapshot(&db);
+    let prior = access_with_refresh(&mut db, "tenant", "member", now, &mut images).unwrap();
+    assert_eq!(images.writes.len(), 3);
+    let rows = records(&db);
+    assert_eq!(snapshot(&db), before);
+    assert!(
+        rows.iter()
+            .any(|r| r[1]["action"] == "operations.collection_content_refresh_failed")
+    );
+    assert!(
+        prior["entitlements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == "paid-paid")
+    );
+    db.execute_batch("DROP TRIGGER reject_refresh").unwrap();
+    access_with_refresh(&mut db, "tenant", "member", now, &mut images).unwrap();
+    assert_eq!(images.writes[0..3], images.writes[3..6]);
+    assert_eq!(
+        records(&db)
+            .iter()
+            .filter(|r| r[1]["action"] == "collection.contents.updated")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn implicit_gallery_and_explicit_roots_have_distinct_missing_behavior() {
+    let f = Fixture::scenario("images");
+    let mut images = Images {
+        data: f.expected["catalogue"].clone(),
+        writes: vec![],
+        change: None,
+    };
+    let mut offer =
+        json!({"ownerId":"creator","benefits":[{"type":"gallery","resourceId":"missing"}]});
+    assert_eq!(contents::prepare(&mut images, &offer), Ok(None));
+    offer["collectionRoots"] = json!(["missing"]);
+    assert_eq!(
+        contents::prepare(&mut images, &offer),
+        Err(Error::CollectionUnavailable)
+    );
+    offer["collectionRoots"] = json!(["collection"]);
+    offer["ownerId"] = json!("other");
+    assert_eq!(
+        contents::prepare(&mut images, &offer),
+        Err(Error::ForeignScope)
+    );
+    offer["ownerId"] = json!("creator");
+    offer["billing"] = json!("month");
+    assert_eq!(contents::prepare(&mut images, &offer), Ok(None));
+    assert!(images.writes.is_empty());
 }

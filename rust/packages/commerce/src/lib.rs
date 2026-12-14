@@ -5,7 +5,9 @@ use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
 use time::{Date, Month, OffsetDateTime, macros::format_description};
 use uuid::Uuid;
+pub mod contents;
 mod gift;
+pub mod refresh;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -14,6 +16,13 @@ pub enum Error {
     IdentityConflict,
     InvalidEmail,
     InvalidRecord,
+    StaleRevision,
+    InvalidAsset,
+    CollectionUnavailable,
+    WorkUnavailable,
+    ImageUnavailable,
+    StaleCollection,
+    StaleWork,
     ForeignScope,
     Storage,
 }
@@ -38,7 +47,10 @@ fn array(v: &V) -> Result<&[V]> {
     v.as_array().map(Vec::as_slice).ok_or(Error::InvalidRecord)
 }
 fn key(parts: V) -> String {
-    Sha256::digest(parts.to_string().as_bytes())
+    digest(parts.to_string().as_bytes())
+}
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -156,12 +168,7 @@ pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Re
     let mut ids = std::collections::HashSet::new();
     let mut grants = vec![];
     for grant in tx.list("entitlement")? {
-        if grant["customerId"] != member["id"] || grant["state"] != "active" {
-            continue;
-        }
-        if string(&grant["startsAt"])? > now.as_str()
-            || (!grant["endsAt"].is_null() && string(&grant["endsAt"])? <= now.as_str())
-        {
+        if grant["customerId"] != member["id"] || !active(&grant, &now)? {
             continue;
         }
         for id in array(&grant["assetIds"])? {
@@ -179,4 +186,10 @@ pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Re
         }
     }
     Ok(json!({"entitlements":grants,"assets":assets}))
+}
+
+fn active(grant: &V, now: &str) -> Result<bool> {
+    Ok(grant["state"] == "active"
+        && string(&grant["startsAt"])? <= now
+        && (grant["endsAt"].is_null() || string(&grant["endsAt"])? > now))
 }

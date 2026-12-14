@@ -1,3 +1,4 @@
+import { collectionCommerceContents } from "../../../../packages/commerce-runtime/dist/collectionCommerceContents.js";
 // Two independent stores initialized through the public local adapter.
 import { CommerceService } from "../../../../packages/commerce/dist/index.js";
 import { SqliteCommerceStore } from "../../../../adapters/local/dist/index.js";
@@ -5,6 +6,29 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
+const mode = process.argv[2] ?? "static";
+const dynamic = mode !== "static";
+const asset = {
+  objectId: "new-object",
+  label: "Archive photo",
+  byteLength: 123,
+  checksum: "c".repeat(64),
+  state: "available",
+  contentType: "image/jpeg",
+  publicPreview: false,
+};
+const prepared = {
+  revision: "first",
+  title: "Changed",
+  description: "Updated",
+  galleryIds: ["replacement"],
+  collectionRoots: ["collection"],
+  assets: [
+    asset,
+    mode === "invalid" ? { ...asset, publicPreview: true } : asset,
+  ],
+};
+const restored = { ...prepared, revision: "second", galleryIds: ["gallery"] };
 const dir = mkdtempSync(join(tmpdir(), "access-"));
 const tokenKey = "local-fixture-key-for-commerce-tests";
 const now = "2024-01-31T12:34:56.789Z";
@@ -46,10 +70,97 @@ const current = {
   collectionRoots: ["collection"],
   benefits: [{ type: "gallery", resourceId: "new" }],
 };
+const catalogue = {
+  roots: [
+    {
+      collectionId: "collection",
+      title: "Images",
+      revision: 2,
+      volumeIds: ["volume"],
+    },
+    { collectionId: "second", title: "Second" },
+  ],
+  members: {
+    collection: [
+      { workId: "b", position: 2 },
+      { workId: "a", position: 1 },
+    ],
+    second: [{ workId: "a", position: 0 }],
+  },
+  works: {
+    a: {
+      workId: "a",
+      creatorId: "creator",
+      revision: 3,
+      title: "A",
+      kind: "image",
+    },
+    b: {
+      workId: "b",
+      creatorId: "creator",
+      revision: 4,
+      title: "B",
+      kind: "image",
+    },
+  },
+  sources: {
+    a: ["first", "next", "hidden"].map((assetId) => ({
+      assetId,
+      originalFilename: assetId + ".jpg",
+      status: assetId === "hidden" ? "pending" : "ready",
+      kind: "image",
+      mimeType: "image/jpeg",
+      storage: { bucket: "source", key: assetId },
+    })),
+    b: [
+      {
+        assetId: "last",
+        status: "ready",
+        kind: "image",
+        mimeType: "image/png",
+      },
+    ],
+  },
+};
+const writes = [];
+if (mode === "images") {
+  delete offer.billing;
+  delete current.billing;
+  current.collectionRoots = ["collection", "second"];
+  current.benefits = offer.benefits;
+}
+const prepareImages = collectionCommerceContents(
+  {
+    getCreatorById: async (id) => ({ id, status: "active" }),
+    listCreatorCollections: async () => catalogue.roots,
+    listCollectionWorks: async (_, id) => [...catalogue.members[id]],
+    getWork: async (_, id) => catalogue.works[id],
+    listCanonicalAssetsByWork: async (_, id) => catalogue.sources[id],
+    readPublishingSource: async (a) => Buffer.from(a.assetId),
+  },
+  { tenantId: "tenant" },
+  { put: async ({ object, body }) => writes.push([object, body.toString()]) },
+  async () => true,
+  async () => true,
+);
 async function seed(file, run) {
   const store = new SqliteCommerceStore("tenant", file, tokenKey);
+  let next = prepared;
   const service = new CommerceService({
     store,
+    ...(dynamic
+      ? {
+          assertEligible: async (current) => {
+            if (
+              current.ownerId !== "creator" ||
+              current.environment !== "sandbox"
+            )
+              throw Error("unexpected scope");
+          },
+          prepareCollectionContents:
+            mode === "images" ? prepareImages : async () => next,
+        }
+      : {}),
     tokenKey,
     publicBaseUrl: "http://localhost",
     now: () => new Date(now),
@@ -62,9 +173,37 @@ async function seed(file, run) {
       current,
       { ...current, id: "foreign", ownerId: "other", version: 4 },
       { ...current, id: "live", environment: "live", version: 5 },
-      { ...current, id: "one-off", billing: undefined, version: 6 },
+      {
+        ...current,
+        id: "one-off",
+        billing: undefined,
+        version: dynamic ? 0 : 6,
+      },
     ])
       tx.insert("offer", row);
+    if (dynamic) {
+      for (const id of ["paid", "expired-paid", "cancelled"]) {
+        tx.insert("purchase", {
+          ...scope,
+          id,
+          customerId: member.id,
+          state: id === "cancelled" ? "cancelled" : "active",
+          offerVersionId: "original",
+        });
+        tx.insert("entitlement", {
+          ...scope,
+          id: "paid-" + id,
+          purchaseId: id,
+          customerId: member.id,
+          state: "active",
+          source: "payment",
+          startsAt: now,
+          endsAt: id === "expired-paid" ? now : "2024-03-01T00:00:00.000Z",
+          assetIds: ["old"],
+          benefit: gallery,
+        });
+      }
+    }
     tx.insert("asset", {
       ...scope,
       id: "file",
@@ -112,18 +251,21 @@ async function seed(file, run) {
     return;
   }
   const access = await service.myAccess("member");
-  await service.myAccess("member");
-  await service.myAccess("first-visit");
-  await service.attachAccountCustomer(
-    "first-visit",
-    "user",
-    "New@Example.invalid",
-  );
-  await service.attachAccountCustomer(
-    "first-visit",
-    "user",
-    "new@example.invalid",
-  );
+  if (mode === "restore") next = restored;
+  const repeated = await service.myAccess("member");
+  if (!dynamic) {
+    await service.myAccess("first-visit");
+    await service.attachAccountCustomer(
+      "first-visit",
+      "user",
+      "New@Example.invalid",
+    );
+    await service.attachAccountCustomer(
+      "first-visit",
+      "user",
+      "new@example.invalid",
+    );
+  }
   store.close();
   const db = new DatabaseSync(file);
   const rows = db
@@ -135,9 +277,16 @@ async function seed(file, run) {
     .all()
     .map(Object.values);
   db.close();
-  return { access, rows, unique };
+  return { access, repeated, rows, unique };
 }
 await seed(join(dir, "rust.sqlite"), false);
 console.log(
-  JSON.stringify({ dir, ...(await seed(join(dir, "node.sqlite"), true)) }),
+  JSON.stringify({
+    dir,
+    catalogue,
+    writes,
+    prepared,
+    restored,
+    ...(await seed(join(dir, "node.sqlite"), true)),
+  }),
 );
