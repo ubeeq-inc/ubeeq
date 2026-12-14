@@ -680,6 +680,9 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
                 let mut backslashes = 0usize;
                 let mut val_end = None;
                 for (rel, ch) in result[val_start..].char_indices() {
+                    if ch == '\n' || ch == '\r' {
+                        break;
+                    }
                     if ch == '"' && !backslashes.is_multiple_of(2) {
                         val_end = Some(val_start + rel - 1);
                         break;
@@ -697,8 +700,26 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
                     } else {
                         idx = end + 2;
                     }
+                } else if result[val_start..].starts_with("[REDACTED]")
+                    && result[val_start + "[REDACTED]".len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| {
+                            matches!(c, '\n' | '\r' | '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                        })
+                {
+                    idx = val_start + "[REDACTED]".len();
                 } else {
-                    break;
+                    let end = result[val_start..]
+                        .find(['\n', '\r', '"', '\'', ',', ';', '&', '}', ']'])
+                        .map(|r| val_start + r)
+                        .unwrap_or(result.len());
+                    if end > val_start && &result[val_start..end] != "[REDACTED]" {
+                        result.replace_range(val_start..end, "[REDACTED]");
+                        idx = val_start + "[REDACTED]".len();
+                    } else {
+                        idx = end.max(next_char_boundary(&result, val_start));
+                    }
                 }
             } else {
                 idx = cursor;
@@ -708,6 +729,9 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
             let mut backslashes = 0usize;
             let mut val_end = None;
             for (rel, ch) in result[val_start..].char_indices() {
+                if ch == '\n' || ch == '\r' {
+                    break;
+                }
                 if ch == '"' && backslashes.is_multiple_of(2) {
                     val_end = Some(val_start + rel);
                     break;
@@ -725,8 +749,24 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
                 } else {
                     idx = end + 1;
                 }
+            } else if result[val_start..].starts_with("[REDACTED]")
+                && result[val_start + "[REDACTED]".len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| matches!(c, '\n' | '\r' | '\'' | ',' | ';' | '&' | '}' | ']'))
+            {
+                idx = val_start + "[REDACTED]".len();
             } else {
-                break;
+                let end = result[val_start..]
+                    .find(['\n', '\r', '\'', ',', ';', '&', '}', ']'])
+                    .map(|r| val_start + r)
+                    .unwrap_or(result.len());
+                if end > val_start && &result[val_start..end] != "[REDACTED]" {
+                    result.replace_range(val_start..end, "[REDACTED]");
+                    idx = val_start + "[REDACTED]".len();
+                } else {
+                    idx = end.max(next_char_boundary(&result, val_start));
+                }
             }
         } else {
             idx = cursor;

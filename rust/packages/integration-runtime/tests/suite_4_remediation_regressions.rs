@@ -3226,9 +3226,74 @@ fn reg_14_redaction_quoted_tokens_case_insensitive_keys_utf8_and_no_false_positi
         r#"Bearer "[REDACTED]" second Bearer "[REDACTED]""#
     );
 
-    // Benign strings preserved verbatim (zero false positives)
-    let benign = r#"token_count=5 fence_token=42 Bearer "" access_token="" {"msg": "missing Bearer ", "code": "400"} invalid access_token: must not be empty"#;
-    assert_eq!(redact_sensitive_text(benign), benign);
+    // Truncated/unclosed JSON and escaped-JSON values + cross-newline unclosed quotes + idempotency
+    for (input, expected, leaked) in [
+        (
+            r#"{"X-API-Key": "TRUNCATED_XAPI_JSON"#,
+            r#"{"X-API-Key": "[REDACTED]"#,
+            &["TRUNCATED_XAPI_JSON"][..],
+        ),
+        (
+            r#"{"Authorization": "Basic TRUNCATED_BASIC_JSON"#,
+            r#"{"Authorization": "[REDACTED]"#,
+            &["TRUNCATED_BASIC_JSON"][..],
+        ),
+        (
+            r#"{"Authorization": "Basic TRUNCATED_BASIC_JSON}"#,
+            r#"{"Authorization": "[REDACTED]}"#,
+            &["TRUNCATED_BASIC_JSON"][..],
+        ),
+        (
+            r#"{"access_token": "TRUNCATED_AT_JSON"#,
+            r#"{"access_token": "[REDACTED]"#,
+            &["TRUNCATED_AT_JSON"][..],
+        ),
+        (
+            r#"\"token\":\"TRUNCATED_ESC"#,
+            r#"\"token\":\"[REDACTED]"#,
+            &["TRUNCATED_ESC"][..],
+        ),
+        (
+            "err1={\"token\":\"FIRST_UNCLOSED\nerr2={\"token\":\"SECOND_UNCLOSED",
+            "err1={\"token\":\"[REDACTED]\nerr2={\"token\":\"[REDACTED]",
+            &["FIRST_UNCLOSED", "SECOND_UNCLOSED"][..],
+        ),
+        (
+            "err1={\\\"token\\\":\\\"FIRST_ESC_UNCLOSED\nerr2={\\\"token\\\":\\\"SECOND_ESC_UNCLOSED",
+            "err1={\\\"token\\\":\\\"[REDACTED]\nerr2={\\\"token\\\":\\\"[REDACTED]",
+            &["FIRST_ESC_UNCLOSED", "SECOND_ESC_UNCLOSED"][..],
+        ),
+        (
+            r#"{"token": "TRUNCATED_\"_INNER"#,
+            r#"{"token": "[REDACTED]"#,
+            &["TRUNCATED_", "_INNER"][..],
+        ),
+        (
+            r#"{"X-API-Key": "é€🚀TRUNCATED_UTF8"#,
+            r#"{"X-API-Key": "[REDACTED]"#,
+            &["TRUNCATED_UTF8"][..],
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(out, expected, "input={input}");
+        for secret in leaked {
+            assert!(!out.contains(secret), "{secret} leaked in {out}");
+        }
+        assert_eq!(redact_sensitive_text(&out), out, "not idempotent: {out}");
+    }
+
+    // Benign strings preserved verbatim (zero false positives) and idempotent
+    for benign in [
+        r#"token_count=5 fence_token=42 Bearer "" access_token="" {"msg": "missing Bearer ", "code": "400"} invalid access_token: must not be empty"#,
+        r#"{"msg": "missing Bearer ", "code": "400"}"#,
+        r#"{"access_token": ""}"#,
+        r#"{"access_token": ""#,
+        r#"\"token\":\""#,
+    ] {
+        let out = redact_sensitive_text(benign);
+        assert_eq!(out, benign);
+        assert_eq!(redact_sensitive_text(&out), out);
+    }
 }
 
 #[tokio::test]
