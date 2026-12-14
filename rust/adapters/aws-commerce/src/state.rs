@@ -124,6 +124,57 @@ impl Transaction for Records<'_> {
         state["records"][kind][id] = row.clone();
         Ok(())
     }
+    fn record_verified_payment(&self, payment: &V) -> Result<()> {
+        let field = |name: &str| {
+            payment[name]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .ok_or(Error::InvalidRecord)
+        };
+        let id = field("id")?;
+        let at = field("updatedAt")?;
+        let merchant = field("merchantId")?;
+        let connection = field("connectionId")?;
+        if self.get("payment", id)?.as_ref() != Some(payment)
+            || !matches!(
+                payment["state"].as_str(),
+                Some("completed" | "partially_refunded" | "refunded" | "reversed")
+            )
+            || (!payment["reviewReason"].is_null()
+                && payment["reviewReason"] != "partial_refund_access_remains_active")
+        {
+            return Err(Error::InvalidRecord);
+        }
+        let order = self
+            .get("checkout", field("checkoutId")?)?
+            .ok_or(Error::InvalidRecord)?;
+        if order["connectionId"] != connection
+            || order["merchantId"] != merchant
+            || order["ownerId"] != payment["ownerId"]
+            || order["environment"] != payment["environment"]
+            || order["providerOrderId"] != payment["providerOrderId"]
+            || order["state"] != "completed"
+        {
+            return Err(Error::ForeignScope);
+        }
+        let mut row = self.payment_connection(&order)?;
+        let revision = row["revision"]
+            .as_u64()
+            .filter(|n| *n < 9_007_199_254_740_991)
+            .ok_or(Error::InvalidRecord)?;
+        row["revision"] = json!(revision + 1);
+        if row["state"] != "action_required" {
+            row["state"] = json!("verified");
+        }
+        row["updatedAt"] = json!(at);
+        row["lastVerifiedPaymentAt"] = json!(at);
+        let mut state = self.state.borrow_mut();
+        state["audits"].as_array_mut().ok_or(Error::InvalidRecord)?.push(json!({
+            "connectionId":connection,"at":at,"actorId":"payment-worker","action":"paypal.payment_verified"
+        }));
+        state["connections"][connection] = row;
+        Ok(())
+    }
     fn update(&self, kind: &str, row: &V) -> Result<()> {
         let id = row["id"].as_str().ok_or(Error::InvalidRecord)?;
         self.validate(row, id)?;
@@ -218,4 +269,37 @@ fn payment_connection_requires_current_checkout_and_merchant_scope() {
         assert_eq!(tx.payment_connection(&order), Err(Error::ForeignScope));
         tx.state.borrow_mut()["connections"]["app"][field] = old;
     }
+}
+
+#[test]
+fn merchant_verification_requires_stored_payment_and_pinned_connection() {
+    let payment = json!({"deploymentId":"tenant","ownerId":"owner","environment":"sandbox","id":"payment","connectionId":"app","merchantId":"seller","providerOrderId":"O-1","checkoutId":"order","updatedAt":"2025-01-01T00:00:00.000Z","state":"completed"});
+    let order = json!({"deploymentId":"tenant","ownerId":"owner","environment":"sandbox","id":"order","connectionId":"app","merchantId":"seller","providerOrderId":"O-1","state":"completed"});
+    let connection = json!({"deploymentId":"tenant","ownerId":"owner","environment":"sandbox","id":"app","state":"connected","credentialReference":"tenant/test","merchantId":"seller","revision":2});
+    let tx = Records {
+        deployment: "tenant",
+        state: RefCell::new(
+            json!({"records":{"payment":{"payment":payment},"checkout":{"order":order}},"connections":{"app":connection},"audits":[]}),
+        ),
+    };
+    let mut forged = payment.clone();
+    forged["merchantId"] = json!("foreign");
+    assert!(tx.record_verified_payment(&forged).is_err());
+    tx.state.borrow_mut()["connections"]["app"]["merchantId"] = json!("other");
+    assert!(tx.record_verified_payment(&payment).is_err());
+    assert_eq!(tx.state.borrow()["audits"], json!([]));
+    tx.state.borrow_mut()["connections"]["app"] = connection;
+    tx.record_verified_payment(&payment).unwrap();
+    assert_eq!(tx.state.borrow()["connections"]["app"]["revision"], 3);
+    assert_eq!(tx.state.borrow()["connections"]["app"]["state"], "verified");
+    assert_eq!(
+        tx.state.borrow()["audits"][0]["action"],
+        "paypal.payment_verified"
+    );
+    tx.state.borrow_mut()["connections"]["app"]["state"] = json!("action_required");
+    tx.record_verified_payment(&payment).unwrap();
+    assert_eq!(
+        tx.state.borrow()["connections"]["app"]["state"],
+        "action_required"
+    );
 }
