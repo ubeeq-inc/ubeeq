@@ -1,11 +1,30 @@
 //! Authenticate existing Commerce sessions without provisioning users.
 use super::*;
+mod password;
+/// Unsupported is only for providers without a receipt lookup.
+pub enum Receipt {
+    Unsupported,
+    Missing,
+    Found(V),
+}
 use subtle::ConstantTimeEq;
 use time::format_description::well_known::Rfc3339;
 
 /// Implement with the same tenant's current customer identity provider.
 /// Verify provider configuration on each current_identity call.
 pub trait SessionAuthority: Authority {
+    fn password_receipt(&mut self, _user: &str, _operation: &str) -> Result<Receipt> {
+        Ok(Receipt::Unsupported)
+    }
+    /// Run the callback under the current provider and profile authority.
+    fn with_password_authority<T>(
+        &mut self,
+        _user: &str,
+        _accept: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        Err(Error::PasswordRecoveryRequired)
+    }
+
     fn ordinary_customer(&mut self, user: &str) -> Result<bool>;
     fn current_identity(&mut self, user: &str) -> Result<Option<V>>;
 }
@@ -117,7 +136,11 @@ fn snapshot(
     Ok(Some((row, customer, member)))
 }
 
-fn verified(authority: &mut impl SessionAuthority, config: &Config<'_>, member: &V) -> Result<V> {
+fn identity_state(
+    authority: &mut impl SessionAuthority,
+    config: &Config<'_>,
+    member: &V,
+) -> Result<(V, bool)> {
     let user = string(&member["userId"])?;
     if member["provider"] == "local" && !member["passwordHash"].is_null() {
         return Err(Error::IdentityMigrationRequired);
@@ -145,11 +168,18 @@ fn verified(authority: &mut impl SessionAuthority, config: &Config<'_>, member: 
     {
         return Err(Error::StandardSignInRequired);
     }
+    let setup = identity["passwordSetupRequired"]
+        .as_bool()
+        .ok_or(Error::PasswordRecoveryRequired)?;
+    Ok((subject, setup))
+}
+
+fn verified(authority: &mut impl SessionAuthority, config: &Config<'_>, member: &V) -> Result<V> {
+    let (subject, setup) = identity_state(authority, config, member)?;
     let password = &member["customerAccountLifecycle"]["password"];
-    if !password.is_null() && password["phase"] != "complete"
+    if !password.is_null() && !password::settled(password)
         || !member["passwordSetupRequired"].is_boolean()
-        || !identity["passwordSetupRequired"].is_boolean()
-        || member["passwordSetupRequired"] != identity["passwordSetupRequired"]
+        || member["passwordSetupRequired"] != setup
     {
         return Err(Error::PasswordRecoveryRequired);
     }
@@ -158,18 +188,29 @@ fn verified(authority: &mut impl SessionAuthority, config: &Config<'_>, member: 
 
 /// Re-read the session and association after external authority checks.
 /// No Commerce write transaction crosses the identity provider boundary.
-pub fn resolve_auth(
-    repo: &mut impl Repository,
+pub fn resolve_auth<R: Repository>(
+    repo: &mut R,
     authority: &mut impl SessionAuthority,
     config: &Config<'_>,
     credential: &str,
     clock: impl Fn() -> OffsetDateTime,
-) -> Result<Option<V>> {
-    let Some(before) = repo.transaction(|tx| snapshot(tx, config, credential, clock()))? else {
+) -> Result<Option<V>>
+where
+    for<'a> R::Tx<'a>: Revocation,
+{
+    let Some(mut before) = repo.transaction(|tx| snapshot(tx, config, credential, clock()))? else {
         return Ok(None);
     };
+    let (_, setup) = identity_state(authority, config, &before.2)?;
+    let mutation = &before.2["customerAccountLifecycle"]["password"];
+    if (!mutation.is_null() && !password::settled(mutation))
+        || (before.2["passwordSetupRequired"] == true && !setup)
+    {
+        before.2 = password::recover(repo, authority, config, &before.2, setup, &clock)?;
+    } else if before.2["passwordSetupRequired"] != setup {
+        return Err(Error::PasswordRecoveryRequired);
+    }
     let member = &before.2;
-    verified(authority, config, member)?;
     check_profile(authority, string(&member["userId"])?)?;
     let subject = verified(authority, config, member)?;
     if repo

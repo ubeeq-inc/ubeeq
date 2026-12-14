@@ -97,9 +97,25 @@ The session parser accepts one nonempty ID and one nonempty secret separated
 by a single dot. All session operations reject trailing components, including
 empty ones. Session and customer records must belong to the same live owner.
 `IdentityMigrationRequired` and `PasswordRecoveryRequired` block access until
-provider state is reconciled. Password mutation recovery remains outstanding.
+provider state is reconciled.
+
+Session resolution recovers acknowledged password changes under the
+host's password authority. Local recovery requires a matching durable
+receipt. A provider without receipt lookup can use a recorded Cognito
+acknowledgement. A missing or conflicting receipt leaves an uncertain
+operation unresolved. Rust never resubmits a password during recovery.
+The applied receipt persists independently of completion. Completion
+uses a fresh member comparison and commits sibling session revocations
+in the same transaction. If a sibling initiated recovery, the final
+session check rejects that credential. Initial setup retains siblings.
+
+Hosts implementing `resolve_auth` must support transactional `Revocation`.
+The default authority hooks refuse recovery. Initiating a password change
+or password sign-in still requires separate provider support.
+
 For local credential exchange, `issue_local` requires a `LocalAuthority` that
 holds verified SDK session and password authority through the accepting
 write. Association preparation precedes the guard and can persist on failure.
 The adapter signs each session with the configured Commerce token key and
-persists only the secret hash. The caller must keep returned tokens private. A legacy local password hash requires explicit migration.
+persists only the secret hash. The caller must keep returned tokens private.
+A legacy local password hash requires explicit migration.
