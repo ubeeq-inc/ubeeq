@@ -208,3 +208,19 @@ the same deployment signer to reconstruct the secret. Ambiguous recovery
 returns the ordinary queued response without selecting an account.
 `context` requires a valid proof and host checks for both storefront scope
 and offer eligibility. It exposes only the public title and preserves the link.
+
+### Delivering proof mail
+
+`mail::run_next` claims one due login, purchase claim or verification message
+for five minutes. It rechecks the proof, ownership and lease before handing the
+message to the host. Expired, missing and consumed proofs require no send.
+The host must supply a trusted public base URL, the same deployment signer used
+to create the proof and a relay that durably deduplicates by `idempotencyKey`.
+Keep recipient addresses, messages and links out of logs.
+
+Return `Accepted` only on acknowledgement. A rejection records
+`mail_delivery_unavailable`. An uncertain response records
+`mail_delivery_unknown` in the existing job error field. Both retry with the
+same job ID and exponential backoff capped at 900 seconds. A stale worker cannot
+complete a replacement lease. The returned job ID indicates processing, while
+the persisted job state records the outcome.
