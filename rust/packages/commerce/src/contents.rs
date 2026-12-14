@@ -20,6 +20,14 @@ pub trait Catalogue {
     fn assets(&mut self, id: &str) -> Result<Vec<V>>;
     fn read_source(&mut self, asset: &V) -> Result<Vec<u8>>;
     fn put_private(&mut self, object: &V, body: &[u8]) -> Result<()>;
+
+    /// Return the immutable version accepted by storage. Content-addressed
+    /// catalogues retain their checksum version. Provider-versioned stores
+    /// must override this method and return the actual receipt on replay too.
+    fn put_private_version(&mut self, _asset_id: &str, object: &V, body: &[u8]) -> Result<String> {
+        self.put_private(object, body)?;
+        Ok(string(&object["versionId"])?.to_owned())
+    }
 }
 
 fn revision(row: &V) -> V {
@@ -251,8 +259,14 @@ pub fn prepare(store: &mut impl Catalogue, offer: &V) -> Result<Option<V>> {
     if offer["contentSourceRevision"] == revision {
         return Ok(None);
     }
-    let assets = stage(store, &images, |store, input, object, bytes| {
-        store.put_private(&object, &bytes)?;
+    let assets = stage(store, &images, |store, mut input, mut object, bytes| {
+        let version =
+            store.put_private_version(string(&input["source"]["assetId"])?, &object, &bytes)?;
+        if version.trim().is_empty() || version.trim() != version || version == "null" {
+            return Err(Error::Storage);
+        }
+        object["versionId"] = V::String(version);
+        input["objectId"] = V::String(object.to_string());
         Ok(input)
     })?;
     recheck(store, &roots, &images)?;

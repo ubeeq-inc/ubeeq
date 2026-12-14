@@ -303,6 +303,21 @@ impl contents::Catalogue for Images {
     fn read_source(&mut self, asset: &Value) -> CommerceResult<Vec<u8>> {
         Ok(asset["assetId"].as_str().unwrap().as_bytes().to_vec())
     }
+    fn put_private_version(
+        &mut self,
+        asset: &str,
+        object: &Value,
+        body: &[u8],
+    ) -> CommerceResult<String> {
+        let mut saved = object.clone();
+        match self.change {
+            Some("versioned") => saved["versionId"] = json!(format!("opaque+/{asset}")),
+            Some("unversioned") => saved["versionId"] = json!("null"),
+            _ => {}
+        }
+        self.put_private(&saved, body)?;
+        Ok(saved["versionId"].as_str().unwrap().into())
+    }
     fn put_private(&mut self, object: &Value, body: &[u8]) -> CommerceResult<()> {
         self.writes
             .push(json!([object, std::str::from_utf8(body).unwrap()]));
@@ -331,12 +346,19 @@ impl CollectionSource for Images {
 }
 #[test]
 fn image_refresh_and_private_writes_match_node() {
-    let f = Fixture::scenario("images");
+    compare_images("images", None);
+}
+#[test]
+fn provider_versions_match_node_in_persisted_assets_and_access() {
+    compare_images("versioned", Some("versioned"));
+}
+fn compare_images(mode: &str, change: Option<&'static str>) {
+    let f = Fixture::scenario(mode);
     let mut db = f.open();
     let mut images = Images {
         data: f.expected["catalogue"].clone(),
         writes: vec![],
-        change: None,
+        change,
     };
     for key in ["access", "repeated"] {
         let result = access_with_refresh(&mut db, "tenant", "member", now, &mut images).unwrap();
@@ -354,6 +376,7 @@ fn preparation_denials_and_stale_reads() {
     let f = Fixture::scenario("images");
     let offer = json!({"ownerId":"creator","collectionRoots":["collection"]});
     for (change, error, writes) in [
+        ("unversioned", Error::Storage, 1),
         ("creator", Error::CollectionUnavailable, 0),
         ("denied", Error::WorkUnavailable, 0),
         ("root", Error::StaleCollection, 3),

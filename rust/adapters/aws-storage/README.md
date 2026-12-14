@@ -111,3 +111,19 @@ The comparison checks both SDK signatures with synthetic credentials, verifies
 version selection and expiration, and exercises cell and path rejection.
 It makes no storage requests. Set `S3_DELIVERY_PARITY_RECEIPT` for a record
 of fixture, source and result hashes without the signed URLs.
+
+## Private collection images
+
+Use `AwsS3::put_collection_image` from a versioned collection catalogue.
+Supply the configured physical bucket, trusted cell and Creator scope, and
+the original asset ID. The logical bucket must match the cell. The writer
+recomputes the content digest and exact collection key before making a
+conditional write. A failed request triggers an inspection of the current
+object. Recovery requires matching SHA-256, byte count, content type,
+private metadata and a physical version ID.
+
+Return the version ID to Commerce before recording the asset. Keep durable
+write evidence across uncertain outcomes and failed catalogue checks.
+A failed inspection cannot establish absence. The host must enforce
+versioning, private access and immutable keys. The local SDK tests exercise
+a loopback server and do not qualify a live bucket.

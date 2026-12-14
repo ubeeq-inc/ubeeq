@@ -1,5 +1,6 @@
 //! Actual AWS SDK port. Clients and their credential/region/retry configuration
 //! are injected by the trusted host; no environment or credentials are read here.
+mod collection;
 use super::{Error, Head, Put, Result, S3};
 use aws_sdk_s3::{
     Client, error::ProvideErrorMetadata, presigning::PresigningConfig, primitives::ByteStream,

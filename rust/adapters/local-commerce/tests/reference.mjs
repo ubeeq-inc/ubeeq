@@ -123,7 +123,8 @@ const catalogue = {
   },
 };
 const writes = [];
-if (mode === "images") {
+const images = mode === "images" || mode === "versioned";
+if (images) {
   delete offer.billing;
   delete current.billing;
   current.collectionRoots = ["collection", "second"];
@@ -139,7 +140,12 @@ const prepareImages = collectionCommerceContents(
     readPublishingSource: async (a) => Buffer.from(a.assetId),
   },
   { tenantId: "tenant" },
-  { put: async ({ object, body }) => writes.push([object, body.toString()]) },
+  {
+    put: async ({ object, body }) => {
+      if (mode === "versioned") object.versionId = "opaque+/" + body.toString();
+      writes.push([object, body.toString()]);
+    },
+  },
   async () => true,
   async () => true,
 );
@@ -158,7 +164,7 @@ async function seed(file, run) {
               throw Error("unexpected scope");
           },
           prepareCollectionContents:
-            mode === "images" ? prepareImages : async () => next,
+            images ? prepareImages : async () => next,
         }
       : {}),
     tokenKey,
