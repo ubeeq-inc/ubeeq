@@ -4151,8 +4151,18 @@ impl IntegrationService {
             | JobState::AwaitingApproval
             | JobState::Scheduled
             | JobState::Queued
-            | JobState::RetryWait
-            | JobState::RequiresAction => JobState::Cancelled,
+            | JobState::RetryWait => JobState::Cancelled,
+            JobState::RequiresAction => {
+                if job.has_unreconciled_submission_attempt || job.receipt_id.is_some() {
+                    return Err(IntegrationError::conflict(
+                        "UNCERTAIN_REQUIRES_RECONCILE",
+                        "Cannot cancel a job with an unreconciled or receipted remote write; reconcile first",
+                        ctx.request_id.clone(),
+                        Some("reconcile".to_string()),
+                    ));
+                }
+                JobState::Cancelled
+            }
             JobState::Running => JobState::CancelRequested,
             other => {
                 return Err(IntegrationError::conflict(

@@ -2521,6 +2521,23 @@ async fn reg_11_verifying_requires_action_never_double_writes_and_recovers_via_r
         assert_eq!(retry_err.next_action.as_deref(), Some("reconcile"));
         assert_eq!(h.mock_provider.execute_calls(), before_exec + 1);
 
+        // cancel_job MUST also fail with 409 UNCERTAIN_REQUIRES_RECONCILE so accepted/unreconciled remote effects are never masked as Cancelled
+        let cancel_err = h
+            .service
+            .cancel_job(
+                &ctx,
+                &sub.job_id,
+                &format!("idem_r11_cancel_{idx}"),
+                &format!("\"rev:{}\"", t2.revision),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(cancel_err.http_status(), 409);
+        assert_eq!(cancel_err.code.as_str(), "UNCERTAIN_REQUIRES_RECONCILE");
+        assert_eq!(cancel_err.next_action.as_deref(), Some("reconcile"));
+        assert_eq!(h.mock_provider.execute_calls(), before_exec + 1);
+
         // Reconcile recovers to Succeeded without a second execute_step
         let rec = h
             .service
@@ -2610,6 +2627,35 @@ async fn reg_11_verifying_requires_action_never_double_writes_and_recovers_via_r
         .unwrap()
         .body;
     assert_eq!(retried.state, JobState::Queued);
+
+    // Pre-write RequiresAction (no receipt_id, !has_unreconciled_submission_attempt) still cancels cleanly to Cancelled
+    h.mock_provider
+        .push_execute(StepOutcome::ReconnectRequired {
+            reason_code: NonEmptyString::try_new("AUTH_REQUIRED").unwrap(),
+            message: "Token expired before write (cancel)".to_string(),
+            missing_scopes: vec![],
+        });
+    let sub_pre_cancel = submit_sample_job(&h, &ctx, &conn.id, "r11_pre_cancel").await;
+    let pre_cancel_t1 = h
+        .service
+        .process_job_tick(&ctx.scope, &sub_pre_cancel.job_id, "w_pre_cancel", 60)
+        .await
+        .unwrap();
+    assert_eq!(pre_cancel_t1.state, JobState::RequiresAction);
+    assert!(pre_cancel_t1.receipt_id.is_none());
+    let cancelled_pre = h
+        .service
+        .cancel_job(
+            &ctx,
+            &sub_pre_cancel.job_id,
+            "idem_r11_pre_cancel",
+            &format!("\"rev:{}\"", pre_cancel_t1.revision),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(cancelled_pre.status, 202);
+    assert_eq!(cancelled_pre.body.state, JobState::Cancelled);
 
     // Verifying self-loop preserves RemoteState::Processing
     h.mock_provider
@@ -3110,6 +3156,64 @@ fn reg_14_redaction_quoted_tokens_case_insensitive_keys_utf8_and_no_false_positi
         r#"\"access_token\":\"[REDACTED]\""#
     );
 
+    // JSON-serialized X-API-Key / API-Key / Authorization headers + escaped JSON + backslash-parity
+    assert_eq!(
+        redact_sensitive_text(r#"{"X-API-Key": "SECRET_XAPI_JSON"}"#),
+        r#"{"X-API-Key": "[REDACTED]"}"#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"{"API-Key": "SECRET_API_JSON"}"#),
+        r#"{"API-Key": "[REDACTED]"}"#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"{"x_api_key": "SECRET_XAPI_UNDER"}"#),
+        r#"{"x_api_key": "[REDACTED]"}"#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"{"Authorization": "Basic RAW_BASIC_SECRET"}"#),
+        r#"{"Authorization": "[REDACTED]"}"#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"{"Authorization": "Bearer SECRET_BEARER_JSON"}"#),
+        r#"{"Authorization": "[REDACTED]"}"#
+    );
+    assert_eq!(
+        redact_sensitive_text("Authorization: Bearer SECRET"),
+        "Authorization: Bearer [REDACTED]"
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"X-API-Key: "SECRET""#),
+        r#"X-API-Key: "[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"\"X-API-Key\":\"ESC_XAPI\""#),
+        r#"\"X-API-Key\":\"[REDACTED]\""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"\"Authorization\":\"Basic ESC_AUTH\""#),
+        r#"\"Authorization\":\"[REDACTED]\""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"\\"token":"SECRET_AFTER_BS""#),
+        r#"\\"token":"[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"\\\"token\":\"SECRET_ODD_BS\""#),
+        r#"\\\"token\":\"[REDACTED]\""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"\"token\":\"SECRET_END_BS\\\""#),
+        r#"\"token\":\"[REDACTED]\""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"\"token\":\"SECRET\\"MORE\""#),
+        r#"\"token\":\"[REDACTED]\""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"Bearer \"SECRET\\"MORE\""#),
+        r#"Bearer \"[REDACTED]\""#
+    );
+
     // UTF-8 safety + continuous scanning
     assert_eq!(
         redact_sensitive_text(r#"Bearer "é€🚀" and Bearer "SECOND_SECRET""#),
@@ -3240,6 +3344,30 @@ async fn reg_15_webhook_managed_app_collision_vs_rotated_secrets() {
             .unwrap()
             .is_none()
     );
+
+    // Unsigned HintRequiresAuthenticatedRead across >1 matching scoped connections emits CrossTenantAccessAttempt
+    let alerts_before = h.telemetry.alerts().len();
+    h.mock_provider.state.lock().unwrap().next_hint_only = true;
+    let hint_err = h
+        .service
+        .ingest_webhook(
+            TargetProviderSlug::Vimeo,
+            br#"{"hint":true}"#,
+            &[("x-delivery-id".to_string(), "del_hint_ambig".to_string())]
+                .into_iter()
+                .collect(),
+            Some("inst_1"),
+            false,
+        )
+        .await
+        .unwrap_err();
+    h.mock_provider.state.lock().unwrap().next_hint_only = false;
+    assert_eq!(hint_err.http_status(), 409);
+    assert_eq!(hint_err.code.as_str(), "AMBIGUOUS_INSTALLATION");
+    let new_alerts = &h.telemetry.alerts()[alerts_before..];
+    assert!(new_alerts.iter().any(|(kind, _, msg)| {
+        *kind == SecurityAlertKind::CrossTenantAccessAttempt && msg.contains("unsigned hint")
+    }));
 
     // Single connection with rotated secrets (conn.secret_ref has webhook_secret="wh_old" and client_secret="wh_new") succeeds!
     let ctx_rot = make_actor_ctx(ProductCode::Ub, "t_rotated", "cell-a", "c_rot", "act_rot");

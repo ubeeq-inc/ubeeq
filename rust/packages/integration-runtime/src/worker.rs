@@ -2113,6 +2113,11 @@ pub async fn ingest_webhook(
                     test_mode: hint_test_mode,
                 }) => {
                     if conns.len() > 1 {
+                        wctx.telemetry.emit_security_alert(
+                            SecurityAlertKind::CrossTenantAccessAttempt,
+                            &candidate.scope,
+                            "Ambiguous webhook installation matched multiple scoped connections for unsigned hint",
+                        );
                         return Err(IntegrationError::conflict(
                             "AMBIGUOUS_INSTALLATION",
                             "Multiple scoped connections share installation_id for unsigned hint",

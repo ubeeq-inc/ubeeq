@@ -305,13 +305,25 @@ fn redact_token_at(out: &mut String, tok_start: usize, unquoted_stop_colon: bool
                 && !matches!(first, ',' | '}' | ']' | ')' | ';')
                 && first != char::from(quote)
             {
-                // Find closing `\<quote>` on the same line
-                let esc_pat = if quote == b'"' { "\\\"" } else { "\\'" };
-                if let Some(rel_end) = out[inner_start..]
-                    .find(esc_pat)
-                    .filter(|&r| !out[inner_start..inner_start + r].contains(['\n', '\r']))
-                {
-                    let inner_end = inner_start + rel_end;
+                // Find closing `\<quote>` on the same line (odd preceding backslashes)
+                let qchar = char::from(quote);
+                let mut backslashes = 0usize;
+                let mut closing: Option<usize> = None;
+                for (rel, ch) in out[inner_start..].char_indices() {
+                    if ch == '\n' || ch == '\r' {
+                        break;
+                    }
+                    if ch == qchar && !backslashes.is_multiple_of(2) {
+                        closing = Some(inner_start + rel - 1);
+                        break;
+                    }
+                    if ch == '\\' {
+                        backslashes += 1;
+                    } else {
+                        backslashes = 0;
+                    }
+                }
+                if let Some(inner_end) = closing {
                     if inner_end > inner_start && &out[inner_start..inner_end] != "[REDACTED]" {
                         out.replace_range(inner_start..inner_end, "[REDACTED]");
                         return inner_start + "[REDACTED]".len() + 2;
@@ -579,6 +591,10 @@ pub fn redact_sensitive_text(input: &str) -> String {
         "oauth_token",
         "oauth_token_secret",
         "api_key",
+        "x-api-key",
+        "api-key",
+        "x_api_key",
+        "authorization",
         "webhook_secret",
         "credential_secret",
         "accessToken",
@@ -621,7 +637,13 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
         }) else {
             break;
         };
-        let escaped_key = pos >= 2 && bytes[pos - 2] == b'\\';
+        let mut preceding_backslashes = 0usize;
+        let mut bs_idx = pos - 1;
+        while bs_idx > 0 && bytes[bs_idx - 1] == b'\\' {
+            preceding_backslashes += 1;
+            bs_idx -= 1;
+        }
+        let escaped_key = !preceding_backslashes.is_multiple_of(2);
         let after_key = pos + f_bytes.len();
         let mut cursor = if escaped_key {
             if after_key + 1 < bytes.len()
@@ -655,13 +677,25 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
         if escaped_key {
             if result[cursor..].starts_with("\\\"") {
                 let val_start = cursor + 2;
-                if let Some(rel_end) = result[val_start..].find("\\\"") {
-                    let val_end = val_start + rel_end;
-                    if val_end > val_start && &result[val_start..val_end] != "[REDACTED]" {
-                        result.replace_range(val_start..val_end, "[REDACTED]");
+                let mut backslashes = 0usize;
+                let mut val_end = None;
+                for (rel, ch) in result[val_start..].char_indices() {
+                    if ch == '"' && !backslashes.is_multiple_of(2) {
+                        val_end = Some(val_start + rel - 1);
+                        break;
+                    }
+                    if ch == '\\' {
+                        backslashes += 1;
+                    } else {
+                        backslashes = 0;
+                    }
+                }
+                if let Some(end) = val_end {
+                    if end > val_start && &result[val_start..end] != "[REDACTED]" {
+                        result.replace_range(val_start..end, "[REDACTED]");
                         idx = val_start + "[REDACTED]".len() + 2;
                     } else {
-                        idx = val_end + 2;
+                        idx = end + 2;
                     }
                 } else {
                     break;
