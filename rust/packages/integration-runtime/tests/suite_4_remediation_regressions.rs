@@ -5588,3 +5588,377 @@ fn reg_20_redaction_unbalanced_quotes_single_quotes_newlines_and_linear_time() {
         );
     }
 }
+
+#[test]
+fn reg_21_redaction_r9_perf_auth_odd_bs_closing_bearer_and_blocker_idempotency() {
+    use serde_json::Value;
+    use std::time::{Duration, Instant};
+    use ubeeq_integration_runtime::crypto::redact_sensitive_text;
+
+    // 1. R9-PERF-04..08: O(N) performance (< 250 ms in dev/test builds) for Case B & Case A
+    let perf_04 = "Bearer \\\\\\\"a}".repeat(25_000);
+    let t04 = Instant::now();
+    let out04 = redact_sensitive_text(&perf_04);
+    let e04 = t04.elapsed();
+    assert_eq!(redact_sensitive_text(&out04), out04);
+    assert!(e04 < Duration::from_millis(250), "R9-PERF-04 took {e04:?}");
+
+    let perf_05 = "token=\\\\\\\"a;".repeat(25_000);
+    let t05 = Instant::now();
+    let out05 = redact_sensitive_text(&perf_05);
+    let e05 = t05.elapsed();
+    assert_eq!(redact_sensitive_text(&out05), out05);
+    assert!(e05 < Duration::from_millis(250), "R9-PERF-05 took {e05:?}");
+
+    let perf_06 = "Authorization: \\\\\\\"a}".repeat(15_000);
+    let t06 = Instant::now();
+    let out06 = redact_sensitive_text(&perf_06);
+    let e06 = t06.elapsed();
+    assert_eq!(redact_sensitive_text(&out06), out06);
+    assert!(e06 < Duration::from_millis(250), "R9-PERF-06 took {e06:?}");
+
+    let perf_07 = "Bearer \"a}".repeat(25_000);
+    let t07 = Instant::now();
+    let out07 = redact_sensitive_text(&perf_07);
+    let e07 = t07.elapsed();
+    assert_eq!(redact_sensitive_text(&out07), out07);
+    assert!(e07 < Duration::from_millis(250), "R9-PERF-07 took {e07:?}");
+
+    let perf_08 = "token=\"a;".repeat(25_000);
+    let t08 = Instant::now();
+    let out08 = redact_sensitive_text(&perf_08);
+    let e08 = t08.elapsed();
+    assert_eq!(redact_sensitive_text(&out08), out08);
+    assert!(e08 < Duration::from_millis(250), "R9-PERF-08 took {e08:?}");
+
+    // 2. ADV_UNBAL_AUTH_*: Unbalanced quote before Authorization: Basic|Token / authorization=Basic|Token
+    for (id, input, expected, is_json, secret) in [
+        (
+            "ADV_UNBAL_AUTH_BASIC_DQ",
+            r#"err="unclosed, Authorization: Basic "SECRET_ADV1""#,
+            r#"err="unclosed, Authorization: Basic "[REDACTED]""#,
+            false,
+            "SECRET_ADV1",
+        ),
+        (
+            "ADV_UNBAL_AUTH_TOKEN_DQ",
+            r#"err="unclosed, Authorization: Token "SECRET_ADV2""#,
+            r#"err="unclosed, Authorization: Token "[REDACTED]""#,
+            false,
+            "SECRET_ADV2",
+        ),
+        (
+            "ADV_UNBAL_AUTH_EQ_BASIC_DQ",
+            r#"err="unclosed, authorization=Basic "SECRET_ADV3""#,
+            r#"err="unclosed, authorization=Basic "[REDACTED]""#,
+            false,
+            "SECRET_ADV3",
+        ),
+        (
+            "ADV_UNBAL_AUTH_EQ_TOKEN_DQ",
+            r#"err="unclosed, authorization=Token "SECRET_ADV4""#,
+            r#"err="unclosed, authorization=Token "[REDACTED]""#,
+            false,
+            "SECRET_ADV4",
+        ),
+        (
+            "ADV_UNBAL_ESC_AUTH_BASIC",
+            r#"err=\"unclosed, Authorization: Basic \"SECRET_ADV5\""#,
+            r#"err=\"unclosed, Authorization: Basic \"[REDACTED]\""#,
+            false,
+            "SECRET_ADV5",
+        ),
+        (
+            "ADV_UNBAL_SQ_AUTH_BASIC",
+            r#"err='unclosed, Authorization: Basic 'SECRET_ADV6'"#,
+            r#"err='unclosed, Authorization: Basic '[REDACTED]'"#,
+            false,
+            "SECRET_ADV6",
+        ),
+        (
+            "ADV_UNBAL_AUTH_BASIC_D2",
+            r#"{"msg": "err=\"unclosed, Authorization: Basic \"SECRET_ADV7\""}"#,
+            r#"{"msg": "err=\"unclosed, Authorization: Basic \"[REDACTED]\""}"#,
+            true,
+            "SECRET_ADV7",
+        ),
+        (
+            "ADV_UNBAL_AUTH_MULTISPACE",
+            r#"err="unclosed, Authorization:     Basic "SECRET_ADV8""#,
+            r#"err="unclosed, Authorization:     Basic "[REDACTED]""#,
+            false,
+            "SECRET_ADV8",
+        ),
+        (
+            "ADV_UNBAL_AUTH_NOSPACE",
+            r#"err="unclosed, Authorization:Basic "SECRET_ADV9_NS""#,
+            r#"err="unclosed, Authorization:Basic "[REDACTED]""#,
+            false,
+            "SECRET_ADV9_NS",
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(out, expected, "id={id}");
+        assert!(!out.contains(secret), "id={id} leaked {secret}");
+        if is_json {
+            assert!(
+                serde_json::from_str::<Value>(&out).is_ok(),
+                "id={id} invalid JSON: {out}"
+            );
+        }
+        assert_eq!(redact_sensitive_text(&out), out, "id={id} not idempotent");
+    }
+
+    // Benign prose ending in `basic` or `token` after unbalanced quote remains untouched
+    for benign in [
+        r#"err="unclosed, this is basic "info""#,
+        r#"err="unclosed, invalid token "info""#,
+        r#"err="unclosed, foo_authorization: basic "info""#,
+    ] {
+        let out = redact_sensitive_text(benign);
+        assert_eq!(out, benign, "benign mutated: {benign}");
+        assert_eq!(redact_sensitive_text(&out), out);
+    }
+
+    // 3. Odd-backslash (1, 3, 5) values on `"` and `'` under JSON & bare-escaped sensitive keys
+    for (id, input, secret) in [
+        (
+            "ADV_JSON_ESC1_DQ",
+            r#"{"token": \"SECRET_BS1_DQ\"}"#,
+            "SECRET_BS1_DQ",
+        ),
+        (
+            "ADV_JSON_ESC3_VAL_3BS",
+            r#"{"token": \\\"SECRET_ADV9\\\"}"#,
+            "SECRET_ADV9",
+        ),
+        (
+            "ADV_JSON_ESC5_DQ",
+            r#"{"token": \\\\\"SECRET_BS5_DQ\\\\\"}"#,
+            "SECRET_BS5_DQ",
+        ),
+        (
+            "ADV_JSON_ESC1_SQ",
+            r#"{"token": \'SECRET_BS1_SQ\'}"#,
+            "SECRET_BS1_SQ",
+        ),
+        (
+            "ADV_JSON_ESC3_SQ",
+            r#"{"token": \\\'SECRET_BS3_SQ\\\'}"#,
+            "SECRET_BS3_SQ",
+        ),
+        (
+            "ADV_JSON_ESC5_SQ",
+            r#"{"token": \\\\\'SECRET_BS5_SQ\\\\\'}"#,
+            "SECRET_BS5_SQ",
+        ),
+        (
+            "ADV_BARE_ESC1_DQ",
+            r#"\"token\": \"SECRET_BARE_1DQ\""#,
+            "SECRET_BARE_1DQ",
+        ),
+        (
+            "ADV_BARE_ESC3_VAL_3BS",
+            r#"\"token\": \\\"SECRET_ADV10\\\""#,
+            "SECRET_ADV10",
+        ),
+        (
+            "ADV_BARE_ESC5_DQ",
+            r#"\"token\": \\\\\"SECRET_BARE_5DQ\\\\\""#,
+            "SECRET_BARE_5DQ",
+        ),
+        (
+            "ADV_BARE_ESC1_SQ",
+            r#"\'token\': \'SECRET_BARE_1SQ\'"#,
+            "SECRET_BARE_1SQ",
+        ),
+        (
+            "ADV_BARE_ESC3_SQ",
+            r#"\'token\': \\\'SECRET_BARE_3SQ\\\'"#,
+            "SECRET_BARE_3SQ",
+        ),
+        (
+            "ADV_BARE_ESC5_SQ",
+            r#"\'token\': \\\\\'SECRET_BARE_5SQ\\\\\'"#,
+            "SECRET_BARE_5SQ",
+        ),
+        (
+            "ADV_SQ_KEY_ESC3_SQ",
+            r#"{'token': \\\'SECRET_SQ_3SQ\\\'}"#,
+            "SECRET_SQ_3SQ",
+        ),
+        (
+            "ADV_JSON_D2_ESC3",
+            r#"{"log": "{\\\"token\\\": \\\\\\\"SECRET_D2_3BS\\\\\\\"}"}"#,
+            "SECRET_D2_3BS",
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert!(!out.contains(secret), "id={id} leaked {secret} in {out}");
+        assert!(
+            out.contains("[REDACTED]"),
+            "id={id} missing [REDACTED]: {out}"
+        );
+        assert_eq!(redact_sensitive_text(&out), out, "id={id} not idempotent");
+    }
+
+    // 4. Closing-quote Bearer / MIN_2747 + space-before-Bearer + single-quote variants
+    for (id, input, leaked) in [
+        (
+            "MIN_2747",
+            "\"\\u0027v1.a.b.c'X-API-Key:Bearer \"n",
+            &["a.b.c"][..],
+        ),
+        (
+            "MIN_2747_SPACE",
+            "\"\\u0027v1.a.b.c'X-API-Key: Bearer \"n",
+            &["a.b.c"][..],
+        ),
+        (
+            "MIN_2747_BEARER",
+            "\"\\u0027v1.a.b.c' Bearer \"SECRET_TAIL",
+            &["a.b.c", "SECRET_TAIL"][..],
+        ),
+        (
+            "MIN_2747_AUTH_BEARER",
+            "\"\\u0027v1.a.b.c' Authorization: Bearer \"SECRET_TAIL",
+            &["a.b.c", "SECRET_TAIL"][..],
+        ),
+        (
+            "MIN_2747_TOKEN_EQ",
+            "\"\\u0027v1.a.b.c' token=\"SECRET_TAIL",
+            &["a.b.c", "SECRET_TAIL"][..],
+        ),
+        (
+            "MIN_2747_SQ_COLON",
+            r#"'\'v1.a.b.c X-API-Key:Bearer 'n"#,
+            &["a.b.c"][..],
+        ),
+        (
+            "MIN_2747_SQ_SPACE",
+            r#"'\'v1.a.b.c X-API-Key: Bearer 'n"#,
+            &["a.b.c"][..],
+        ),
+        (
+            "MIN_2747_SQ_BEARER",
+            r#"'\'v1.a.b.c Bearer 'SECRET_TAIL"#,
+            &["a.b.c", "SECRET_TAIL"][..],
+        ),
+        (
+            "FUZZ_SOUP_2747",
+            ":\"\\u+074access_tokenBearer err=\\\"unclosed, token\\uD83D\\uDE80[REDACTED]\\uZZZZmy-api-key\\'\\\\éToken 中&}access_token\\u0027v1.aaaa.bbbb.cccc\\\\'X-API-Key: )Bearer \"€Authorization: \r",
+            &["aaaa.bbbb.cccc"][..],
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        for s in leaked {
+            assert!(!out.contains(s), "id={id} leaked {s} in {out}");
+        }
+        assert_eq!(
+            redact_sensitive_text(&out),
+            out,
+            "id={id} not idempotent:\nin={input:?}\nout={out:?}"
+        );
+    }
+
+    // 5. Blocker-deletion idempotency (MIN_5015, MIN_5388, nested)
+    for (id, input) in [
+        ("MIN_5015", r#"\"authorization={'\""#),
+        ("MIN_5388", r#"\\\'X-API-Key:{\\\'\'"#),
+        ("MIN_5015_D2", r#"{"log": "\\\"authorization={'\\\""}"#),
+        ("MIN_5388_D2", r#"{"log": "\\\\\\'X-API-Key:{\\\\\\'\\'"}"#),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(
+            redact_sensitive_text(&out),
+            out,
+            "id={id} not idempotent:\nin={input:?}\nout={out:?}"
+        );
+    }
+
+    // 6. X1 & X3 minor cleanups
+    let x1_out = redact_sensitive_text(r#"err="unclosed, {"my token": "ok", "token": "SECRET_2"}"#);
+    assert_eq!(
+        x1_out,
+        r#"err="unclosed, {"my token": "ok", "token": "[REDACTED]"}"#
+    );
+    assert_eq!(redact_sensitive_text(&x1_out), x1_out);
+
+    let x3_out = redact_sensitive_text("\"access_token=SECRET_1\"\n: x");
+    assert_eq!(x3_out, "\"access_token=[REDACTED]\"\n: x");
+    assert_eq!(redact_sensitive_text(&x3_out), x3_out);
+
+    // 7. Deterministic SplitMix64 soup fuzzing (5,000 iterations, INV-2 & INV-3)
+    fn next_u64_r21(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    const SOUP_TOKENS: &[&str] = &[
+        "€",
+        "中",
+        "é",
+        "🚀",
+        "\\",
+        "\\\\",
+        "\\\\\\",
+        "\"",
+        "\\\"",
+        "\\\\\"",
+        "\\\\\\\"",
+        "'",
+        "\\'",
+        "\\\\\\'",
+        "\\u0022",
+        "\\u0027",
+        "\\u005c",
+        "\\u0074",
+        "\\uD83D\\uDE80",
+        "\\uD800",
+        "\\u+074",
+        "\n",
+        "\r",
+        "\\n",
+        " ",
+        "\t",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+        ";",
+        "&",
+        "=",
+        "Bearer ",
+        "Authorization: ",
+        "authorization=",
+        "Basic ",
+        "Token ",
+        "X-API-Key: ",
+        "access_token",
+        "token",
+        "v1.aaaa.bbbb.cccc",
+        "[REDACTED]",
+        "SECRET_FUZZ",
+        "n",
+    ];
+    let mut seed = 0x5EED_9E21_2026_0001u64;
+    for iter in 0..5_000 {
+        let len = 4 + (next_u64_r21(&mut seed) % 28) as usize;
+        let mut sample = String::new();
+        for _ in 0..len {
+            let idx = (next_u64_r21(&mut seed) as usize) % SOUP_TOKENS.len();
+            sample.push_str(SOUP_TOKENS[idx]);
+        }
+        let y = redact_sensitive_text(&sample);
+        assert_eq!(
+            redact_sensitive_text(&y),
+            y,
+            "reg_21 soup iter {iter} not idempotent:\nx={sample:?}\ny={y:?}"
+        );
+    }
+}

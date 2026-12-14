@@ -652,9 +652,97 @@ struct BareLineCache {
     sq: BareCloserCursor,
     blocker_dq: BareBlockerCursor,
     blocker_sq: BareBlockerCursor,
+    dq_fail_until: usize,
+    sq_fail_until: usize,
+    bare_dq_fail_until: usize,
+    bare_sq_fail_until: usize,
 }
 
 impl BareLineCache {
+    fn find_closed_quote_cached(
+        &mut self,
+        s: &str,
+        inner_start: usize,
+        q: u8,
+        allow_newlines: bool,
+    ) -> Option<usize> {
+        let fail_until = if q == b'"' {
+            &mut self.dq_fail_until
+        } else {
+            &mut self.sq_fail_until
+        };
+        if inner_start < *fail_until {
+            return None;
+        }
+        let res = find_closed_quote_end(s, inner_start, q, allow_newlines);
+        if res.is_none() {
+            *fail_until = if allow_newlines {
+                s.len()
+            } else {
+                s[inner_start..]
+                    .find(['\n', '\r'])
+                    .map_or(s.len(), |r| inner_start + r)
+            };
+        }
+        res
+    }
+
+    fn note_cross_newline_quote_reject(
+        &mut self,
+        s: &str,
+        inner_start: usize,
+        v_end: usize,
+        q: u8,
+    ) {
+        if let Some(rel) = s[inner_start..v_end].rfind(['\n', '\r']) {
+            let fail_until = if q == b'"' {
+                &mut self.dq_fail_until
+            } else {
+                &mut self.sq_fail_until
+            };
+            *fail_until = (*fail_until).max(inner_start + rel + 1);
+        }
+    }
+
+    fn find_closed_bare_escaped_cached(
+        &mut self,
+        s: &str,
+        inner_start: usize,
+        q: u8,
+        allow_newlines: bool,
+    ) -> Option<usize> {
+        let fail_until = if q == b'"' {
+            &mut self.bare_dq_fail_until
+        } else {
+            &mut self.bare_sq_fail_until
+        };
+        if inner_start < *fail_until {
+            return None;
+        }
+        let res = find_closed_bare_escaped_end(s, inner_start, q, allow_newlines);
+        if res.is_none() {
+            *fail_until = if allow_newlines {
+                s.len()
+            } else {
+                s[inner_start..]
+                    .find(['\n', '\r'])
+                    .map_or(s.len(), |r| inner_start + r)
+            };
+        }
+        res
+    }
+
+    fn note_cross_newline_bare_reject(&mut self, s: &str, inner_start: usize, v_end: usize, q: u8) {
+        if let Some(rel) = s[inner_start..v_end].rfind(['\n', '\r']) {
+            let fail_until = if q == b'"' {
+                &mut self.bare_dq_fail_until
+            } else {
+                &mut self.bare_sq_fail_until
+            };
+            *fail_until = (*fail_until).max(inner_start + rel + 1);
+        }
+    }
+
     fn next_strict_closer(
         &mut self,
         s: &str,
@@ -758,6 +846,13 @@ impl BareLineCache {
     }
 }
 
+fn prev_non_json_ws_char(s: &str, pos: usize) -> Option<char> {
+    s[..pos]
+        .trim_end_matches([' ', '\t', '\n', '\r'])
+        .chars()
+        .next_back()
+}
+
 fn is_bare_key_colon_at(s: &str, bs_pos: usize, q: u8, line_end: usize) -> bool {
     let bytes = s.as_bytes();
     if bytes.get(bs_pos) != Some(&b'\\') || bytes.get(bs_pos + 1) != Some(&q) {
@@ -799,7 +894,9 @@ fn is_bare_key_colon_at(s: &str, bs_pos: usize, q: u8, line_end: usize) -> bool 
     } else {
         unescape_single_with_spans(&s[key_start..key_end])
     };
-    !key_unesc.is_empty() && !key_unesc.chars().any(char::is_whitespace)
+    !key_unesc.is_empty()
+        && (!key_unesc.chars().any(char::is_whitespace)
+            || prev_non_json_ws_char(s, bs_pos) == Some('{'))
 }
 
 fn starts_with_bare_escaped_key_colon(s: &str, bs_pos: usize) -> bool {
@@ -846,14 +943,16 @@ fn starts_with_quoted_key_colon(s: &str, quote_pos: usize, q: u8) -> bool {
     } else {
         unescape_single_with_spans(&s[key_start..key_end])
     };
-    !key_unesc.is_empty() && !key_unesc.chars().any(char::is_whitespace)
+    !key_unesc.is_empty()
+        && (!key_unesc.chars().any(char::is_whitespace)
+            || prev_non_json_ws_char(s, quote_pos) == Some('{'))
 }
 
-fn has_inline_secret_prefix_before_open_quote(
+fn find_inline_secret_prefix_before_open_quote(
     s: &str,
     inner_start: usize,
     open_quote_pos: usize,
-) -> bool {
+) -> Option<usize> {
     let bytes = s.as_bytes();
     let after_pos = if bytes.get(open_quote_pos) == Some(&b'\\') {
         open_quote_pos + 2
@@ -867,66 +966,130 @@ fn has_inline_secret_prefix_before_open_quote(
             !c.is_whitespace() && !matches!(c, ',' | '}' | ']' | ')' | ';' | '&' | '"' | '\'')
         });
     if !next_ok || open_quote_pos <= inner_start {
-        return false;
+        return None;
     }
     let span = &s[inner_start..open_quote_pos];
     let trimmed = span.trim_end_matches([' ', '\t']);
     if trimmed.is_empty() {
-        return false;
+        return None;
     }
     let had_horiz_ws = trimmed.len() < span.len();
-    let tail_start = trimmed.len().saturating_sub(24);
-    let mut check_start = inner_start + tail_start;
-    while !s.is_char_boundary(check_start) {
-        check_start += 1;
-    }
-    let tail = &s[check_start..inner_start + trimmed.len()];
-    let tail_abs_offset = check_start;
+    let trimmed_abs_end = inner_start + trimmed.len();
 
-    let check_boundary = |rel_start: usize| -> bool {
-        let abs = tail_abs_offset + rel_start;
-        prev_char(s, abs).is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
+    let check_boundary = |abs_start: usize| -> bool {
+        prev_char(s, abs_start).is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
+    };
+    let check_auth_colon_boundary = |abs_start: usize| -> bool {
+        prev_char(s, abs_start).is_none_or(|c| !c.is_alphanumeric() && c != '_')
+    };
+
+    let match_auth_prefix_before_scheme = |scheme_abs_start: usize| -> Option<usize> {
+        let before_scheme = &s[inner_start..scheme_abs_start];
+        if before_scheme.len() >= 14 {
+            let eq_abs = scheme_abs_start - 14;
+            if s.get(eq_abs..scheme_abs_start)
+                .is_some_and(|sub| sub.eq_ignore_ascii_case("authorization="))
+                && check_boundary(eq_abs)
+            {
+                return Some(eq_abs);
+            }
+        }
+        let before_ws = before_scheme.trim_end_matches([' ', '\t']);
+        if before_ws.len() >= 14 {
+            let colon_abs = inner_start + before_ws.len() - 14;
+            if s.get(colon_abs..inner_start + before_ws.len())
+                .is_some_and(|sub| sub.eq_ignore_ascii_case("authorization:"))
+                && check_auth_colon_boundary(colon_abs)
+            {
+                return Some(colon_abs);
+            }
+        }
+        None
     };
 
     if trimmed.ends_with(':') {
         for hdr in ["authorization:", "x-api-key:", "api-key:"] {
-            if let Some(rel) = tail.len().checked_sub(hdr.len())
-                && tail
-                    .get(rel..)
+            if trimmed.len() >= hdr.len() {
+                let abs_start = trimmed_abs_end - hdr.len();
+                if s.get(abs_start..trimmed_abs_end)
                     .is_some_and(|sub| sub.eq_ignore_ascii_case(hdr))
-                && check_boundary(rel)
-            {
-                return true;
+                    && if hdr == "authorization:" {
+                        check_auth_colon_boundary(abs_start)
+                    } else {
+                        check_boundary(abs_start)
+                    }
+                {
+                    return Some(abs_start);
+                }
             }
         }
-        return false;
+        return None;
     }
 
     if trimmed.ends_with('=') {
-        let without_eq = &tail[..tail.len() - 1];
+        let without_eq_end = trimmed_abs_end - 1;
+        let without_eq_len = trimmed.len() - 1;
         for field in SENSITIVE_FIELDS {
-            if let Some(rel) = without_eq.len().checked_sub(field.len())
-                && without_eq
-                    .get(rel..)
+            if without_eq_len >= field.len() {
+                let abs_start = without_eq_end - field.len();
+                if s.get(abs_start..without_eq_end)
                     .is_some_and(|sub| sub.eq_ignore_ascii_case(field))
-                && check_boundary(rel)
-            {
-                return true;
+                    && check_boundary(abs_start)
+                {
+                    return Some(abs_start);
+                }
             }
         }
-        return false;
+        return None;
     }
 
-    if had_horiz_ws
-        && let Some(rel) = tail.len().checked_sub(6)
-        && tail
-            .get(rel..)
-            .is_some_and(|sub| sub.eq_ignore_ascii_case("bearer"))
-        && check_boundary(rel)
-    {
-        return true;
+    if !had_horiz_ws {
+        return None;
     }
-    false
+
+    for scheme in ["basic", "token"] {
+        if trimmed.len() >= scheme.len() {
+            let scheme_abs = trimmed_abs_end - scheme.len();
+            if s.get(scheme_abs..trimmed_abs_end)
+                .is_some_and(|sub| sub.eq_ignore_ascii_case(scheme))
+                && let Some(auth_abs) = match_auth_prefix_before_scheme(scheme_abs)
+            {
+                return Some(auth_abs);
+            }
+        }
+    }
+
+    if trimmed.len() >= 6 {
+        let bearer_abs = trimmed_abs_end - 6;
+        if s.get(bearer_abs..trimmed_abs_end)
+            .is_some_and(|sub| sub.eq_ignore_ascii_case("bearer"))
+        {
+            if let Some(auth_abs) = match_auth_prefix_before_scheme(bearer_abs) {
+                return Some(auth_abs);
+            }
+            if prev_char(s, bearer_abs).is_some_and(|c| c == ':' || c == '=') {
+                return None;
+            }
+            let before_ws = s[inner_start..bearer_abs].trim_end_matches([' ', '\t']);
+            let before_ws_end = inner_start + before_ws.len();
+            for hdr in ["x-api-key:", "api-key:"] {
+                if before_ws.len() >= hdr.len() {
+                    let hdr_abs = before_ws_end - hdr.len();
+                    if s.get(hdr_abs..before_ws_end)
+                        .is_some_and(|sub| sub.eq_ignore_ascii_case(hdr))
+                        && check_boundary(hdr_abs)
+                    {
+                        return None;
+                    }
+                }
+            }
+            if check_boundary(bearer_abs) {
+                return Some(bearer_abs);
+            }
+        }
+    }
+
+    None
 }
 
 fn find_truncation_end_skipping_redacted<F>(s: &str, start: usize, is_stop: F) -> usize
@@ -980,8 +1143,16 @@ fn find_unquoted_token_end(s: &str, start: usize, mode: ScanMode) -> usize {
     let mut backslashes = 0usize;
     while cursor < s.len() {
         if s[cursor..].starts_with("[REDACTED]") {
+            let at_start = cursor == start;
             cursor += "[REDACTED]".len();
             backslashes = 0;
+            if at_start
+                && s[cursor..]
+                    .trim_start_matches('\\')
+                    .starts_with(['"', '\''])
+            {
+                return cursor;
+            }
             continue;
         }
         let ch = s[cursor..].chars().next().unwrap();
@@ -1036,6 +1207,7 @@ fn redact_token_at_span(
     tok_start: usize,
     mode: ScanMode,
     quoted_kv_delims: bool,
+    cache: &mut BareLineCache,
     edits: &mut Vec<TextEdit>,
 ) -> usize {
     if tok_start >= s.len() {
@@ -1061,12 +1233,13 @@ fn redact_token_at_span(
                 && first != qchar
             {
                 let mut closing =
-                    find_closed_bare_escaped_end(s, inner_start, quote, allow_newlines);
+                    cache.find_closed_bare_escaped_cached(s, inner_start, quote, allow_newlines);
                 if let Some(v_end) = closing
                     && allow_newlines
                     && s[inner_start..v_end].contains(['\n', '\r'])
                     && starts_with_bare_escaped_key_colon(s, v_end)
                 {
+                    cache.note_cross_newline_bare_reject(s, inner_start, v_end, quote);
                     closing = None;
                 }
                 if let Some(inner_end) = closing {
@@ -1096,12 +1269,13 @@ fn redact_token_at_span(
                 inner_start
             };
         }
-        let mut closing = find_closed_quote_end(s, inner_start, q, allow_newlines);
+        let mut closing = cache.find_closed_quote_cached(s, inner_start, q, allow_newlines);
         if let Some(v_end) = closing
             && allow_newlines
             && s[inner_start..v_end].contains(['\n', '\r'])
             && starts_with_quoted_key_colon(s, v_end, q)
         {
+            cache.note_cross_newline_quote_reject(s, inner_start, v_end, q);
             closing = None;
         }
         if let Some(inner_end) = closing {
@@ -1240,7 +1414,12 @@ fn find_colon_after_key(
         } else {
             unescape_single_with_spans(inner)
         };
-        if !k.is_empty() && !k.chars().any(char::is_whitespace) {
+        if !k.is_empty()
+            && !k.chars().any(char::is_whitespace)
+            && !k.contains('=')
+            && !k.contains(':')
+            && !k.starts_with("v1.")
+        {
             return Some((json_ws, k.into_owned()));
         }
     }
@@ -1251,17 +1430,19 @@ fn redact_sensitive_quoted_value(
     input: &str,
     val_start: usize,
     mode: ScanMode,
+    cache: &mut BareLineCache,
     edits: &mut Vec<TextEdit>,
 ) -> usize {
     let allow_newlines = mode != ScanMode::TopLevel;
     let q_val = input.as_bytes()[val_start];
     let v_inner = val_start + 1;
-    let mut closing = find_closed_quote_end(input, v_inner, q_val, allow_newlines);
+    let mut closing = cache.find_closed_quote_cached(input, v_inner, q_val, allow_newlines);
     if let Some(v_end) = closing
         && allow_newlines
         && input[v_inner..v_end].contains(['\n', '\r'])
         && starts_with_quoted_key_colon(input, v_end, q_val)
     {
+        cache.note_cross_newline_quote_reject(input, v_inner, v_end, q_val);
         closing = None;
     }
     if let Some(v_end) = closing {
@@ -1287,18 +1468,21 @@ fn redact_sensitive_quoted_value(
 fn redact_sensitive_bare_escaped_value(
     input: &str,
     val_start: usize,
+    bs: usize,
     mode: ScanMode,
+    cache: &mut BareLineCache,
     edits: &mut Vec<TextEdit>,
 ) -> usize {
     let allow_newlines = mode != ScanMode::TopLevel;
-    let q_val = input.as_bytes()[val_start + 1];
-    let v_inner = val_start + 2;
-    let mut closing = find_closed_bare_escaped_end(input, v_inner, q_val, allow_newlines);
+    let q_val = input.as_bytes()[val_start + bs];
+    let v_inner = val_start + bs + 1;
+    let mut closing = cache.find_closed_bare_escaped_cached(input, v_inner, q_val, allow_newlines);
     if let Some(v_end) = closing
         && allow_newlines
         && input[v_inner..v_end].contains(['\n', '\r'])
         && starts_with_bare_escaped_key_colon(input, v_end)
     {
+        cache.note_cross_newline_bare_reject(input, v_inner, v_end, q_val);
         closing = None;
     }
     if let Some(v_end) = closing {
@@ -1316,8 +1500,6 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
     let allow_newlines = mode != ScanMode::TopLevel;
     let mut pos = 0usize;
     let mut bare_cache = BareLineCache::default();
-    let mut double_fail_until = 0usize;
-    let mut single_fail_until = 0usize;
 
     while pos < input.len() {
         let b = bytes[pos];
@@ -1352,17 +1534,30 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                             continue;
                         }
                         if is_sensitive_field(&key_unesc) {
-                            if bytes.get(val_start) == Some(&b'\\')
-                                && matches!(bytes.get(val_start + 1), Some(b'"' | b'\''))
+                            let bs = bytes[val_start..]
+                                .iter()
+                                .take_while(|&&b| b == b'\\')
+                                .count();
+                            if !bs.is_multiple_of(2)
+                                && matches!(bytes.get(val_start + bs), Some(b'"' | b'\''))
                             {
                                 pos = redact_sensitive_bare_escaped_value(
-                                    input, val_start, mode, &mut edits,
+                                    input,
+                                    val_start,
+                                    bs,
+                                    mode,
+                                    &mut bare_cache,
+                                    &mut edits,
                                 );
                                 continue;
                             }
                             if matches!(bytes.get(val_start), Some(b'"' | b'\'')) {
                                 pos = redact_sensitive_quoted_value(
-                                    input, val_start, mode, &mut edits,
+                                    input,
+                                    val_start,
+                                    mode,
+                                    &mut bare_cache,
+                                    &mut edits,
                                 );
                                 continue;
                             }
@@ -1414,14 +1609,40 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                     }
                     // Standalone bare `\"...\"` or `\'...\'` without `:`: reject if blocked or opening key/secret
                     let blocker = bare_cache.next_blocker(input, inner_start, q, allow_newlines);
-                    if inner_end < blocker
-                        && !reject_standalone
-                        && !has_inline_secret_prefix_before_open_quote(
-                            input,
-                            inner_start,
-                            inner_end,
-                        )
-                    {
+                    if inner_end < blocker {
+                        let scan_prefix_end = if reject_standalone {
+                            Some(inner_end)
+                        } else {
+                            find_inline_secret_prefix_before_open_quote(
+                                input,
+                                inner_start,
+                                inner_end,
+                            )
+                        };
+                        if let Some(resume_pos) = scan_prefix_end {
+                            if depth < MAX_REDACTION_DEPTH && resume_pos > inner_start {
+                                let sub_mode = if q == b'"' {
+                                    ScanMode::InsideJsonString
+                                } else {
+                                    ScanMode::InsideSingleQuotedString
+                                };
+                                let (unesc, span_map) = if q == b'"' {
+                                    unescape_json_with_spans(&input[inner_start..resume_pos])
+                                } else {
+                                    unescape_single_with_spans(&input[inner_start..resume_pos])
+                                };
+                                let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
+                                push_mapped_edits(
+                                    inner_start,
+                                    &span_map,
+                                    sub_edits,
+                                    sub_mode,
+                                    &mut edits,
+                                );
+                            }
+                            pos = resume_pos;
+                            continue;
+                        }
                         if depth < MAX_REDACTION_DEPTH && inner_end > inner_start {
                             let sub_mode = if q == b'"' {
                                 ScanMode::InsideJsonString
@@ -1457,31 +1678,7 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
         // (preserving prose apostrophes by requiring non-alphanumeric prev_char for `'`)
         if b == b'"' || (b == b'\'' && prev_char(input, pos).is_none_or(|c| !c.is_alphanumeric())) {
             let inner_start = pos + 1;
-            let fail_until = if b == b'"' {
-                double_fail_until
-            } else {
-                single_fail_until
-            };
-            let closed = if inner_start < fail_until {
-                None
-            } else {
-                let res = find_closed_quote_end(input, inner_start, b, allow_newlines);
-                if res.is_none() {
-                    let until = if allow_newlines {
-                        input.len()
-                    } else {
-                        input[inner_start..]
-                            .find(['\n', '\r'])
-                            .map_or(input.len(), |r| inner_start + r)
-                    };
-                    if b == b'"' {
-                        double_fail_until = until;
-                    } else {
-                        single_fail_until = until;
-                    }
-                }
-                res
-            };
+            let closed = bare_cache.find_closed_quote_cached(input, inner_start, b, allow_newlines);
 
             if let Some(inner_end) = closed {
                 if let Some((colon_pos, key_unesc)) =
@@ -1499,14 +1696,29 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                     }
                     if is_sensitive_field(&key_unesc) {
                         if matches!(bytes.get(val_start), Some(b'"' | b'\'')) {
-                            pos = redact_sensitive_quoted_value(input, val_start, mode, &mut edits);
+                            pos = redact_sensitive_quoted_value(
+                                input,
+                                val_start,
+                                mode,
+                                &mut bare_cache,
+                                &mut edits,
+                            );
                             continue;
                         }
-                        if bytes.get(val_start) == Some(&b'\\')
-                            && matches!(bytes.get(val_start + 1), Some(b'"' | b'\''))
+                        let bs = bytes[val_start..]
+                            .iter()
+                            .take_while(|&&b| b == b'\\')
+                            .count();
+                        if !bs.is_multiple_of(2)
+                            && matches!(bytes.get(val_start + bs), Some(b'"' | b'\''))
                         {
                             pos = redact_sensitive_bare_escaped_value(
-                                input, val_start, mode, &mut edits,
+                                input,
+                                val_start,
+                                bs,
+                                mode,
+                                &mut bare_cache,
+                                &mut edits,
                             );
                             continue;
                         }
@@ -1516,10 +1728,27 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                     pos = colon_pos + 1;
                     continue;
                 }
-                if starts_with_quoted_key_colon(input, inner_end, b)
-                    || has_inline_secret_prefix_before_open_quote(input, inner_start, inner_end)
-                {
-                    pos += 1;
+                let scan_prefix_end = if starts_with_quoted_key_colon(input, inner_end, b) {
+                    Some(inner_end)
+                } else {
+                    find_inline_secret_prefix_before_open_quote(input, inner_start, inner_end)
+                };
+                if let Some(resume_pos) = scan_prefix_end {
+                    if depth < MAX_REDACTION_DEPTH && resume_pos > inner_start {
+                        let sub_mode = if b == b'"' {
+                            ScanMode::InsideJsonString
+                        } else {
+                            ScanMode::InsideSingleQuotedString
+                        };
+                        let (unesc, span_map) = if b == b'"' {
+                            unescape_json_with_spans(&input[inner_start..resume_pos])
+                        } else {
+                            unescape_single_with_spans(&input[inner_start..resume_pos])
+                        };
+                        let sub_edits = redact_level(&unesc, sub_mode, depth + 1);
+                        push_mapped_edits(inner_start, &span_map, sub_edits, sub_mode, &mut edits);
+                    }
+                    pos = resume_pos;
                     continue;
                 }
                 if depth < MAX_REDACTION_DEPTH && inner_end > inner_start {
@@ -1601,7 +1830,7 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                     break;
                 }
             }
-            pos = redact_token_at_span(input, tok_start, mode, false, &mut edits);
+            pos = redact_token_at_span(input, tok_start, mode, false, &mut bare_cache, &mut edits);
             continue;
         }
 
@@ -1621,7 +1850,14 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
             }
             if let Some(hdr_len) = matched_hdr {
                 let val_start = skip_horiz_ws(input, pos + hdr_len);
-                pos = redact_token_at_span(input, val_start, mode, false, &mut edits);
+                pos = redact_token_at_span(
+                    input,
+                    val_start,
+                    mode,
+                    false,
+                    &mut bare_cache,
+                    &mut edits,
+                );
                 continue;
             }
         }
@@ -1637,7 +1873,7 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
             && prev_char(input, pos).is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
         {
             let tok_start = skip_horiz_ws(input, pos + 6);
-            pos = redact_token_at_span(input, tok_start, mode, false, &mut edits);
+            pos = redact_token_at_span(input, tok_start, mode, false, &mut bare_cache, &mut edits);
             continue;
         }
 
@@ -1667,7 +1903,7 @@ fn redact_level(input: &str, mode: ScanMode, depth: usize) -> Vec<TextEdit> {
                     }
                 }
             }
-            pos = redact_token_at_span(input, tok_start, mode, true, &mut edits);
+            pos = redact_token_at_span(input, tok_start, mode, true, &mut bare_cache, &mut edits);
             continue;
         }
 
