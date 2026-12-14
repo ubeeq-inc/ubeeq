@@ -141,7 +141,7 @@ pub async fn verify_source(
     })
 }
 
-fn evidence_hash(value: &Value) -> String {
+pub(crate) fn evidence_hash(value: &Value) -> String {
     fn ordered(value: &Value) -> Value {
         match value {
             Value::Object(fields) => {
@@ -170,6 +170,15 @@ pub struct RenditionPlan {
     pub key: String,
 }
 
+pub(crate) fn processing_key(asset: &Value) -> Result<String, Failure> {
+    let id = string(asset, "id")?;
+    let version = string(asset, "objectVersion")?;
+    match asset.get("processingUsageKey") {
+        None => Ok(format!("asset-processing:{id}:{version}")),
+        Some(_) => Ok(string(asset, "processingUsageKey")?.to_owned()),
+    }
+}
+
 pub fn plan_rendition(asset: &Value, source: &VerifiedSource) -> Result<RenditionPlan, Failure> {
     let instance = string(asset, "instanceId")?;
     let cell = string(asset, "homeCellId")?;
@@ -178,10 +187,7 @@ pub fn plan_rendition(asset: &Value, source: &VerifiedSource) -> Result<Renditio
     let version = string(asset, "objectVersion")?;
     let mime = string(asset, "mimeType")?;
     let hash = string(asset, "checksum")?;
-    let usage_key = asset["processingUsageKey"]
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("asset-processing:{asset_id}:{version}"));
+    let usage_key = processing_key(asset)?;
     let journal_id = format!(
         "processed-outputs-{}",
         evidence_hash(&json!([instance, cell, creator, usage_key]))
@@ -209,8 +215,14 @@ pub fn plan_rendition(asset: &Value, source: &VerifiedSource) -> Result<Renditio
     let primary = evidence_hash(&json!([mime, length, hash, "public"]));
     let plan = json!({"binding":binding,"result":{"metadata":source.metadata,"renditions":[source.lineage],"measuredUnits":1},
         "primary":primary,"outputs":[{"id":primary,"contentType":mime,"byteLength":length,"checksum":hash,"scope":"public"}],"aliases":{}});
-    let object_id = evidence_hash(&json!([journal_id, primary]));
-    let key = format!("cells/{cell}/creators/{creator}/renditions/processed-{object_id}");
+    let object_id = evidence_hash(&json!([
+        instance,
+        cell,
+        creator,
+        "asset.rendition",
+        usage_key
+    ]));
+    let key = format!("cells/{cell}/creators/{creator}/renditions/output-{object_id}-0");
     if !in_custody(&key, cell, creator) {
         return Err("Invalid rendition custody".into());
     }
@@ -299,8 +311,15 @@ async fn rendition_at(
         }
         verify_stream(object.body.into_async_read(), length, hash).await?;
     }
+    let written = head
+        .last_modified()
+        .ok_or("Missing physical rendition timestamp")?;
+    let observed = crate::lifecycle::timestamp(
+        time::OffsetDateTime::from_unix_timestamp(written.secs())?
+            .replace_nanosecond(written.subsec_nanos())?,
+    )?;
     Ok(Some(
-        json!({"bucket":bucket,"key":key,"versionId":found,"contentType":mime,"byteLength":length,
+        json!({"writtenAt":observed,"bucket":bucket,"key":key,"versionId":found,"contentType":mime,"byteLength":length,
         "checksum":hash,"scope":"public"}),
     ))
 }
@@ -310,8 +329,23 @@ pub async fn copy_rendition(
     s3: &Client,
     source: &VerifiedSource,
     plan: &RenditionPlan,
+    saved: Option<&Value>,
 ) -> Result<Value, Failure> {
     let bucket = string(&source.object, "bucket")?;
+    if let Some(saved) = saved {
+        if saved["key"] != plan.key || saved["bucket"] != bucket {
+            return Err("Saved rendition is outside the output plan".into());
+        }
+        return rendition_at(
+            s3,
+            bucket,
+            &plan.key,
+            Some(string(saved, "versionId")?),
+            source,
+        )
+        .await?
+        .ok_or_else(|| "Recorded rendition version is unavailable".into());
+    }
     if let Some(retained) = rendition_at(s3, bucket, &plan.key, None, source).await? {
         return Ok(retained);
     }
@@ -364,7 +398,7 @@ mod tests {
         let plan = plan_rendition(&asset, &source).unwrap();
         assert!(
             plan.key
-                .starts_with("cells/c/creators/owner/renditions/processed-")
+                .starts_with("cells/c/creators/owner/renditions/output-")
         );
         source.object["writtenAt"] = json!("later");
         assert_eq!(

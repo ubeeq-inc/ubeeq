@@ -21,6 +21,13 @@ on:
       - packages/portability/src/**
       - scripts/verify-migration-cell-rust-parity.mjs
       - migration/migration-cell-parity.json
+      - adapters/aws/scripts/reference-worker-fixture.mjs
+      - scripts/verify-reference-worker-rust-parity.mjs
+      - migration/reference-worker-parity.json
+      - packages/runtime/src/**
+      - packages/processing/src/**
+      - packages/storage/src/**
+      - packages/jobs/src/**
       - migration/backend-parity.json
       - package-lock.json
   push:
@@ -43,6 +50,13 @@ on:
       - packages/portability/src/**
       - scripts/verify-migration-cell-rust-parity.mjs
       - migration/migration-cell-parity.json
+      - adapters/aws/scripts/reference-worker-fixture.mjs
+      - scripts/verify-reference-worker-rust-parity.mjs
+      - migration/reference-worker-parity.json
+      - packages/runtime/src/**
+      - packages/processing/src/**
+      - packages/storage/src/**
+      - packages/jobs/src/**
       - migration/backend-parity.json
       - package-lock.json
 
@@ -76,6 +90,7 @@ jobs:
       - run: node scripts/verify-migration-operator-rust-parity.mjs
       - run: node scripts/verify-migration-worker-rust-parity.mjs
       - run: node scripts/verify-migration-cell-rust-parity.mjs
+      - run: node scripts/verify-reference-worker-rust-parity.mjs
       - run: node scripts/backend-parity.mjs
   package:
     runs-on: ubuntu-latest
