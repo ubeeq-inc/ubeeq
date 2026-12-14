@@ -228,12 +228,12 @@
         "command": "node scripts/verify-reference-api-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-reference-api-rust-parity.mjs",
-          "sha256": "41975a8e77f37a31c401a004df666f68fb06f9bda6faeb19ba441dcf2a56cb64"
+          "sha256": "7ba9bc89222dd295c21c5fa974db43e9315c54f2bc8b56e4c32e43f07ebcc7d7"
         },
         "fixtures": [
           {
             "path": "migration/reference-api-parity.json",
-            "sha256": "8012f2163b228ba89cbf0ef0639ad3de2663d5d2d07354823f771933912dfdc8"
+            "sha256": "87c4882e24ee61d019835c282b8ac6b9b64a533f936764968211bece1357a21f"
           }
         ],
         "rustSources": [
@@ -263,7 +263,7 @@
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/reference_api.rs",
-            "sha256": "4dcca7cb10b089b69f9ea3aab113ab072151a901028716ad20acda64eccacc42"
+            "sha256": "0a2a158632f7322dc0ed6440e005a07698f0f98b39d7916b1c374559321b79a0"
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/reference_identity.rs",

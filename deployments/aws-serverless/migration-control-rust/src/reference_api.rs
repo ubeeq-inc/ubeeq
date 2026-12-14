@@ -3370,6 +3370,32 @@ fn iso_millis(timestamp: OffsetDateTime) -> Result<String, Failure> {
     ))
 }
 
+// Check scope and request identity before exposing the recovery outcome.
+// A provider receipt alone never authorizes reopening a closed upload.
+fn upload_replay_error(intent: &Value, id: &str) -> Option<Response> {
+    let (code, message) = match intent["phase"].as_str() {
+        Some("sealed") => (
+            "upload_closed",
+            "That upload was closed before any data was saved. Retry the file.",
+        ),
+        Some("retained") => (
+            "upload_retained",
+            "Your original is saved. Contact support to recover it.",
+        ),
+        Some("closing") => (
+            "upload_recovery_pending",
+            "This upload is being recovered. Retry shortly.",
+        ),
+        Some("completed") => return None,
+        _ if intent["accounting"].is_null() => (
+            "upload_previous_writer_required",
+            "This earlier upload needs recovery before it can continue. Contact support.",
+        ),
+        _ => return None,
+    };
+    Some(error(409, id, code, message))
+}
+
 fn upload_accounting(instance: &str, upload_id: &str) -> Value {
     let digest = upload_digest(&json!([instance, upload_id]));
     json!({"key":format!("upload-original:{digest}"),"state":"reserved"})
@@ -3602,8 +3628,16 @@ async fn initiate_upload(
             "Upload request identity already belongs to different input.",
         ));
     }
+    if let Some(response) = upload_replay_error(intent, id) {
+        return Ok(response);
+    }
     match intent["phase"].as_str() {
-        Some("issued" | "completed") => return upload_response(intent, runtime, id),
+        Some("completed") => return upload_response(intent, runtime, id),
+        Some("issued")
+            if intent["accounting"] == upload_accounting(repository.instance, &upload_id) =>
+        {
+            return upload_response(intent, runtime, id);
+        }
         Some("prepared")
             if intent["accounting"] == upload_accounting(repository.instance, &upload_id) => {}
         _ => {
@@ -3788,6 +3822,9 @@ async fn complete_upload(
     }
     let completion = json!({"checksum":checksum,"byteLength":length});
     let intent = &row["value"];
+    if let Some(response) = upload_replay_error(intent, id) {
+        return Ok(response);
+    }
     if !intent["provider"].is_object() {
         return Ok(error(
             409,
