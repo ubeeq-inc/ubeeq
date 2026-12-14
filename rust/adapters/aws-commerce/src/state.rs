@@ -125,49 +125,12 @@ impl Transaction for Records<'_> {
         Ok(())
     }
     fn record_verified_payment(&self, payment: &V) -> Result<()> {
-        let field = |name: &str| {
-            payment[name]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .ok_or(Error::InvalidRecord)
-        };
-        let id = field("id")?;
-        let at = field("updatedAt")?;
-        let merchant = field("merchantId")?;
-        let connection = field("connectionId")?;
-        if self.get("payment", id)?.as_ref() != Some(payment)
-            || !matches!(
-                payment["state"].as_str(),
-                Some("completed" | "partially_refunded" | "refunded" | "reversed")
-            )
-            || (!payment["reviewReason"].is_null()
-                && payment["reviewReason"] != "partial_refund_access_remains_active")
-        {
-            return Err(Error::InvalidRecord);
-        }
-        let order = self
-            .get("checkout", field("checkoutId")?)?
+        let connection = payment["connectionId"]
+            .as_str()
             .ok_or(Error::InvalidRecord)?;
-        if order["connectionId"] != connection
-            || order["merchantId"] != merchant
-            || order["ownerId"] != payment["ownerId"]
-            || order["environment"] != payment["environment"]
-            || order["providerOrderId"] != payment["providerOrderId"]
-            || order["state"] != "completed"
-        {
-            return Err(Error::ForeignScope);
-        }
-        let mut row = self.payment_connection(&order)?;
-        let revision = row["revision"]
-            .as_u64()
-            .filter(|n| *n < 9_007_199_254_740_991)
-            .ok_or(Error::InvalidRecord)?;
-        row["revision"] = json!(revision + 1);
-        if row["state"] != "action_required" {
-            row["state"] = json!("verified");
-        }
-        row["updatedAt"] = json!(at);
-        row["lastVerifiedPaymentAt"] = json!(at);
+        let app = self.state.borrow()["connections"][connection].clone();
+        let row = ubeeq_commerce::webhook::verified_connection(self, payment, &app)?;
+        let at = &payment["updatedAt"];
         let mut state = self.state.borrow_mut();
         state["audits"].as_array_mut().ok_or(Error::InvalidRecord)?.push(json!({
             "connectionId":connection,"at":at,"actorId":"payment-worker","action":"paypal.payment_verified"

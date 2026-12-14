@@ -71,3 +71,66 @@ pub fn accept_verified(
     tx.insert("job", &job, None)?;
     Ok(Receipt::Accepted)
 }
+
+#[cfg(feature = "access")]
+mod worker;
+#[cfg(feature = "access")]
+pub use worker::{Claim, claim};
+
+/// Derive the next connection revision only from an already stored,
+/// settled payment. Adapters persist the revision and audit atomically.
+pub fn verified_connection(tx: &impl Transaction, payment: &V, app: &V) -> Result<V> {
+    let field = |name: &str| {
+        payment[name]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .ok_or(Error::InvalidRecord)
+    };
+    let id = field("id")?;
+    let at = field("updatedAt")?;
+    let merchant = field("merchantId")?;
+    let connection = field("connectionId")?;
+    if tx.get("payment", id)?.as_ref() != Some(payment)
+        || !matches!(
+            payment["state"].as_str(),
+            Some("completed" | "partially_refunded" | "refunded" | "reversed")
+        )
+        || (!payment["reviewReason"].is_null()
+            && payment["reviewReason"] != "partial_refund_access_remains_active")
+    {
+        return Err(Error::InvalidRecord);
+    }
+    let order = tx
+        .get("checkout", field("checkoutId")?)?
+        .ok_or(Error::InvalidRecord)?;
+    if order["connectionId"] != connection
+        || order["merchantId"] != merchant
+        || order["ownerId"] != payment["ownerId"]
+        || order["environment"] != payment["environment"]
+        || order["providerOrderId"] != payment["providerOrderId"]
+        || order["state"] != "completed"
+    {
+        return Err(Error::ForeignScope);
+    }
+    if !same(app, &order)
+        || app["deploymentId"] != tx.deployment()
+        || app["id"] != connection
+        || app["merchantId"] != merchant
+        || app["state"] == "disconnected"
+        || string(&app["credentialReference"]).is_err()
+    {
+        return Err(Error::ForeignScope);
+    }
+    let mut row = app.clone();
+    let revision = row["revision"]
+        .as_u64()
+        .filter(|n| *n < 9_007_199_254_740_991)
+        .ok_or(Error::InvalidRecord)?;
+    row["revision"] = json!(revision + 1);
+    if row["state"] != "action_required" {
+        row["state"] = json!("verified");
+    }
+    row["updatedAt"] = json!(at);
+    row["lastVerifiedPaymentAt"] = json!(at);
+    Ok(row)
+}

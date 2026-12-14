@@ -2,6 +2,7 @@
 //! the POST response. Re-read the order and every referenced capture.
 use super::*;
 use std::collections::HashSet;
+pub mod events;
 
 pub struct Checkout<'a> {
     pub environment: &'a str,
@@ -104,22 +105,20 @@ fn configuration(unit: &Value, currency: &str) -> Result<bool> {
     Ok(true)
 }
 
-fn evidence(
-    order: &Value,
-    capture: &Value,
-    id: &str,
-    expected: &Checkout<'_>,
-    multiple: bool,
-) -> Result<Value> {
+fn evidence(order: &Value, capture: &Value, id: &str, multiple: bool) -> Result<Value> {
     let unit = &order["purchase_units"][0];
+    let currency = unit["amount"]["currency_code"]
+        .as_str()
+        .ok_or(Error::Identity)?;
+    let amount = minor(&unit["amount"]["value"], currency)?;
     let related = &capture["supplementary_data"]["related_ids"]["order_id"];
     if capture["id"] != id
-        || capture["amount"]["currency_code"] != expected.currency
-        || (!related.is_null() && related != expected.order_id)
+        || capture["amount"]["currency_code"] != currency
+        || (!related.is_null() && *related != order["id"])
     {
         return Err(Error::Identity);
     }
-    let paid = minor(&capture["amount"]["value"], expected.currency)?;
+    let paid = minor(&capture["amount"]["value"], currency)?;
     if paid == 0 {
         return Err(Error::Identity);
     }
@@ -136,10 +135,10 @@ fn evidence(
         .or_else(|| capture["create_time"].as_str())
         .filter(|s| !s.is_empty())
         .ok_or(Error::Identity)?;
-    let mut output = json!({"captureId":id,"orderId":expected.order_id,"reference":expected.reference,
-        "merchantId":expected.merchant_id,"currency":expected.currency,"paidMinor":paid,
+    let mut output = json!({"captureId":id,"orderId":order["id"],"reference":unit["custom_id"],
+        "merchantId":unit["payee"]["merchant_id"],"currency":currency,"paidMinor":paid,
         "refundedMinor":if status=="refunded"{paid}else{0},"status":status,"updatedAt":updated,
-        "unsupported":multiple||paid!=expected.amount_minor||!configuration(unit,expected.currency)?});
+        "unsupported":multiple||paid!=amount||!configuration(unit,currency)?});
     if let Some(email) = order["payer"]["email_address"]
         .as_str()
         .or_else(|| order["payment_source"]["paypal"]["email_address"].as_str())
@@ -233,13 +232,7 @@ impl Approval<'_> {
                 return Err(Error::Identity);
             }
             let detail = self.get(&format!("/v2/payments/captures/{id}")).await?;
-            result.push(evidence(
-                order,
-                &detail,
-                id,
-                &self.checkout,
-                rows.len() > 1,
-            )?);
+            result.push(evidence(order, &detail, id, rows.len() > 1)?);
         }
         Ok(Some(result))
     }

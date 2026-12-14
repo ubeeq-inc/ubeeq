@@ -47,7 +47,7 @@ pub fn execute(
     }
 }
 
-fn schedule(tx: &impl Transaction, order: &V, id: &str, now: &str) -> Result<()> {
+pub(crate) fn schedule(tx: &impl Transaction, order: &V, id: &str, now: &str) -> Result<()> {
     let job_id = key(json!([
         "job",
         tx.deployment(),

@@ -11,7 +11,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use ubeeq_commerce::{Error, Result, Transaction};
 
-struct Local<'a> {
+pub struct Local<'a> {
     db: &'a Connection,
     deployment: &'a str,
     members: Option<&'a members::Cipher>,
@@ -78,6 +78,16 @@ impl Transaction for Local<'_> {
                 )
                 .map_err(storage)?;
         }
+        Ok(())
+    }
+    fn record_verified_payment(&self, payment: &Value) -> Result<()> {
+        let connection = text(payment, "connectionId")?;
+        let app = self.payment_connection(&connection)?;
+        let row = ubeeq_commerce::webhook::verified_connection(self, payment, &app)?;
+        let revision = app["revision"].as_u64().ok_or(Error::InvalidRecord)?;
+        if self.db.execute("UPDATE commerce_connections SET revision=revision+1,payload=? WHERE deployment=? AND id=? AND revision=?",params![row.to_string(),self.deployment,connection,revision]).map_err(storage)?!=1{return Err(Error::StaleRevision);}
+        let audit = serde_json::json!({"at":payment["updatedAt"],"actorId":"payment-worker","action":"paypal.payment_verified"});
+        self.db.execute("INSERT INTO commerce_connection_audit(id,deployment,connection,payload) VALUES(lower(hex(randomblob(16))),?,?,?)",params![self.deployment,connection,audit.to_string()]).map_err(storage)?;
         Ok(())
     }
     fn update(&self, kind: &str, row: &Value) -> Result<()> {
@@ -199,3 +209,42 @@ mod checkout;
 
 #[cfg(all(test, feature = "access"))]
 mod settlement;
+
+#[cfg(all(test, feature = "access"))]
+mod events;
+
+/// Run one local commerce write with the existing encrypted payload key.
+/// Perform provider I/O between transactions and recheck the merchant snapshot
+/// before committing evidence. Errors always roll back the transaction.
+pub fn encrypted_transaction<T>(
+    db: &mut Connection,
+    deployment: &str,
+    secret: &str,
+    operation: impl FnOnce(&Local<'_>) -> Result<T>,
+) -> Result<T> {
+    let cipher = members::Cipher::new(secret)?;
+    atomic(db, deployment, |tx| {
+        operation(&Local {
+            members: Some(&cipher),
+            ..*tx
+        })
+    })
+}
+
+impl Local<'_> {
+    /// Compare the entire result with the snapshot used for provider reads.
+    pub fn payment_connection(&self, id: &str) -> Result<Value> {
+        let (payload,owner,environment,revision):(String,String,String,u64)=self.db.query_row("SELECT payload,owner,environment,revision FROM commerce_connections WHERE deployment=? AND id=?",params![self.deployment,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(storage)?;
+        let row: Value = serde_json::from_str(&payload).map_err(|_| Error::InvalidRecord)?;
+        self.validate(&row)?;
+        if row["id"] != id
+            || row["ownerId"] != owner
+            || row["environment"] != environment
+            || row["revision"] != revision
+            || row["state"] == "disconnected"
+        {
+            return Err(Error::ForeignScope);
+        }
+        Ok(row)
+    }
+}

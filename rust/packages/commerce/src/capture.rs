@@ -1,8 +1,8 @@
 //! Durable capture dispatch. The host owns the eligibility policy, provider
 //! transport and atomic payment settlement. No network calls in transactions.
 use super::*;
+use delivery::{current, finish};
 use member::Repository;
-use time::{Duration, format_description::well_known::Rfc3339};
 
 pub enum Observation<A> {
     Approved(A),
@@ -30,16 +30,6 @@ pub trait Host {
     ) -> Result<()>;
 }
 
-fn current(tx: &impl Transaction, job: &V, now: OffsetDateTime) -> Result<()> {
-    if tx.get("job", string(&job["id"])?)?.as_ref() != Some(job)
-        || OffsetDateTime::parse(string(&job["leaseUntil"])?, &Rfc3339)
-            .map_err(|_| Error::InvalidRecord)?
-            <= now
-    {
-        return Err(Error::StaleRevision);
-    }
-    Ok(())
-}
 fn snapshot(tx: &impl Transaction, job: &V, now: OffsetDateTime) -> Result<Option<(V, V)>> {
     current(tx, job, now)?;
     let id = string(&job["referenceId"])?;
@@ -91,51 +81,6 @@ fn snapshot(tx: &impl Transaction, job: &V, now: OffsetDateTime) -> Result<Optio
         return Err(Error::InvalidRecord);
     }
     Ok(Some((order, offer)))
-}
-
-fn finish(tx: &impl Transaction, job: &V, now: OffsetDateTime, error: Option<&str>) -> Result<()> {
-    current(tx, job, now)?;
-    let mut row = job.clone();
-    let fields = row.as_object_mut().ok_or(Error::InvalidRecord)?;
-    fields.remove("leaseUntil");
-    fields.remove("lastError");
-    row["state"] = json!("done");
-    if let Some(code) = error {
-        let attempts = job["attempts"].as_u64().ok_or(Error::InvalidRecord)?;
-        let delay = (1i64 << attempts.min(10)).min(900);
-        row["dueAt"] = json!(stamp(
-            now.checked_add(Duration::seconds(delay))
-                .ok_or(Error::InvalidRecord)?
-        )?);
-        if code == "provider_order_not_approved" {
-            row["state"] = json!("pending");
-        } else {
-            row["state"] = json!("failed");
-            row["lastError"] = json!(code);
-            let daily = key(json!([
-                "delivery-alert",
-                job["ownerId"],
-                now.unix_timestamp().div_euclid(86400)
-            ]));
-            let notice = key(json!([
-                "job",
-                tx.deployment(),
-                job["ownerId"],
-                job["environment"],
-                "creator_notice",
-                daily
-            ]));
-            delivery::queue(
-                tx,
-                job,
-                "creator_notice",
-                string(&job["id"])?,
-                &notice,
-                &stamp(now)?,
-            )?;
-        }
-    }
-    tx.update("job", &row)
 }
 
 /// Process a single due capture. A durable intent authorizes only its first
