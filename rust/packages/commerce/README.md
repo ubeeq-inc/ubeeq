@@ -285,3 +285,15 @@ Use the same customer binding after collection refresh when selecting a
 purchase or gift gallery. Render with the currently visible cover if present.
 The local adapter fixture compares the complete HTML against the shared
 website viewer and verifies signed URLs against the reference service.
+
+### Private gallery cache
+
+The access feature exposes `member::session::download::cache::rendition`.
+Pass an authorized private image, an encoder recipe identifier, a scoped
+private store and callbacks for reading the original and generating both
+WebP sizes. Change the recipe when the transform or codec changes. The
+manifest is published after both objects and binds the source, recipe,
+lengths and SHA-256 checksums. Missing or inconsistent entries cause a
+fresh verified read. The cache is disposable and grants no access. Hosts
+must recheck policy and authorization even on a hit, limit concurrent
+decodes and enforce the supplied read limits before buffering.
