@@ -90,3 +90,8 @@ The loopback SDK suite adds setup and change cases with
 `node adapters/aws/scripts/verify-current-account-rust-parity.mjs --customers --passwords`.
 It substitutes synthetic token verification and compares the remaining
 SDK requests and outcomes with the reference implementation.
+
+Call `Accounts::provision_verified_email` only after verifying a mailbox proof.
+It suppresses invitations and reconciles an uncertain create by reading the
+canonical identity. The caller must enforce current customer eligibility
+before linking the identity or issuing a session.

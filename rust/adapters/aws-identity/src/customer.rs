@@ -176,3 +176,103 @@ impl Accounts {
         ))
     }
 }
+
+impl Accounts {
+    /// Look up a normalized address and verify the canonical customer again by
+    /// subject. Never link a different alias or adopt an operator identity.
+    async fn by_verified_email(&self, application: &str, address: &str) -> Result<Option<Value>> {
+        let Some(user) = self.user(address).await.map_err(|_| unavailable())? else {
+            return Ok(None);
+        };
+        let attrs = user.value["UserAttributes"]
+            .as_array()
+            .ok_or_else(unavailable)?;
+        let mut ids = attrs.iter().filter(|a| a["Name"] == "sub");
+        let id = ids
+            .next()
+            .and_then(|a| a["Value"].as_str())
+            .filter(|v| !v.is_empty())
+            .ok_or_else(unavailable)?;
+        if ids.next().is_some() {
+            return Err(unavailable());
+        }
+        let identity = self
+            .current_customer(application, id)
+            .await?
+            .ok_or_else(unavailable)?;
+        if identity["providerUsername"] != user.value["Username"] || identity["email"] != address {
+            return Err(unavailable());
+        }
+        Ok(Some(identity))
+    }
+
+    /// The caller must prove mailbox ownership before invoking this operation.
+    /// Supply the tenant's trusted pool client. No invitation is sent. An
+    /// uncertain creation is reconciled by reading the same username.
+    pub async fn provision_verified_email(
+        &self,
+        application: &str,
+        verified_email: &str,
+    ) -> Result<Value> {
+        use aws_sdk_cognitoidentityprovider::{
+            config::{Builder, retry::RetryConfig},
+            types::{AttributeType, MessageActionType},
+        };
+        use ring::rand::{SecureRandom, SystemRandom};
+        let address = email(verified_email)?;
+        self.verify_customer_configuration(application).await?;
+        if let Some(identity) = self.by_verified_email(application, &address).await? {
+            return Ok(identity);
+        }
+        let mut random = [0u8; 32];
+        SystemRandom::new()
+            .fill(&mut random)
+            .map_err(|_| unavailable())?;
+        let mut temporary = String::with_capacity(68);
+        for byte in random {
+            use std::fmt::Write;
+            write!(temporary, "{byte:02x}").map_err(|_| unavailable())?;
+        }
+        temporary.push_str("aA1!");
+        let mut create = self
+            .client
+            .admin_create_user()
+            .user_pool_id(&self.pool)
+            .username(&address)
+            .message_action(MessageActionType::Suppress)
+            .temporary_password(temporary);
+        for (name, value) in [
+            ("email", address.as_str()),
+            ("email_verified", "true"),
+            ("custom:account_scope", "customer_account"),
+        ] {
+            create = create.user_attributes(
+                AttributeType::builder()
+                    .name(name)
+                    .value(value)
+                    .build()
+                    .map_err(|_| unavailable())?,
+            );
+        }
+        // Never retry creation inside the SDK. A conflict or lost acknowledgement
+        // is acceptable only if the current subject can be independently proven.
+        let result = create
+            .customize()
+            .config_override(
+                Builder::new().retry_config(RetryConfig::standard().with_max_attempts(1)),
+            )
+            .send()
+            .await;
+        let identity = self
+            .by_verified_email(application, &address)
+            .await?
+            .ok_or_else(unavailable)?;
+        if let Ok(created) = result
+            && let Some(name) = created.user().and_then(|u| u.username())
+            && identity["providerUsername"] != name
+        {
+            return Err(unavailable());
+        }
+        Ok(identity)
+    }
+}

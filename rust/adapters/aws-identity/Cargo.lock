@@ -1247,6 +1247,7 @@ version = "0.1.0"
 dependencies = [
  "aws-sdk-cognitoidentityprovider",
  "aws-types",
+ "ring",
  "ryu-js",
  "serde_json",
  "time",

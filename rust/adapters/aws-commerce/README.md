@@ -46,3 +46,7 @@ The adapter obtains a single-use provider permit, waits for durable Commerce
 acceptance and only then sends the write. An uncertain provider result stays
 unresolved until evidence supports reconciliation. Never replay a write on
 the assumption that a missing acknowledgement means failure.
+
+For verified email redemption, implement `RegistrationHost` on the customer
+host. Check current roles and profile eligibility before registration and
+create the private profile conditionally. Preserve existing profiles on retry.
