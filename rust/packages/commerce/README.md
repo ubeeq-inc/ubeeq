@@ -409,3 +409,15 @@ mail job. Only the token hash is stored. Redemption requires the buyer's
 verified email. Full refunds and reversals revoke grants even after
 redemption. The local fixture compares settlement with the Node service
 and exercises redemption using a claim issued by Rust.
+
+### External mappings and periodic checks
+
+Use `mapping::Validation::prepare` with a trusted creator management decision.
+Fetch independent capture evidence for the same connection. Fence the original
+authorization and credential snapshots when calling `commit`. A validated
+mapping queues a payment check. Only settlement can grant access.
+
+Call `reconciliation::schedule` with a batch bound and recent-payment window,
+then claim a job, read the provider outside the transaction, and complete or
+retry under its lease. Approved orders without evidence queue capture only.
+Order creation remains a separate worker responsibility.

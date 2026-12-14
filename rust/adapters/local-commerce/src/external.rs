@@ -164,6 +164,99 @@ fn external_settlement_and_claims_match_node() {
         Ok(())
     })
     .unwrap();
+    use ubeeq_commerce::{
+        mapping::{Actor, Rejection, Validation},
+        reconciliation,
+    };
+    let actor = || Actor {
+        subject: "manager",
+        owner: "writer",
+        deployment: "tenant",
+    };
+    let mut proof = cases[3]["evidence"].clone();
+    proof["unsupported"] = json!(false);
+    let (id, validation) = encrypted_transaction(&mut db, "tenant", &key, |tx| {
+        let mut offer = tx.get("offer", "book")?.unwrap();
+        offer["id"] = json!("new");
+        offer["offerId"] = json!("new");
+        offer["published"] = json!(true);
+        offer["external"] = json!({"mappingId":"unknown"});
+        tx.insert("offer", &offer, None)?;
+        let payment = tx
+            .list("payment")?
+            .into_iter()
+            .find(|p| p["providerPaymentId"] == "missing")
+            .unwrap();
+        let id = payment["id"].as_str().unwrap();
+        assert!(matches!(
+            Validation::prepare(tx, actor(), "new", id, |_| false)?,
+            Err(Rejection::Denied)
+        ));
+        let check = Validation::prepare(tx, actor(), "new", id, |_| true)?.unwrap();
+        assert_eq!(
+            check.commit(tx, &proof, now, |_| false)?,
+            Some(Rejection::Denied)
+        );
+        let mut bad = proof.clone();
+        bad["paidMinor"] = json!(1199);
+        assert_eq!(
+            check.commit(tx, &bad, now, |_| true)?,
+            Some(Rejection::Unproven)
+        );
+        assert_eq!(tx.list("externalMapping")?.len(), 1);
+        Ok((id.to_owned(), check))
+    })
+    .unwrap();
+    assert_eq!(
+        encrypted_transaction(&mut db, "tenant", &key, |tx| {
+            let mut offer = tx.get("offer", "new")?.unwrap();
+            offer["published"] = json!(false);
+            tx.update("offer", &offer)?;
+            validation.commit(tx, &proof, now, |_| true)
+        }),
+        Err(Error::StaleRevision)
+    );
+    let work = encrypted_transaction(&mut db, "tenant", &key, |tx| {
+        assert_eq!(validation.commit(tx, &proof, now, |_| true)?, None);
+        let repeat = Validation::prepare(tx, actor(), "new", &id, |_| true)?.unwrap();
+        assert_eq!(repeat.commit(tx, &proof, now, |_| true)?, None);
+        assert_eq!(tx.list("externalMapping")?.len(), 2);
+        assert_eq!(
+            tx.list("audit")?
+                .iter()
+                .filter(|a| a["action"] == "external_mapping.validate")
+                .count(),
+            1
+        );
+        assert_eq!(
+            tx.list("job")?
+                .iter()
+                .filter(|j| j["kind"] == "reconcile")
+                .count(),
+            1
+        );
+        Ok(reconciliation::claim(tx, "worker", now)?.unwrap())
+    })
+    .unwrap();
+    assert_eq!(
+        encrypted_transaction(&mut db, "tenant", &key, |tx| {
+            let mut other = proof.clone();
+            other["merchantId"] = json!("other");
+            work.complete(tx, &[other], None, now, sign)
+        }),
+        Err(Error::ForeignScope)
+    );
+    encrypted_transaction(&mut db, "tenant", &key, |tx| {
+        work.complete(tx, &[proof], None, now, sign)?;
+        let payment = tx.get("payment", &id)?.unwrap();
+        assert_eq!(payment["state"], "completed");
+        assert_eq!(payment["offerVersionId"], "new");
+        assert_eq!(tx.list("claim")?.len(), 3);
+        assert!(reconciliation::schedule(tx, now, 100, 30)? > 0);
+        assert_eq!(reconciliation::schedule(tx, now, 100, 30)?, 0);
+        Ok(())
+    })
+    .unwrap();
     drop(db);
     std::fs::remove_dir_all(dir).unwrap();
 }

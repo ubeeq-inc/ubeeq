@@ -69,3 +69,8 @@ DynamoDB emulator. The script creates and deletes one disposable table.
 ```sh
 TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:18756 node adapters/aws/scripts/verify-commerce-storage-lock.mjs
 ```
+
+Use `Store::guarded_transaction` for changes requiring same-table authorization
+snapshots. Supply 1–99 trusted condition checks on distinct non-commerce rows.
+Checks run atomically with changed state publication. Read-only calls do not
+evaluate them, so authorize callers before entering the transaction.

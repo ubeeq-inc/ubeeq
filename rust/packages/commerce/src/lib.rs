@@ -252,3 +252,8 @@ fn active(grant: &V, now: &str) -> Result<bool> {
 
 #[cfg(feature = "access")]
 pub mod settlement;
+
+#[cfg(feature = "access")]
+pub mod mapping;
+#[cfg(feature = "access")]
+pub mod reconciliation;
