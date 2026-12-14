@@ -64,32 +64,7 @@ impl Provider for Api {
             };
             req = req.header("content-type", mime).body(body);
         }
-        let mut response = req.send().await.map_err(|_| Error::Unknown)?;
-        match response.status().as_u16() {
-            200..=299 => {}
-            401 | 403 => return Err(Error::MissingAuthorization),
-            429 => {
-                return Err(Error::RateLimited(
-                    response
-                        .headers()
-                        .get("retry-after")
-                        .and_then(|h| h.to_str().ok()?.parse().ok()),
-                ));
-            }
-            500.. => return Err(Error::Unknown),
-            _ => return Err(Error::Rejected),
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unknown)? {
-            if bytes.len() + chunk.len() > 8 * 1024 * 1024 {
-                return Err(Error::InvalidResponse);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        if bytes.is_empty() {
-            return Ok(json!({}));
-        }
-        serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)
+        crate::response_json(req).await
     }
 }
 
@@ -170,28 +145,10 @@ pub async fn prepare(
     files: &BTreeMap<String, Vec<u8>>,
     saved: Option<Draft>,
 ) -> Result<Draft, Error> {
-    if !files.contains_key("index.html")
-        || !files
-            .get("ubeeq-release.json")
-            .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
-            .is_some_and(|v| v["release"] == marker)
-        || files.len() > 20000
-        || marker.len() != 64
-        || !marker.bytes().all(|c| c.is_ascii_hexdigit())
-    {
-        return Err(Error::InvalidArtifact);
-    }
+    crate::validate_artifact(files, marker)?;
     let mut index = BTreeMap::new();
     let mut by_hash = BTreeMap::new();
-    let mut size = 0usize;
     for (name, bytes) in files {
-        size += bytes.len();
-        if bytes.len() > 25 * 1024 * 1024
-            || size > 512 * 1024 * 1024
-            || !crate::probe::safe_path(name)
-        {
-            return Err(Error::InvalidArtifact);
-        }
         // SHA-1 is the provider's missing-file protocol, not release integrity.
         let hash: String = Sha1::digest(bytes)
             .iter()
