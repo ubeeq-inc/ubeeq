@@ -54,3 +54,42 @@ test('deleting both a source export and its current row still requires a baselin
 test('fixture evidence cannot be assigned to another source by changing row identity fields',t=>{
  const {root,manifest}=fixture(t);manifest.entries[0].nodePath='api/other.ts';assert.throws(()=>checkBackendParity(root,manifest),/identity mismatch/);
 });
+
+test('application deployments reject Node and check the actual checkout before any AWS call', () => {
+ const gate = fileURLToPath(new URL('../require-rust-backend.mjs', import.meta.url));
+ const manifest = JSON.parse(readFileSync(new URL('../../migration/backend-parity.json',import.meta.url)));
+ const blocked = manifest.entries.filter(row => row.status === 'blocked').length;
+ const run = runtime => execFileSync(process.execPath, [gate], {
+  cwd:tmpdir(), stdio:'pipe',
+  env:{ ...process.env, UBEEQ_LAMBDA_RUNTIME:runtime, BACKEND_PARITY_ROOT:tmpdir() }
+ });
+ assert.throws(() => run('node'), /require Rust Lambda assets/);
+ if (blocked) assert.throws(() => run('rust'), new RegExp(blocked+' Node backend entries still lack behavioral Rust parity'));
+ else run('rust');
+});
+
+test('live application workflows are manually dispatched and gated before credentials', () => {
+ for (const name of ['aws-dev-single-cell-rust','aws-dev-multi-cell-live','aws-live-conformance']) {
+  const text=readFileSync(new URL('../../.github/workflows/'+name+'.yml',import.meta.url),'utf8');
+  assert.match(text,/^on:\n  workflow_dispatch:/m);
+  assert.doesNotMatch(text,/^  (push|pull_request|schedule):/m);
+  assert.match(text,/if: github.ref == 'refs\/heads\/main'/);
+  const gate=text.indexOf('run: node scripts/require-rust-backend.mjs');
+  assert.ok(gate>0 && gate<text.indexOf('uses: aws-actions/configure-aws-credentials'), name);
+ }
+ const regional=readFileSync(new URL('../deploy-aws-serverless-regional-cells.mjs',import.meta.url),'utf8');
+ assert.match(regional,/^import "\.\/require-rust-backend\.mjs";/);
+ assert.doesNotMatch(regional,/package:lambda/);
+ for (const cell of ['single-cell','multi-cell']) {
+  const pkg=JSON.parse(readFileSync(new URL('../../deployments/aws-serverless/'+cell+'/package.json',import.meta.url)));
+  assert.match(pkg.scripts.deploy,/require-rust-backend\.mjs && cdk deploy$/);
+ }
+});
+
+test('customer scope claims only accepts the Rust Lambda runtime', () => {
+ const template=JSON.parse(readFileSync(new URL('../../deploy/customer-account-runtime.template.json',import.meta.url)));
+ assert.equal(template.Parameters.ClaimsImplementation.Default,'rust');
+ assert.deepEqual(template.Parameters.ClaimsImplementation.AllowedValues,['rust']);
+ assert.equal(template.Resources.ClaimsFunction.Properties.Runtime,'provided.al2023');
+ assert.equal(template.Resources.ClaimsFunction.Properties.Handler,'bootstrap');
+});

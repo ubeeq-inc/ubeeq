@@ -14,9 +14,9 @@
     },
     "ClaimsImplementation": {
       "Type": "String",
-      "Default": "node",
-      "AllowedValues": ["node", "rust"],
-      "Description": "Select the implementation matching the versioned claims ZIP."
+      "Default": "rust",
+      "AllowedValues": ["rust"],
+      "Description": "Requires a versioned Rust claims ZIP with an executable bootstrap."
     },
     "CodeBucket": {
       "Type": "String"
@@ -33,9 +33,6 @@
     }
   },
   "Conditions": {
-    "UseRustClaims": {
-      "Fn::Equals": [{"Ref": "ClaimsImplementation"}, "rust"]
-    },
     "HasDelegate": {
       "Fn::Not": [
         {
@@ -146,8 +143,8 @@
     "ClaimsFunction": {
       "Type": "AWS::Lambda::Function",
       "Properties": {
-        "Runtime": {"Fn::If": ["UseRustClaims", "provided.al2023", "nodejs22.x"]},
-        "Handler": {"Fn::If": ["UseRustClaims", "bootstrap", "customer-issued-scope-handler.handler"]},
+        "Runtime": "provided.al2023",
+        "Handler": "bootstrap",
         "Role": {
           "Fn::GetAtt": [
             "ClaimsRole",

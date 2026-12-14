@@ -1,36 +1,6 @@
 name: AWS dev multi-cell live validation
 
-# This validates the fixed, disposable Ubeeq development cells after relevant
-# changes merge to main. Production deployment remains a separate manual flow.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/aws-dev-multi-cell-live.yml
-      - .github/workflows/rust-migration-control-api.yml
-      - .github/workflows/rust-reference-web.yml
-      - deployments/aws-serverless/**
-      - apps/web-reference/**
-      - apps/reference-api/**
-      - adapters/aws/**
-      - examples/aws-serverless/**
-      - packages/adapters-aws/**
-      - packages/auth/**
-      - packages/core/**
-      - packages/deployment-platform/**
-      - packages/federation/**
-      - packages/integrations/**
-      - packages/jobs/**
-      - packages/moderation/**
-      - packages/persistence/**
-      - packages/portability/**
-      - packages/processing/**
-      - packages/storage/**
-      - scripts/deploy-aws-serverless-regional-cells.mjs
-      - package.json
-      - package-lock.json
-      - tsconfig*.json
   workflow_dispatch:
 
 permissions:
@@ -47,6 +17,7 @@ jobs:
   rust-web:
     uses: ./.github/workflows/rust-reference-web.yml
   live-validation:
+    if: github.ref == 'refs/heads/main'
     needs: [rust-control-and-cell, rust-web]
     timeout-minutes: 90
     # This environment contains non-production values only:
@@ -68,6 +39,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - name: Require complete Rust backend parity
+        run: node scripts/require-rust-backend.mjs
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-rust-al2023-x86-64'
@@ -80,6 +54,8 @@ jobs:
             asset="$ASSET_DIRECTORY/$binary-rust-al2023-x86-64/$binary-rust.zip"
             test -s "$asset"
             unzip -tq "$asset"
+            unzip -p "$asset" bootstrap > "$RUNNER_TEMP/$binary-bootstrap"
+            LC_ALL=C readelf -h "$RUNNER_TEMP/$binary-bootstrap" | grep 'Advanced Micro Devices X86-64'
             printf '%s=%s\n' "$variable" "$asset" >> "$GITHUB_ENV"
           done <<'ASSETS'
           migration-control-api UBEEQ_RUST_MIGRATION_CONTROL_API_ASSET_PATH
@@ -96,7 +72,8 @@ jobs:
         run: |
           [[ ${#DEV_ACCOUNT} == 12 && "$DEV_ACCOUNT" != *[!0-9]* ]] || exit 1
           [[ "$DEV_ROLE" =~ ^arn:aws:iam::${DEV_ACCOUNT}:role/[a-zA-Z0-9_+=,.@/-]+$ ]]
-      - uses: aws-actions/configure-aws-credentials@v4
+      - id: credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.UBEEQ_DEV_LIVE_ROLE_ARN }}
           aws-region: us-east-2
@@ -104,7 +81,6 @@ jobs:
         env:
           DEV_ACCOUNT: ${{ vars.UBEEQ_DEV_AWS_ACCOUNT_ID }}
         run: test "$(aws sts get-caller-identity --query Account --output text)" = "$DEV_ACCOUNT"
-      - run: npm ci
       - run: npm run build
       - name: Resolve development cell identities
         run: |
@@ -187,7 +163,7 @@ jobs:
         run: |
           UBEEQ_AWS_VERIFY_REGIONAL_OPERATOR_READS="true" UBEEQ_AWS_SOURCE_API_URL="$SOURCE_API_URL" UBEEQ_AWS_SOURCE_REGION="$SOURCE_REGION" UBEEQ_AWS_SOURCE_RECORDS_TABLE="$SOURCE_RECORDS_TABLE" UBEEQ_AWS_SOURCE_BUCKET="$SOURCE_BUCKET" UBEEQ_AWS_SOURCE_USER_POOL_ID="$SOURCE_USER_POOL" UBEEQ_AWS_SOURCE_USER_POOL_CLIENT_ID="$SOURCE_USER_POOL_CLIENT" UBEEQ_AWS_SOURCE_CELL_ID="$SOURCE_CELL_ID" UBEEQ_AWS_DESTINATION_API_URL="$DESTINATION_API_URL" UBEEQ_AWS_DESTINATION_REGION="$DESTINATION_REGION" UBEEQ_AWS_DESTINATION_RECORDS_TABLE="$DESTINATION_RECORDS_TABLE" UBEEQ_AWS_DESTINATION_BUCKET="$DESTINATION_BUCKET" UBEEQ_AWS_DESTINATION_CELL_ID="$DESTINATION_CELL_ID" UBEEQ_AWS_ROUTING_TABLE="$ROUTING_TABLE" UBEEQ_AWS_ROUTING_REGION="$CONTROL_REGION" UBEEQ_AWS_MIGRATION_QUEUE_URL="$MIGRATION_COMMANDS_QUEUE" UBEEQ_AWS_MIGRATION_OPERATOR_URL="$MIGRATION_OPERATOR_URL" node examples/aws-serverless/multi-cell/test-live-migration.mjs
       - name: Delete disposable Cognito identities
-        if: always()
+        if: always() && steps.credentials.outcome == 'success'
         run: |
           aws cognito-idp admin-delete-user --region "$SOURCE_REGION" --user-pool-id "$SOURCE_USER_POOL" --username "$SOURCE_TEST_USERNAME" || true
           aws cognito-idp admin-delete-user --region "$DESTINATION_REGION" --user-pool-id "$DESTINATION_USER_POOL" --username "$DESTINATION_TEST_USERNAME" || true

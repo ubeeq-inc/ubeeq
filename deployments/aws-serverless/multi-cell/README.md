@@ -1,5 +1,7 @@
 # AWS serverless multi-cell
 
+Review the [Rust application deployment requirements](../README.md) before using this stack. Deployment is on hold until backend parity and artifact requirements are satisfied.
+
 This optional deployment owns the routing-directory, migration-checkpoint, and migration-cell registry control plane for independent AWS serverless cells. It stores only route/checkpoint/registered-resource metadata; creator records, source media, credentials, moderation evidence, queues, and backups remain in each cell.
 
 Deploy this only after at least one [`../single-cell`](../single-cell) deployment exists. Configure each cell with the emitted directory table name, ARN, and region. The cell receives read-only routing access; an explicitly authorized migration worker receives directory write access.

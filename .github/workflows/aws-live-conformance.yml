@@ -32,6 +32,7 @@ jobs:
   rust-web:
     uses: ./.github/workflows/rust-reference-web.yml
   conformance:
+    if: github.ref == 'refs/heads/main'
     needs: [rust-cell, rust-web]
     environment: aws-serverless-single-cell-live
     runs-on: ubuntu-latest
@@ -47,6 +48,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - name: Require complete Rust backend parity
+        run: node scripts/require-rust-backend.mjs
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-rust-al2023-x86-64'
@@ -59,6 +63,8 @@ jobs:
             asset="$ASSET_DIRECTORY/$binary-rust-al2023-x86-64/$binary-rust.zip"
             test -s "$asset"
             unzip -tq "$asset"
+            unzip -p "$asset" bootstrap > "$RUNNER_TEMP/$binary-bootstrap"
+            LC_ALL=C readelf -h "$RUNNER_TEMP/$binary-bootstrap" | grep 'Advanced Micro Devices X86-64'
             printf '%s=%s\n' "$variable" "$asset" >> "$GITHUB_ENV"
           done <<'ASSETS'
           migration-cell UBEEQ_RUST_MIGRATION_CELL_ASSET_PATH
@@ -76,7 +82,8 @@ jobs:
           case "$STACK_NAME" in
             UbeeqSelfHostDev|UbeeqSelfHostDevEuCentral1|UbeeqMultiCellDev) exit 1 ;;
           esac
-      - uses: aws-actions/configure-aws-credentials@v4
+      - id: credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.role-to-assume }}
           aws-region: ${{ inputs.region }}
@@ -84,7 +91,6 @@ jobs:
         env:
           DEV_ACCOUNT: ${{ vars.UBEEQ_DEV_AWS_ACCOUNT_ID }}
         run: test "$(aws sts get-caller-identity --query Account --output text)" = "$DEV_ACCOUNT"
-      - run: npm ci
       - run: npm run build
       - name: Deploy isolated Rust single-cell stack
         run: npm exec --workspace @ubeeq/deployment-aws-serverless-single-cell -- cdk deploy --require-approval never
@@ -111,5 +117,5 @@ jobs:
         run: |
           UBEEQ_AWS_VERIFY_OPERATOR_READS="true" UBEEQ_AWS_WEB_ORIGIN="$ReferenceWebGatewayUrl" UBEEQ_AWS_API_URL="$ReferenceApiGatewayUrl" UBEEQ_AWS_REGION="$AWS_REGION" UBEEQ_AWS_RECORDS_TABLE="$RecordsTableName" UBEEQ_AWS_OBJECT_BUCKET="$SourceStoreName" UBEEQ_AWS_USER_POOL_CLIENT_ID="$UserPoolClientId" UBEEQ_AWS_TEST_USERNAME="$TEST_USERNAME" UBEEQ_AWS_TEST_PASSWORD="$TEST_PASSWORD" npm run test:aws --workspace @ubeeq/reference-api
       - name: Delete disposable identity
-        if: always()
+        if: always() && steps.credentials.outcome == 'success'
         run: aws cognito-idp admin-delete-user --user-pool-id "$UserPoolId" --username "$TEST_USERNAME" || true

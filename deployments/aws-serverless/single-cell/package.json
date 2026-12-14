@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "synth": "cdk synth",
-    "deploy": "npm run package:lambda --workspace @ubeeq/reference-api && cdk deploy",
+    "deploy": "node ../../../scripts/require-rust-backend.mjs && cdk deploy",
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {

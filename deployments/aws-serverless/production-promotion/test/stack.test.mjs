@@ -13,6 +13,11 @@ test('production promotion requires configuration and approval before deployment
   const context={githubConnectionArn:'arn:aws:codestar-connections:us-east-2:111111111111:connection/00000000-0000-4000-8000-000000000000',sourceRegion:'us-east-2',destinationRegion:'eu-central-1',controlRegion:'us-east-2',sourceStack:'Source',destinationStack:'Destination',controlStack:'Control',sourceCellId:'source-cell',destinationCellId:'destination-cell',sourceBaseUrl:'https://source.example.invalid/',destinationBaseUrl:'https://destination.example.invalid/'};
   const stack=new AwsServerlessProductionPromotionStack(new App({outdir:join(directory,'out'),context}),'Promotion',{env:{account:'111111111111',region:'us-east-2'}}),resources=Object.values(Template.fromStack(stack).toJSON().Resources),pipeline=resources.find(r=>r.Type==='AWS::CodePipeline::Pipeline');
   assert.deepEqual(pipeline.Properties.Stages.map(s=>s.Name),['Source','Plan','ApproveProduction','Deploy']);
+  const specs=resources.filter(r=>r.Type==='AWS::CodeBuild::Project').map(r=>JSON.stringify(r.Properties.Source.BuildSpec));
+  const plan=specs.find(spec=>spec.includes('synth:aws-serverless-single-cell'));
+  assert.ok(plan?.includes('node scripts/require-rust-backend.mjs'));
+  assert.ok(plan.indexOf('require-rust-backend.mjs')<plan.indexOf('synth:aws-serverless-single-cell'));
+  assert.ok(specs.some(spec=>spec.includes('node scripts/deploy-aws-serverless-regional-cells.mjs')));
   assert.equal(pipeline.Properties.Stages[2].Actions[0].ActionTypeId.Provider,'Manual');
   assert.deepEqual(pipeline.Properties.Stages[1].Actions[0].InputArtifacts,pipeline.Properties.Stages[3].Actions[0].InputArtifacts,'Plan and approved deployment must consume the same source artifact');
   const tree=Template.fromStack(stack).toJSON().Resources,deployRole=Object.keys(tree).find(id=>id.startsWith('ProductionDeployBuildRole')&&tree[id].Type==='AWS::IAM::Role');

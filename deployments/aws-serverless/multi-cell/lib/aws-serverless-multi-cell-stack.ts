@@ -1,6 +1,5 @@
 import { CfnOutput, Duration, IgnoreMode, RemovalPolicy, Size, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
-import { resolve } from "node:path";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -17,6 +16,13 @@ import { Construct } from "constructs";
 export class AwsServerlessMultiCellStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
+    if ((process.env.UBEEQ_LAMBDA_RUNTIME ?? "rust") !== "rust") {
+      throw new Error("Application deployments require Rust Lambda assets.");
+    }
+    const rustWorkerAsset = this.node.tryGetContext("rustMigrationControlWorkerAssetPath") || process.env.UBEEQ_RUST_MIGRATION_CONTROL_WORKER_ASSET_PATH;
+    if (typeof rustWorkerAsset !== "string" || !rustWorkerAsset.trim()) throw new Error("Missing Rust asset: UBEEQ_RUST_MIGRATION_CONTROL_WORKER_ASSET_PATH");
+    const rustOperatorAsset = this.node.tryGetContext("rustMigrationControlApiAssetPath") || process.env.UBEEQ_RUST_MIGRATION_CONTROL_API_ASSET_PATH;
+    if (typeof rustOperatorAsset !== "string" || !rustOperatorAsset.trim()) throw new Error("Missing Rust asset: UBEEQ_RUST_MIGRATION_CONTROL_API_ASSET_PATH");
     const routes = new dynamodb.Table(this, "RoutingDirectory", {
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
@@ -27,14 +33,12 @@ export class AwsServerlessMultiCellStack extends Stack {
     });
     const deadLetters = new sqs.Queue(this, "MigrationDeadLetters", { encryption: sqs.QueueEncryption.SQS_MANAGED, retentionPeriod: Duration.days(14), removalPolicy: RemovalPolicy.RETAIN });
     const commands = new sqs.Queue(this, "MigrationCommands", { encryption: sqs.QueueEncryption.SQS_MANAGED, visibilityTimeout: Duration.minutes(15), deadLetterQueue: { queue: deadLetters, maxReceiveCount: 3 }, removalPolicy: RemovalPolicy.RETAIN });
-    const referenceApiAsset = this.node.tryGetContext("referenceApiAssetPath") || process.env.UBEEQ_REFERENCE_API_ASSET_PATH || resolve(__dirname, "../../../../apps/reference-api/lambda-package");
-    const rustWorkerAsset = this.node.tryGetContext("rustMigrationControlWorkerAssetPath") || process.env.UBEEQ_RUST_MIGRATION_CONTROL_WORKER_ASSET_PATH;
     const worker = new lambda.Function(this, "MigrationControlWorker", {
-      runtime: rustWorkerAsset ? lambda.Runtime.PROVIDED_AL2023 : lambda.Runtime.NODEJS_22_X,
-      handler: rustWorkerAsset ? "bootstrap" : "lambda.migrationControlWorker",
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      handler: "bootstrap",
       timeout: Duration.minutes(14),
-      ...(rustWorkerAsset ? { ephemeralStorageSize: Size.gibibytes(6) } : {}),
-      code: lambda.Code.fromAsset(rustWorkerAsset || referenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
+      ephemeralStorageSize: Size.gibibytes(6),
+      code: lambda.Code.fromAsset(rustWorkerAsset, { ignoreMode: IgnoreMode.GLOB }),
       environment: { UBEEQ_ROUTING_DIRECTORY_TABLE_NAME: routes.tableName, UBEEQ_ROUTING_DIRECTORY_REGION: this.region },
     });
     const configuredOperator = this.node.tryGetContext("migrationOperatorPrincipalArn") || process.env.UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN;
@@ -42,12 +46,11 @@ export class AwsServerlessMultiCellStack extends Stack {
       throw new Error("UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN must be an IAM role ARN.");
     }
     const operatorPrincipalArn = configuredOperator || "arn:aws:iam::000000000000:role/UNCONFIGURED";
-    const rustOperatorAsset = this.node.tryGetContext("rustMigrationControlApiAssetPath") || process.env.UBEEQ_RUST_MIGRATION_CONTROL_API_ASSET_PATH;
     const operatorApi = new lambda.Function(this, "MigrationControlApi", {
-      runtime: rustOperatorAsset ? lambda.Runtime.PROVIDED_AL2023 : lambda.Runtime.NODEJS_22_X,
-      handler: rustOperatorAsset ? "bootstrap" : "lambda.migrationControlApi",
+      runtime: lambda.Runtime.PROVIDED_AL2023,
+      handler: "bootstrap",
       timeout: Duration.seconds(30),
-      code: lambda.Code.fromAsset(rustOperatorAsset || referenceApiAsset, { ignoreMode: IgnoreMode.GLOB }),
+      code: lambda.Code.fromAsset(rustOperatorAsset, { ignoreMode: IgnoreMode.GLOB }),
       environment: { UBEEQ_ROUTING_DIRECTORY_TABLE_NAME: routes.tableName, UBEEQ_ROUTING_DIRECTORY_REGION: this.region, UBEEQ_MIGRATION_COMMANDS_QUEUE_URL: commands.queueUrl, UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN: operatorPrincipalArn },
     });
     routes.grantReadWriteData(worker);
