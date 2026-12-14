@@ -85,6 +85,8 @@ const runtime=await listen((req,res,raw)=>{
 const queue='arn:aws:sqs:us-east-1:000000000000:fixture';
 const bucket='fixture-bucket';
 let bytes,checksum,mime;
+const fences=new Map();
+let storageRestored=false;
 const notices=[];
 const writes=new Set();
 async function storage(req,res,raw){
@@ -93,6 +95,35 @@ async function storage(req,res,raw){
   const source=key===current.source;
   assert.ok((req.headers.authorization??url.searchParams.get('X-Amz-Credential')).includes('/us-east-1/s3/aws4_request'));
   assert.ok(url.pathname.startsWith('/'+bucket+'/cells/a/creators/owner/'));
+  if(key.startsWith('cells/a/creators/owner/uploads/') && req.method!=='GET'){
+    const name=key.split('/').at(-1);
+    if(req.method==='PUT'){
+      assert.ok(['missing','race'].includes(name));
+      assert.equal(req.headers['if-none-match'],'*');
+      assert.equal(raw.length,0);
+      assert.equal(req.headers['x-amz-checksum-sha256'],createHash('sha256').digest('base64'));
+      assert.ok(!fences.has(name));
+      fences.set(name,req.headers['x-amz-meta-ubeeq-upload-seal']);
+      if(name==='race') return res.writeHead(412).end();
+      // The marker was written but the response is lost.
+      return res.destroy();
+    }
+    assert.equal(req.method,'HEAD');
+    if(name==='unavailable'&&!storageRestored) return res.writeHead(403).end();
+    if(['race','missing'].includes(name)&&!fences.has(name)) return res.writeHead(404).end();
+    const sealed=name==='missing'||name==='bad-seal';
+    const data=sealed?Buffer.alloc(0):bytes;
+    if(sealed) res.setHeader('x-amz-meta-ubeeq-upload-seal',fences.get(name)??'wrong');
+    res.setHeader('x-amz-version-id',sealed?'fence-v1':'v1');
+    res.setHeader('last-modified',new Date(now).toUTCString());
+    res.setHeader('content-length',data.length);
+    res.setHeader('content-type',mime);
+    res.setHeader('x-amz-meta-scope','private');
+    res.setHeader('x-amz-meta-bytelength',data.length);
+    res.setHeader('x-amz-meta-checksum',digest(data));
+    res.setHeader('x-amz-checksum-sha256',createHash('sha256').update(data).digest('base64'));
+    return res.end();
+  }
   if(source){
     assert.equal(req.method,'GET');
     assert.equal(url.searchParams.get('versionId'),'v1');
@@ -191,6 +222,112 @@ async function compareClosure(db,config,worker){
     await db.remove({pk:'hostRecords#'+row.id,sk:'record'});
   }
   assert.equal(notices.length,0);
+  // A write can win the race with the conditional fence, even after expiry.
+  const scenarios=['missing','race','accepted','bad-seal','unavailable'];
+  const rows=new Map();
+  const home={instanceId:'fixture',homeCellId:'a',dataHomeRegion:'us-east-1',dataHomeAssignedAt:now,
+    routingRevision:1,revision:1,createdAt:now,updatedAt:now};
+  await seed(db,'creators',{...home,id:'owner',status:'active'});
+  await seed(db,'works',{...home,id:'available',creatorId:'owner',status:'draft'});
+  bytes=Buffer.alloc(42,7);
+  checksum=digest(bytes);
+  mime='application/octet-stream';
+  current={source:'cells/a/creators/owner/uploads/accepted'};
+  fences.clear();
+  storageRestored=false;
+  for(const name of scenarios){
+    const row=make(name,now),v=row.value;
+    v.phase='issued';
+    if(name==='accepted') v.workId='available';
+    v.expected.checksum=checksum;
+    v.expected.mimeType=mime;
+    v.requestHash=hash([v.workId,v.creatorId,v.expected]);
+    Object.assign(v.object,{contentType:mime,checksum});
+    const object={...v.object,bucket};
+    v.provider={object,expiresAt:now,uploadId:Buffer.from(JSON.stringify(object)).toString('base64url')};
+    rows.set(name,row);
+    await seed(db,'hostRecords',row);
+  }
+  if(rust){
+    // A migration pause must win before the first storage request.
+    await seed(db,'moderationHolds',{...home,id:'hold',subjectId:'owner',reason:'migration:fixture',state:'active'});
+    await tick('held');
+    assert.equal(fences.size,0);
+    for(const row of rows.values()) assert.deepEqual(await read(db,'hostRecords',row.id),row);
+    await db.remove({pk:'moderationHolds#hold',sk:'record'});
+  }
+  await tick('resolve-issued');
+  const outcomes=new Map();
+  for(const [name,row] of rows){
+    const saved=await read(db,'hostRecords',row.id),v=saved.value;
+    outcomes.set(name,saved);
+    const key=row.value.accounting.key;
+    const receipt=await read(db,'hostRecords',hash(['fixture','runtime-usage-settlement','owner',key]));
+    const closure=await read(db,'hostRecords','storage-close-'+hash(['runtime-storage-closure','fixture','owner',key]));
+    if(name==='missing'){
+      assert.equal(v.phase,'sealed',name);
+      const marker=hash([bucket,v.object.key,42,checksum,mime,'private']);
+      assert.equal(fences.get(name),marker);
+      assert.equal(v.seal.proofId,hash([bucket,v.object.key,'fence-v1',marker]));
+      assert.equal(v.seal.retainedFence.versionId,'fence-v1');
+      assert.equal(closure.value.input.proofId,v.seal.proofId);
+      assert.equal(closure.value.state,'closed');
+      assert.equal(receipt,undefined);
+    }else if(name==='race'||name==='accepted'){
+      assert.equal(v.phase,name==='race'?'retained':'completed',name);
+      assert.equal(v.completedObject.versionId,'v1');
+      assert.equal(receipt.id,v.usageIntentId);
+      assert.equal(receipt.value.input.storageBytesDelta,42);
+      assert.equal(receipt.value.input.observedAt,now);
+      assert.equal(receipt.value.state,'settled');
+      assert.equal(closure,undefined);
+      const asset=await read(db,'assets',v.assetId);
+      if(name==='race'){
+        assert.ok(fences.has(name));
+        assert.equal(asset,undefined);
+        assert.equal(v.queueState,'none');
+      }else{
+        const jobId='job-'+digest('a:asset-process:'+v.assetId+':v1').slice(0,32);
+        const job=await read(db,'durableJobs',jobId);
+        assert.equal(job.state,'completed');
+        assert.equal(job.attempt,1);
+        assert.equal(asset.status,'ready');
+        if(rust) assert.equal(v.queueState,'queued');
+        assert.equal(asset.uploadId,name);
+        assert.equal((await read(db,'auditEvents','upload-audit-'+name)).subjectId,v.assetId);
+        assert.equal((await read(db,'moderationEvidence','upload-evidence-'+name)).payload.checksum,checksum);
+      }
+    }else{
+      assert.equal(v.phase,'closing',name);
+      assert.equal(receipt,undefined);
+      assert.equal(closure,undefined);
+    }
+  }
+  await tick('replay-issued');
+  for(const [name,row] of rows){
+    const replay=await read(db,'hostRecords',row.id);
+    if(name==='accepted'){
+      const v=replay.value;
+      assert.equal(v.queueState,'queued');
+      assert.equal(v.jobId,'job-'+digest('a:asset-process:'+v.assetId+':v1').slice(0,32));
+      assert.equal((await read(db,'durableJobs',v.jobId)).attempt,1);
+      assert.equal(v.usageIntentId,outcomes.get(name).value.usageIntentId);
+      assert.deepEqual(v.completedObject,outcomes.get(name).value.completedObject);
+    }else assert.deepEqual(replay,outcomes.get(name));
+    if(name==='bad-seal') await db.remove({pk:'hostRecords#'+row.id,sk:'record'});
+  }
+  storageRestored=true;
+  await tick('storage-restored');
+  const resumed=await read(db,'hostRecords',rows.get('unavailable').id);
+  assert.equal(resumed.value.phase,'retained');
+  assert.equal(resumed.value.completedObject.versionId,'v1');
+  assert.equal(resumed.value.closingAt,outcomes.get('unavailable').value.closingAt);
+  const charged=await read(db,'hostRecords',resumed.value.usageIntentId);
+  assert.equal(charged.value.input.storageBytesDelta,42);
+  assert.equal(charged.value.state,'settled');
+  if(rust) assert.equal(notices.length,1);
+  notices.length=0;
+  writes.clear();
 }
 
 async function run(env,worker){
@@ -323,7 +460,7 @@ try{
   env.AWS_ENDPOINT_URL_S3='http://'+s3;
   const actual=await Promise.race([run(env,worker),promise]);
   expected.forEach((row,i)=>assert.deepEqual(actual[i],row));
-  console.log(expected.length+' shared reference worker cases, upload closure and replay and '+fixture.rustGuards.length+' additional Rust cases passed.');
+  console.log(expected.length+' shared processing cases, issued and unissued upload recovery, and '+fixture.rustGuards.length+' additional Rust cases passed.');
 }finally{
   clearTimeout(timer);
   for(const server of servers){server.closeAllConnections();server.close();}

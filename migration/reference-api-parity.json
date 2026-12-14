@@ -421,6 +421,48 @@
       "status": 400
     },
     {
+      "id": "expiring-upload",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "expiry",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 201
+    },
+    {
+      "id": "expired-retry",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "expiry",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409
+    },
+    {
+      "id": "expired-replay",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "expiry",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409
+    },
+    {
       "id": "upload",
       "method": "POST",
       "path": "/v1/uploads",

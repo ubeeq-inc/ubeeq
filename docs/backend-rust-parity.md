@@ -166,7 +166,7 @@ creator session and the current persisted instance operator claim are
 still required. Setting up a creator alone leaves these routes disabled.
 This does not affect the separate IAM migration operator endpoint.
 
-The local comparison allows two intentional differences. Rust commits
+The local comparison allows differences in transaction boundaries and retry timing. Rust commits
 imported records and the completed checkpoint atomically, so a new
 checkpoint has revision 1 where the prior three-step process reached 3.
 After an uncertain queue acknowledgement Rust can reoffer the same
@@ -182,6 +182,24 @@ closed reservation receipt in one transaction. The revision check prevents
 concurrent issuance. A previously issued URL requires storage reconciliation
 even after expiry.
 
+## Issued upload recovery
+
+A retry of upload initiation and the recovery worker both reconcile expired
+issued URLs. They first record the closing state under a revision check.
+A missing object triggers a conditional empty PUT. Only a verified, versioned
+marker at the issued key proves closure. The marker stays in place to reject
+late writes. An uncertain PUT response requires another storage read.
+An inaccessible object or conflicting marker leaves the reservation open.
+
+A valid original produces a storage receipt even if the work disappeared.
+A writable work gets the asset, moderation evidence, audit record and a
+durable processing intent. The shared fixture checks one completed job and
+the same job ID after replay. The Node queue acknowledgement can arrive on
+the next pass. Rust records it on the first successful notification.
+A conflicting completion or missing work leaves the original retained for
+reconciliation. The local storage double exercises a write racing the marker,
+a lost marker response and a temporary access failure.
+
 The local inventory does not qualify external identity, live storage,
-cleanup of issued uploads, downstream applications or deployment packages.
+downstream applications or deployment packages.
 Keep Node retirement and deployment gated on those separate reviews.
