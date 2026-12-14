@@ -21,6 +21,21 @@ and storage errors as failures. Never fall back to a customer ID from
 the request. Use `revoke_session` for idempotent sign-out. A
 `customer_subject` lookup alone grants no account permissions.
 
+## Local SDK authority
+
+Construct `identity::Identity` with the existing local SDK database and
+a host implementation of `identity::Profiles`. Pair the correct deployment
+and cell with the Commerce database. The SDK connection must be separate
+from the Commerce writer. The adapter uses the existing account, session
+and password receipt tables, including migrations 021 and 023.
+
+The host supplies scoped profile access, ordinary customer eligibility and
+password authorization. During credential exchange and recovery, join the
+provided SDK connection for reads under the immediate writer. Do not open
+another writer or make external calls from those callbacks. The Commerce
+commit is independent of the SDK transaction. Recovery only reads SDK
+receipts and never rewrites credentials.
+
 ## Differential test
 
 From the repository root, install dependencies with `npm ci` and run
