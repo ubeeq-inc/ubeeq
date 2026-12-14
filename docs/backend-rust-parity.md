@@ -171,8 +171,10 @@ imported records and the completed checkpoint atomically, so a new
 checkpoint has revision 1 where the prior three-step process reached 3.
 After an uncertain queue acknowledgement Rust can reoffer the same
 durable job ID. Replay must preserve the original asset, storage usage
-receipt and job identity. A pre-existing upload without an accounting
-receipt requires reconciliation before completion.
+receipt and job identity. Replaying initiation or completion on a sealed or retained upload
+returns its specific recovery error. An unfinished upload without accounting
+evidence requires reconciliation before either operation. These rejected
+requests preserve the stored record and enqueue no work.
 
 The local inventory does not qualify external identity, live storage,
 abandoned upload cleanup, downstream applications or deployment packages.

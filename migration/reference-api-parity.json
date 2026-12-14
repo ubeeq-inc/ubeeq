@@ -449,6 +449,96 @@
       "status": 201
     },
     {
+      "id": "initiate-sealed",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "upload_1",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409,
+      "uploadState": "sealed",
+      "errorCode": "upload_closed"
+    },
+    {
+      "id": "complete-sealed",
+      "user": "owner",
+      "method": "POST",
+      "path": "/v1/uploads/$upload/complete",
+      "body": {
+        "workId": "$work",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409,
+      "uploadState": "sealed",
+      "errorCode": "upload_closed"
+    },
+    {
+      "id": "initiate-retained",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "upload_1",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409,
+      "uploadState": "retained",
+      "errorCode": "upload_retained"
+    },
+    {
+      "id": "complete-retained",
+      "user": "owner",
+      "method": "POST",
+      "path": "/v1/uploads/$upload/complete",
+      "body": {
+        "workId": "$work",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409,
+      "uploadState": "retained",
+      "errorCode": "upload_retained"
+    },
+    {
+      "id": "initiate-legacy",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "upload_1",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409,
+      "uploadState": "legacy",
+      "errorCode": "upload_previous_writer_required"
+    },
+    {
+      "id": "complete-legacy",
+      "user": "owner",
+      "method": "POST",
+      "path": "/v1/uploads/$upload/complete",
+      "body": {
+        "workId": "$work",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 409,
+      "uploadState": "legacy",
+      "errorCode": "upload_previous_writer_required"
+    },
+    {
       "id": "queue-lost",
       "user": "owner",
       "method": "POST",

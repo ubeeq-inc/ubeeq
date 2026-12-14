@@ -110,13 +110,39 @@ async function run(rust,env,handler){
   const db=migrationTable(process.env.TEST_DYNAMODB_ENDPOINT,{regional:true});
   queued=[];
   const results=[];
+  const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
   const ids={};
   const event=c=>({rawPath:c.path.replace(/\$(\w+)/g,(_,key)=>ids[key]??'absent'),rawQueryString:c.query??'',
     headers:{'x-request-id':c.id,...(c.user?{authorization:'Bearer '+tokens.get(c.user).token}:{})},
     requestContext:{http:{method:c.method}},...(c.body?{body:JSON.stringify(c.body,(_,v)=>typeof v==='string'&&v.startsWith('$')?ids[v.slice(1)]:v)}:{})});
-  const capture=(c,res)=>{
+  // Exercise both entry points against the same persisted recovery states.
+  let issued, snapshot;
+  async function prepare(c){
+    if(!c.uploadState) return;
+    const pk='hostRecords#upload-'+digest(['fixture','runtime-upload',ids.upload]);
+    issued=await db.get(pk,'record');
+    snapshot=structuredClone(issued);
+    const intent=snapshot.value.value;
+    assert.equal(intent.phase,'issued');
+    if(c.uploadState==='legacy') delete intent.accounting;
+    else {
+      intent.phase=c.uploadState;
+      intent.queueState='none';
+      intent.closingAt='2025-01-01T00:00:00.000Z';
+      if(c.uploadState==='sealed') intent.seal={state:'sealed',proofId:'fence',closedAt:intent.closingAt};
+      else intent.completedObject={...intent.provider.object,versionId:'retained-v1',writtenAt:intent.closingAt};
+    }
+    await db.put(snapshot);
+  }
+  async function capture(c,res){
     assert.equal(res.statusCode,c.status,c.id);
     const value=res.body?JSON.parse(res.body):null;
+    if(c.uploadState){
+      assert.equal(value.error.code,c.errorCode,c.id);
+      assert.deepEqual(await db.get(snapshot.pk,snapshot.sk),snapshot,c.id);
+      assert.equal(queued.length,0);
+      await db.put(issued);
+    }
     if(value?.token){
       assert.equal(value.token,tokens.get('owner').token);
       assert.equal(Date.parse(value.expiresAt),tokens.get('owner').payload.exp*1000);
@@ -184,21 +210,22 @@ async function run(rust,env,handler){
     }
     if(!rust){
       Object.assign(process.env,config);
-      for(const c of cases) capture(c,await handler(event(c)));
+      for(const c of cases){await prepare(c);await capture(c,await handler(event(c)));}
     }else{
       let i=0;
       const done=Promise.withResolvers();
       const prefix='/2018-06-01/runtime/invocation/';
-      const runtime=await listen((req,res,raw)=>{
+      const runtime=await listen(async (req,res,raw)=>{
         const c=cases[i];
         if(req.url===prefix+'next'){
           if(!c) return;
+          await prepare(c);
           res.writeHead(200,{'lambda-runtime-aws-request-id':c.id,'lambda-runtime-deadline-ms':String(Date.now()+30000),
             'content-type':'application/json'});
           return res.end(JSON.stringify(event(c)));
         }
         assert.equal(req.url,prefix+c.id+'/response',raw.toString().slice(0,180));
-        capture(c,JSON.parse(raw));
+        await capture(c,JSON.parse(raw));
         res.writeHead(202).end();
         if(++i===cases.length) done.resolve();
       });
@@ -218,7 +245,6 @@ async function run(rust,env,handler){
     if(packaged) return results;
     assert.equal(queued.length,rust?2:1);
     assert.equal(new Set(queued).size,1);
-    const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
     const key='upload-original:'+digest(['fixture',ids.upload]);
     const receiptId=digest(['fixture','runtime-usage-settlement',ids.creator,key]);
     const receipt=(await db.get('hostRecords#'+receiptId,'record')).value;
