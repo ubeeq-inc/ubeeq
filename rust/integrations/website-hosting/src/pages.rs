@@ -204,7 +204,7 @@ pub async fn publish(
     files: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Outcome, Error> {
     let (hash, message) = a.metadata()?;
-    crate::validate_artifact(files, a.marker)?;
+    crate::validate_artifact(files, a.marker, 25 * 1024 * 1024)?;
     let (path, _) = project(api, t).await?;
     let session = api
         .request(Request::Read(&format!("{path}/upload-token")))

@@ -1,7 +1,7 @@
 // Capture the existing adapter's wire contract using synthetic provider replies.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {CloudflarePagesWebsiteHostingAdapter,NetlifyWebsiteHostingAdapter,createHostingPublicProbe} from "../packages/integrations/dist/index.js";
+import {SftpWebsiteHostingAdapter,CloudflarePagesWebsiteHostingAdapter,NetlifyWebsiteHostingAdapter,createHostingPublicProbe} from "../packages/integrations/dist/index.js";
 
 const marker="a".repeat(64);
 const files=new Map([["index.html","home"],["café/index.html","gallery"],["assets/main.css","style"],
@@ -88,4 +88,52 @@ assert.equal(uploads.length,3);
 execFileSync("cargo",["test","--locked","--manifest-path","rust/integrations/website-hosting/Cargo.toml",
   "--test","pages","node_pages_contract","--","--ignored","--exact"],{
   stdio:"inherit",env:{...process.env,PAGES_WIRE:JSON.stringify({fields,uploads})}
+});
+
+// Capture complete remote trees, including retained releases and unmanaged files.
+async function sftpLifecycle(mode) {
+  const owner="a".repeat(64), digest="b".repeat(64), release="c".repeat(64);
+  const rows=new Map([["/managed",null],["/managed/ubeeq-owner.txt",owner],["/managed/local.txt","keep"]]);
+  const session={
+    realpath:async path=>path,
+    stat:async path=>rows.has(path)?{directory:rows.get(path)===null,symlink:typeof rows.get(path)?.link==="string"}:undefined,
+    mkdir:async path=>rows.set(path,null),
+    read:async path=>Buffer.from(rows.get(path)),
+    write:async (path,data)=>rows.set(path,Buffer.from(data).toString()),
+    readlink:async path=>rows.get(path).link,
+    symlink:async (link,path)=>rows.set(path,{link}),
+    rename:async (from,to)=>{assert.ok(rows.has(from));rows.set(to,rows.get(from));rows.delete(from);},
+    remove:async path=>rows.delete(path),
+    rmdir:async path=>rows.delete(path),
+    close:async()=>{}
+  };
+  const content=new Map([
+    ["index.html","home"],["about/index.html","about"],["assets/"+release+".jpg","image"],
+    ["ubeeq-release.json",JSON.stringify({release})]
+  ].map(([path,value])=>[path,Buffer.from(value)]));
+  const adapter=new SftpWebsiteHostingAdapter(mode,{
+    connect:async()=>session,managedFiles:async()=>[...content.keys()]
+  });
+  const {createHash}=await import("node:crypto");
+  const target={accountId:"account",ownershipMarker:owner,publicUrl:"https://site.example/",
+    remoteId:createHash("sha256").update(JSON.stringify(["account","sftp.example",22,"/managed"])).digest("hex"),
+    config:{root:"/managed",hostname:"sftp.example",port:22,stagingProtected:"confirmed",retainedAssetsMapping:"confirmed"}};
+  const connection={family:"sftp",state:"connected",authorization:"ssh_key"};
+  await adapter.validateTarget(target,connection);
+  const ctx={target,connection,attemptId:"attempt",operation:"publish",generation:1,
+    artifact:{digest,marker:release,files:content},beforeActivation:async()=>{}};
+  ctx.checkpoint=await adapter.prepare(ctx);
+  assert.equal((await adapter.activate(ctx)).state,"activated");
+  assert.equal((await adapter.reconcile(ctx)).releaseId,digest);
+  const published=Object.fromEntries(rows);
+  const removal={...ctx,target:{...target,activeReleaseId:digest},operation:"unpublish",
+    generation:2,attemptId:"remove",artifact:undefined,checkpoint:{}};
+  assert.equal((await adapter.unpublish(removal)).state,"disabled");
+  assert.equal((await adapter.reconcile(removal)).releaseId,"disabled-2");
+  return {published,removed:Object.fromEntries(rows)};
+}
+const trees={pointer:await sftpLifecycle("pointer"),in_place:await sftpLifecycle("in_place")};
+execFileSync("cargo",["test","--locked","--manifest-path","rust/integrations/website-hosting/Cargo.toml",
+  "--test","sftp","node_sftp_contract","--","--ignored","--exact"],{
+  stdio:"inherit",env:{...process.env,SFTP_WIRE:JSON.stringify(trees)}
 });

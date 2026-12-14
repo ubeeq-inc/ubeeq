@@ -3,7 +3,8 @@
 This unpublished crate implements Netlify draft promotion and Cloudflare Pages
 Direct Upload with read-only recovery for root HTTPS sites. It also checks the public
 release marker, a sample of generated paths and the missing-page response.
-It does not provision sites, manage domains or disable serving.
+The SFTP protocol supports publishing and removal on existing managed roots.
+Provisioning and domain management remain separate.
 
 ## Netlify worker contract
 
@@ -47,9 +48,39 @@ among the last 100. Keep ownership if the outcome remains unknown or pending.
 Recheck the public marker and paths through `probe::verify` before committing
 the live pointer. Rollback uses a new attempt with a retained artifact.
 
+## SFTP worker contract
+
+Supply a host-key-pinned, SSH-key-authenticated `sftp::Session` for the exact
+approved endpoint. The host owns connection setup, DNS and network policy,
+deadlines, bounded reads, cleanup and any initial adoption or server capability
+probe. The protocol requires a pre-existing dedicated directory with the
+approved ownership marker. Use an exclusive writer for the root. The protocol
+checks path components with lstat but cannot prevent another process from
+changing a directory between SFTP operations.
+
+Pass the verified artifact and the managed file list from the prior retained
+release. Bind `Journal::guard` to the current lease and authorization. Implement
+`Journal::arm` as a conditional reservation of the attempt, generation and
+release ID. A failed or missing response after arming requires read-only
+`reconcile` before making another decision.
+
+- Pointer mode requires protected staging, a retained-assets mapping and
+  atomic link replacement. Staging checks existing immutable files before
+  reusing them. Removal points to an empty directory for the exact generation.
+- In-place mode writes assets before pages and the marker last. Replacement
+  of an existing file requires atomic rename support. A rejected rename
+  leaves the old file intact. Cleanup uses the managed list, preserving
+  content-addressed assets across publication and removing managed files
+  on unpublish. An empty list cannot establish removal.
+
+Use `probe::verify` or `probe::verify_removed` after the association check.
+Only a 404 or 410 at the public marker confirms removal. Preserve the prior
+serving pointer in durable state when the outcome is uncertain.
+
 ## Local validation
 
 Run `cargo test --locked` in this directory. From the repository root after
 `npm ci` and `npm run build`, run `node scripts/verify-website-hosting-rust.mjs`.
 The latter runs the ignored wire comparisons against the TypeScript adapter.
-Both use synthetic responses and require no credentials.
+The SFTP comparison uses in-memory sessions to check complete remote trees
+after publish and removal in both modes. Tests require no credentials.

@@ -145,7 +145,7 @@ pub async fn prepare(
     files: &BTreeMap<String, Vec<u8>>,
     saved: Option<Draft>,
 ) -> Result<Draft, Error> {
-    crate::validate_artifact(files, marker)?;
+    crate::validate_artifact(files, marker, 25 * 1024 * 1024)?;
     let mut index = BTreeMap::new();
     let mut by_hash = BTreeMap::new();
     for (name, bytes) in files {
