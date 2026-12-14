@@ -50,3 +50,22 @@ the assumption that a missing acknowledgement means failure.
 For verified email redemption, implement `RegistrationHost` on the customer
 host. Check current roles and profile eligibility before registration and
 create the private profile conditionally. Preserve existing profiles on retry.
+
+## Collection storage coordination
+
+Use `Store::storage_repository` inside a bounded Tokio blocking worker.
+Pass its repository to the member library and the paired `StorageLocks`
+to the collection source. Call `acquire` with the trusted offer in
+`CollectionSource::lock` and return the guard. Keep all three on that worker.
+The lock is scoped to deployment and creator. Both environments use the
+live storage key to coordinate with the existing runtime. The lease lasts
+60 seconds and renews every 15 seconds. Reads check the fence before return.
+Snapshot publication checks token and expiry atomically with the revision.
+Release is conditional on the token and expiry permits crash recovery.
+
+Run the cross-language lease checks from the repository root with a local
+DynamoDB emulator. The script creates and deletes one disposable table.
+
+```sh
+TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:18756 node adapters/aws/scripts/verify-commerce-storage-lock.mjs
+```

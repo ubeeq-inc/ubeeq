@@ -1,5 +1,6 @@
 //! Encrypted DynamoDB Commerce transactions for one deployment.
 mod state;
+mod storage;
 use aws_sdk_dynamodb::{
     Client,
     types::{AttributeValue as A, Put, TransactWriteItem},
@@ -8,6 +9,8 @@ use ring::digest;
 use serde_json::{Value, json};
 pub use state::Records;
 use std::collections::HashMap;
+use storage::Lease;
+pub use storage::{StorageGuard, StorageLocks, StorageRepository};
 use ubeeq_commerce::{
     Error, Result,
     member::{Repository, session},
@@ -209,7 +212,7 @@ impl Store {
         }
         Ok(())
     }
-    async fn publish(&self, old: u64, state: &Value) -> Result<()> {
+    async fn publish(&self, old: u64, state: &Value, lease: Option<&Lease>) -> Result<()> {
         if old >= 9007199254740991 {
             return Err(Error::Storage);
         }
@@ -261,19 +264,21 @@ impl Store {
             .build();
         // Preserve staged data on ambiguous outcomes. The next successful
         // publisher can safely collect unreachable generations.
-        if let Err(err) = self
+        let mut write = self
             .client
             .transact_write_items()
             .client_request_token(id.to_string())
-            .transact_items(op)
-            .send()
-            .await
-        {
+            .transact_items(op);
+        if let Some(lease) = lease {
+            write = write.transact_items(lease.condition(self)?);
+        }
+        if let Err(err) = write.send().await {
             use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
             if let Some(TransactWriteItemsError::TransactionCanceledException(e)) =
                 err.as_service_error()
-                && e.cancellation_reasons().first().and_then(|r| r.code())
-                    == Some("ConditionalCheckFailed")
+                && e.cancellation_reasons()
+                    .iter()
+                    .any(|r| r.code() == Some("ConditionalCheckFailed"))
             {
                 return Err(Error::StaleRevision);
             }
@@ -287,6 +292,16 @@ impl Store {
         &self,
         operation: impl FnOnce(&Records<'_>) -> Result<T>,
     ) -> Result<T> {
+        self.transaction_with_lease(operation, None).await
+    }
+    async fn transaction_with_lease<T>(
+        &self,
+        operation: impl FnOnce(&Records<'_>) -> Result<T>,
+        lease: Option<&Lease>,
+    ) -> Result<T> {
+        if let Some(lease) = lease {
+            lease.live()?;
+        }
         let (revision, state) = self.load().await?;
         let tx = Records {
             deployment: &self.deployment,
@@ -295,7 +310,9 @@ impl Store {
         let result = operation(&tx)?;
         let changed = tx.state.into_inner();
         if changed != state {
-            self.publish(revision, &changed).await?;
+            self.publish(revision, &changed, lease).await?;
+        } else if let Some(lease) = lease {
+            lease.verify(self).await?;
         }
         Ok(result)
     }
