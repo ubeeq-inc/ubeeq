@@ -89,7 +89,11 @@ export const createReferenceHandler = ({ referenceApiUrl = process.env.UBEEQ_REF
         const upstreamResponse = await fetch(target, { method: request.method, headers, body: body.length ? body : undefined, redirect: "error", signal: AbortSignal.timeout(30000) });
         const forwarded = { "content-type": upstreamResponse.headers.get("content-type") || "application/json" };
         for (const name of ['cache-control','content-security-policy','content-disposition','x-content-type-options','x-request-id','referrer-policy','access-control-allow-origin','access-control-allow-headers','access-control-allow-methods','vary','etag']) { const value=upstreamResponse.headers.get(name);if(value)forwarded[name]=value; }
-        response.writeHead(upstreamResponse.status, forwarded); response.end(Buffer.from(await upstreamResponse.arrayBuffer())); return;
+        // A truncated upstream response must still be able to return a clean 502.
+        const content = Buffer.from(await upstreamResponse.arrayBuffer());
+        response.writeHead(upstreamResponse.status, forwarded);
+        response.end(content);
+        return;
       } catch(error) { return sendJson(response, error.code === "payload_too_large" ? 413 : 502, { error: error.code === "payload_too_large" ? "payload_too_large" : "reference_api_unavailable" }); }
     }
     if (url.pathname === "/" || url.pathname === "/workspace") return sendHtml(response, page);

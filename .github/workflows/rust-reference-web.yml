@@ -8,6 +8,10 @@ on:
       - deployments/aws-serverless/reference-web-rust/**
       - deployments/aws-serverless/single-cell/**
       - apps/web-reference/**
+      - apps/reference-api/src/lambda.ts
+      - scripts/verify-reference-web-rust-parity.mjs
+      - migration/reference-web-*.json
+      - migration/backend-parity.json
       - packages/**
       - package.json
       - package-lock.json
@@ -18,6 +22,10 @@ on:
       - deployments/aws-serverless/reference-web-rust/**
       - deployments/aws-serverless/single-cell/**
       - apps/web-reference/**
+      - apps/reference-api/src/lambda.ts
+      - scripts/verify-reference-web-rust-parity.mjs
+      - migration/reference-web-*.json
+      - migration/backend-parity.json
       - packages/**
       - package.json
       - package-lock.json
@@ -45,6 +53,11 @@ jobs:
           curl --fail --silent --show-error https://sh.rustup.rs --output /tmp/rustup-init.sh
           sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.100.0
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Qualify reference web HTTP and Lambda behavior
+        run: |
+          cargo fetch --locked --manifest-path deployments/aws-serverless/reference-web-rust/Cargo.toml
+          node scripts/verify-reference-web-rust-parity.mjs
+          node scripts/backend-parity.mjs
       - name: Test and package the native Lambda
         working-directory: deployments/aws-serverless/reference-web-rust
         run: |

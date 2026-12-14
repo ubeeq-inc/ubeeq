@@ -52,3 +52,20 @@ disables SDK retries, including retries for transient service failures.
 If a reply is lost, the trigger rejects the token request. The delegate
 may already have run. A new request from Cognito can invoke it again, so
 delegates must still tolerate replay.
+
+## Reference web
+
+After the workspace build, run
+`cargo test --locked --manifest-path deployments/aws-serverless/reference-web-rust/Cargo.toml`
+and `node scripts/verify-reference-web-rust-parity.mjs`. The comparison packages
+the current assets in a temporary directory and serves the same requests
+through the HTTP handler, compiled Function URL bridge and Rust bootstrap.
+A loopback upstream checks the path, query, body and permitted headers. It
+also simulates a redirect, denial, truncated response and lost write reply.
+
+The comparison uses HTTP semantics for HEAD, ignores transport-generated
+headers, applies the bridge's default cache policy to direct HTTP responses
+and compares JSON structurally. Binary and text responses are compared by
+digest. The Rust bootstrap must return an empty body for HEAD. These checks
+exercise local behavior. They do not establish AWS payload limits, routing
+or permissions in a deployed environment.
