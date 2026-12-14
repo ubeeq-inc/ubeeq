@@ -107,3 +107,19 @@ Additional Rust cases exercise registry drift, changed routes, missing
 verification evidence, conflicting destination ownership and recovery after
 a lost upload acknowledgement. The local receiver cannot qualify live AWS
 permissions, SQS delivery timing or the regional cell implementation.
+
+## Regional migration cell
+
+With the worker prerequisites above, run
+`node scripts/verify-migration-cell-rust-parity.mjs` against DynamoDB Local.
+The comparison invokes both cell handlers across source and destination tables
+for all seven operations. It verifies export bytes and portable checksums before
+comparing manifests without generated timestamps and digests. It exercises
+partial import recovery, lost enable replies and retirement replay.
+
+Rust also checks the live cutover route before retirement, retains financial
+evidence and the source hold, and recovers an export after a lost S3 response.
+Sorting JSON object keys stabilizes the stored bytes across fresh processes.
+Existing objects with different bytes remain protected from overwrite.
+This fixture uses a synthetic manifest transfer with no media objects.
+Live storage, IAM and deployment qualification remain separate.
