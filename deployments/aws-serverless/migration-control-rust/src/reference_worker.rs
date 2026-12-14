@@ -30,7 +30,8 @@ impl Batch {
 #[serde(rename_all = "camelCase")]
 struct Message {
     message_id: String,
-    body: Option<String>,
+    #[serde(default)]
+    body: serde_json::Value,
     event_source: Option<String>,
     #[serde(rename = "eventSourceARN")]
     event_source_arn: Option<String>,
@@ -79,7 +80,7 @@ async fn main() -> Result<(), Error> {
             }
             let mut failures = Vec::new();
             for message in event.payload.records {
-                let worked = match message.body.as_deref() {
+                let worked = match message.body.as_str() {
                     Some(body) if message.from_queue(queue_arn) => worker
                         .run_notification(&format!("aws-worker:{}", message.message_id), body)
                         .await

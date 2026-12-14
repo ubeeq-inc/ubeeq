@@ -1,7 +1,8 @@
+mod usage;
 use std::collections::HashMap;
 
 use crate::{
-    lifecycle::Failure,
+    lifecycle::{Failure, timestamp},
     reference_jobs::{JobOutcome, JobQueue, failed_asset, processing_job_id, public_job},
     reference_media::{copy_rendition, plan_rendition, verify_source},
     store::{attribute, document},
@@ -12,7 +13,7 @@ use aws_sdk_dynamodb::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 type Item = HashMap<String, AttributeValue>;
@@ -38,20 +39,7 @@ pub struct ProcessingWorker {
     cell: String,
 }
 
-fn field<'a>(record: &'a Value, key: &str) -> Result<&'a str, Failure> {
-    record[key]
-        .as_str()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("Missing processing field {key}").into())
-}
-
-fn revision(row: &Value) -> Result<u64, Failure> {
-    row["revision"]
-        .as_u64()
-        .filter(|rev| (1..9_007_199_254_740_991).contains(rev))
-        .ok_or_else(|| "Invalid processing record revision".into())
-}
-
+use crate::reference_jobs::usage::{field, revision, stamp};
 fn pk(repository: &str, id: &str) -> String {
     format!("{repository}#{id}")
 }
@@ -61,30 +49,6 @@ fn key(pk: &str, sk: &str) -> Item {
         ("pk".into(), AttributeValue::S(pk.into())),
         ("sk".into(), AttributeValue::S(sk.into())),
     ])
-}
-
-fn timestamp(now: OffsetDateTime) -> Result<String, Failure> {
-    let whole = now.replace_nanosecond(0)?.format(&Rfc3339)?;
-    Ok(format!(
-        "{}.{:03}Z",
-        whole.trim_end_matches('Z'),
-        now.millisecond()
-    ))
-}
-
-fn stamp(record: &mut Value, asset: &Value, now: &str) {
-    for name in [
-        "instanceId",
-        "homeCellId",
-        "dataHomeRegion",
-        "dataHomeAssignedAt",
-        "routingRevision",
-    ] {
-        record[name] = asset[name].clone();
-    }
-    record["revision"] = json!(1);
-    record["createdAt"] = json!(now);
-    record["updatedAt"] = json!(now);
 }
 
 impl ProcessingWorker {
@@ -259,18 +223,29 @@ impl ProcessingWorker {
         {
             return Err("Processing asset is outside the worker cell".into());
         }
+        if !matches!(
+            asset["status"].as_str(),
+            Some("ready" | "pending" | "processing")
+        ) {
+            return Err("Processing asset needs explicit recovery".into());
+        }
+        self.reserve(&mut asset, lease).await?;
         let original_revision = revision(&asset)?;
         if asset["status"] == "ready" {
-            return self
-                .commit(vec![
-                    self.queue
-                        .finish(lease, JobOutcome::Completed, OffsetDateTime::now_utc())?,
-                    self.check(&pk("assets", asset_id), "record", Some(original_revision))?,
-                ])
-                .await;
-        }
-        if !matches!(asset["status"].as_str(), Some("pending" | "processing")) {
-            return Err("Processing asset needs explicit recovery".into());
+            let mut actions = vec![
+                self.queue
+                    .finish(lease, JobOutcome::Completed, OffsetDateTime::now_utc())?,
+                self.check(&pk("assets", asset_id), "record", Some(original_revision))?,
+            ];
+            self.settle(
+                &mut actions,
+                &asset,
+                lease,
+                1,
+                &timestamp(OffsetDateTime::now_utc())?,
+            )
+            .await?;
+            return self.commit(actions).await;
         }
         let source = verify_source(&self.s3, &self.bucket, &self.cell, &asset).await?;
         let plan = plan_rendition(&asset, &source)?;
@@ -313,7 +288,13 @@ impl ProcessingWorker {
         ])
         .await?;
         let primary = field(&journal["value"]["plan"], "primary")?.to_owned();
-        let rendition = copy_rendition(&self.s3, &source, &plan).await?;
+        let rendition = copy_rendition(
+            &self.s3,
+            &source,
+            &plan,
+            journal["value"]["objects"].get(&primary),
+        )
+        .await?;
         if journal["value"]["objects"]
             .get(&primary)
             .is_some_and(|saved| saved != &rendition)
@@ -326,6 +307,16 @@ impl ProcessingWorker {
         journal["value"]["objects"][&primary] = rendition.clone();
         journal["revision"] = json!(journal_revision + 1);
         journal["updatedAt"] = json!(now);
+        // Persist the physical receipt independently of the asset publication.
+        // A lease loss after S3 accepted the copy cannot undo storage usage.
+        let mut physical = vec![
+            self.put("hostRecords", &journal, Some(journal_revision))?,
+            self.fence("hostRecords").await?,
+            self.check("__ubeeq_repository_snapshot#global-v2", "fence", None)?,
+        ];
+        self.record_storage(&mut physical, &asset, &rendition, &now)
+            .await?;
+        self.commit(physical).await?;
         let original = asset["storage"].clone();
         asset["storage"] = rendition;
         asset["originalStorage"] = original;
@@ -351,21 +342,23 @@ impl ProcessingWorker {
         for record in [&mut evidence, &mut usage, &mut audit] {
             stamp(record, &asset, &now);
         }
-        let host_fence = self.fence("hostRecords").await?;
         let asset_fence = self.fence("assets").await?;
-        self.commit(vec![
+        let mut actions = vec![
             self.put("assets", &asset, Some(original_revision))?,
-            self.put("hostRecords", &journal, Some(journal_revision))?,
+            self.check(
+                &pk("hostRecords", &plan.journal_id),
+                "record",
+                Some(journal_revision + 1),
+            )?,
             self.put("moderationEvidence", &evidence, None)?,
             self.put("usageEvents", &usage, None)?,
             self.put("auditEvents", &audit, None)?,
-            host_fence,
             asset_fence,
-            self.check("__ubeeq_repository_snapshot#global-v2", "fence", None)?,
             self.queue
                 .finish(lease, JobOutcome::Completed, OffsetDateTime::now_utc())?,
-        ])
-        .await
+        ];
+        self.settle(&mut actions, &asset, lease, 1, &now).await?;
+        self.commit(actions).await
     }
 
     pub async fn repair_upload_notifications(&self) -> Result<(), Failure> {
@@ -544,14 +537,13 @@ impl ProcessingWorker {
                 }
                 stamp(&mut audit, &asset, &updated_at);
                 actions.push(self.put("auditEvents", &audit, None)?);
-                if exhausted && let Some((failed, previous)) = failed_asset(asset, &updated_at)? {
+                if exhausted
+                    && let Some((failed, previous)) = failed_asset(asset.clone(), &updated_at)?
+                {
                     actions.push(self.put("assets", &failed, Some(previous))?);
                     actions.push(self.fence("assets").await?);
-                    actions.push(self.check(
-                        "__ubeeq_repository_snapshot#global-v2",
-                        "fence",
-                        None,
-                    )?);
+                    self.settle(&mut actions, &asset, &lease, 0, &updated_at)
+                        .await?;
                 }
             }
             self.commit(actions).await?;

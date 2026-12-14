@@ -123,3 +123,26 @@ Sorting JSON object keys stabilizes the stored bytes across fresh processes.
 Existing objects with different bytes remain protected from overwrite.
 This fixture uses a synthetic manifest transfer with no media objects.
 Live storage, IAM and deployment qualification remain separate.
+
+## Reference processing worker
+
+Run `node scripts/verify-reference-worker-rust-parity.mjs` with the migration
+suite prerequisites and OpenSSL. The Node upload adapter requires HTTPS.
+The fixture generates an ephemeral loopback certificate, trusts it in a
+child process and discards the files afterward.
+
+The comparison covers the default unmetered AWS reference host. It checks
+durable job transitions, creator and cell ownership, output plans, object
+versions, moderation evidence, audit counts, processing reservations and
+settlements for units and bytes. The physical receipt commits independently
+of asset publication. Losing the final lease after the copy preserves the
+storage charge and settles the failed processing attempt at zero units.
+An external quota integration would need its own delivery acknowledgement.
+
+The Rust worker targets the notified job and rejects foreign notifications.
+The Node worker polls for any eligible job in its own cell. Rust acknowledges
+a durably dead-lettered job immediately. Node reports that record as failed
+once more. The fixture checks these distinctions explicitly. Additional Rust
+cases cover recovery after a retry, invalid batches, scheduled notification
+repair and lease loss. These local checks do not qualify live AWS resources
+or custom processing and quota adapters.
