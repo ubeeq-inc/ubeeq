@@ -33,3 +33,16 @@ After `npm ci` and `npm run build` at the workspace root, run
 synthetic credentials and a loopback server. It exercises pagination,
 cross-language encryption, expiry, rollback, conflicting writers, lost
 responses and revocation. Node is only used for the reference fixture.
+
+## Cognito password authority
+
+Enable the optional `cognito` feature to use `cognito::CognitoAuthority`
+with the Commerce managed password protocol. Supply a `CustomerHost` that
+checks the active profile, roles and Creator membership and verifies signed
+access tokens for the same pool and client. Use a bounded blocking worker
+with the host's Tokio handle. Keep the tenant and cell fixed throughout.
+
+The adapter obtains a single-use provider permit, waits for durable Commerce
+acceptance and only then sends the write. An uncertain provider result stays
+unresolved until evidence supports reconciliation. Never replay a write on
+the assumption that a missing acknowledgement means failure.
