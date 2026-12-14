@@ -80,7 +80,11 @@ fn bindings(sources: &[V]) -> String {
     V::Array(rows).to_string()
 }
 
-fn capture(store: &mut impl Catalogue, roots: &[&V]) -> Result<Vec<Images>> {
+fn capture(
+    store: &mut impl Catalogue,
+    roots: &[&V],
+    reviewed: Option<&[V]>,
+) -> Result<Vec<Images>> {
     let mut seen = HashSet::new();
     let mut images = vec![];
     for root in roots {
@@ -96,6 +100,18 @@ fn capture(store: &mut impl Catalogue, roots: &[&V]) -> Result<Vec<Images>> {
                 .partial_cmp(&b["position"].as_f64())
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
+        if let Some(reviewed) = reviewed {
+            let expected = reviewed
+                .iter()
+                .find(|r| r["collectionId"] == root["collectionId"])
+                .ok_or(Error::StaleCollection)?;
+            if expected["revision"] != revision(root)
+                || expected["workIds"]
+                    != V::Array(members.iter().map(|m| m["workId"].clone()).collect())
+            {
+                return Err(Error::StaleCollection);
+            }
+        }
         for m in members {
             let id = string(&m["workId"])?;
             if !seen.insert(id.to_owned()) {
@@ -119,7 +135,11 @@ fn capture(store: &mut impl Catalogue, roots: &[&V]) -> Result<Vec<Images>> {
     }
     Ok(images)
 }
-fn stage(store: &mut impl Catalogue, images: &[Images]) -> Result<Vec<V>> {
+fn stage<C: Catalogue>(
+    store: &mut C,
+    images: &[Images],
+    mut save: impl FnMut(&mut C, V, V, Vec<u8>) -> Result<V>,
+) -> Result<Vec<V>> {
     let mut assets = vec![];
     for Images { work, sources } in images {
         for source in sources {
@@ -137,7 +157,7 @@ fn stage(store: &mut impl Catalogue, images: &[Images]) -> Result<Vec<V>> {
                 "bucket":store.tenant(),"key":path,"versionId":checksum,"scope":"private",
                 "contentType":mime,"byteLength":bytes.len(),"checksum":checksum
             });
-            store.put_private(&object, &bytes)?;
+
             let mut label = work["title"]
                 .as_str()
                 .ok_or(Error::InvalidRecord)?
@@ -150,11 +170,12 @@ fn stage(store: &mut impl Catalogue, images: &[Images]) -> Result<Vec<V>> {
                 label.push_str(" · ");
                 label.push_str(name);
             }
-            assets.push(json!({
+            let input = json!({
                 "label":label,"contentType":mime,"byteLength":bytes.len(),"checksum":checksum,
                 "objectId":object.to_string(),"state":"available","publicPreview":false,
                 "source":{"workId":work["workId"],"assetId":asset_id,"checksum":checksum}
-            }));
+            });
+            assets.push(save(store, input, object, bytes)?);
         }
     }
     Ok(assets)
@@ -225,15 +246,76 @@ pub fn prepare(store: &mut impl Catalogue, offer: &V) -> Result<Option<V>> {
         };
         roots.push(root)
     }
-    let images = capture(store, &roots)?;
+    let images = capture(store, &roots, None)?;
     let revision = content_revision(&roots, &images);
     if offer["contentSourceRevision"] == revision {
         return Ok(None);
     }
-    let assets = stage(store, &images)?;
+    let assets = stage(store, &images, |store, input, object, bytes| {
+        store.put_private(&object, &bytes)?;
+        Ok(input)
+    })?;
     recheck(store, &roots, &images)?;
     Ok(Some(json!({
         "revision":revision,"collectionRoots":ids,"galleryIds":ids,
         "title":roots[0]["title"],"description":roots[0]["description"].as_str().unwrap_or(""),"assets":assets
     })))
+}
+
+/// Stage reviewed galleries for an initial sale or subscription. The caller
+/// expands volumes and persists each reservation before the private put.
+pub fn prepare_reviewed<C: Catalogue>(
+    store: &mut C,
+    scope: &V,
+    reviewed: &[V],
+    mut save: impl FnMut(&mut C, management::assets::Upload) -> Result<V>,
+) -> Result<V> {
+    if store.tenant() != scope["deploymentId"]
+        || store.owner() != scope["ownerId"]
+        || !matches!(scope["environment"].as_str(), Some("sandbox" | "live"))
+        || [store.tenant(), store.owner()]
+            .iter()
+            .any(|s| s.is_empty() || s.contains(['/', '\\']) || matches!(*s, "." | ".."))
+    {
+        return Err(Error::ForeignScope);
+    }
+    if reviewed.is_empty() || !store.creator_allowed()? {
+        return Err(Error::CollectionUnavailable);
+    }
+    let all = store.collections()?;
+    let mut seen = HashSet::new();
+    let roots = reviewed
+        .iter()
+        .map(|item| {
+            let id = string(&item["collectionId"])?;
+            if !seen.insert(id) {
+                return Err(Error::StaleCollection);
+            }
+            all.iter()
+                .find(|r| r["collectionId"] == id && r["creatorId"] == store.owner())
+                .ok_or(Error::CollectionUnavailable)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let images = capture(store, &roots, Some(reviewed))?;
+    if images.is_empty() {
+        return Ok(V::Null);
+    }
+    let revision = content_revision(&roots, &images);
+    let files = stage(store, &images, |store, input, object, bytes| {
+        let upload = management::assets::Upload::collection(scope.clone(), input, object, bytes)?;
+        let row = save(store, upload)?;
+        if !same(scope, &row) || row["publicPreview"] != false || row["state"] != "available" {
+            return Err(Error::InvalidAsset);
+        }
+        Ok(json!(string(&row["id"])?))
+    })?;
+    recheck(store, &roots, &images)?;
+    if !store.creator_allowed()? {
+        return Err(Error::CollectionUnavailable);
+    }
+    let current = capture(store, &roots, Some(reviewed))?;
+    if content_revision(&roots, &current) != revision {
+        return Err(Error::StaleWork);
+    }
+    Ok(json!({"revision":revision,"files":files}))
 }

@@ -23,37 +23,7 @@ fn unique(v: &V) -> Option<Vec<String>> {
 /// Check the command before performing catalogue lookups.
 pub fn validate(v: &V) -> std::result::Result<(), Failure> {
     let bad = (400, "invalid_offer");
-    if !matches!(
-        v["currency"].as_str(),
-        Some(
-            "JPY"
-                | "HUF"
-                | "TWD"
-                | "AUD"
-                | "BRL"
-                | "CAD"
-                | "CHF"
-                | "CNY"
-                | "CZK"
-                | "DKK"
-                | "EUR"
-                | "GBP"
-                | "HKD"
-                | "ILS"
-                | "MXN"
-                | "MYR"
-                | "NOK"
-                | "NZD"
-                | "PHP"
-                | "PLN"
-                | "SEK"
-                | "SGD"
-                | "THB"
-                | "USD"
-        )
-    ) {
-        return Err((400, "unsupported_currency"));
-    }
+    exponent(&v["currency"])?;
     let slug = v["slug"].as_str().ok_or(bad)?;
     if slug.is_empty()
         || slug.len() > 100
@@ -123,14 +93,13 @@ pub fn validate(v: &V) -> std::result::Result<(), Failure> {
     Ok(())
 }
 impl Manager<'_> {
-    /// Supply the transaction's complete connection map. Selection and version
-    /// replacement must observe the same snapshot as the write.
-    pub fn publish(
+    /// Resolve the connection before media preparation. Publication checks
+    /// the pinned ID again against the transaction's current connection map.
+    pub fn payment_connection(
         &self,
         tx: &impl Transaction,
         connections: &V,
         v: &V,
-        now: OffsetDateTime,
     ) -> Result<Response> {
         if self.0.deployment != tx.deployment() {
             return Err(Error::ForeignScope);
@@ -157,6 +126,23 @@ impl Manager<'_> {
         if apps.next().is_some() {
             return Ok(Err((409, "payment_connection_selection_required")));
         }
+        Ok(Ok(app["id"].clone()))
+    }
+    /// Supply the transaction's complete connection map. Selection and version
+    /// replacement must observe the same snapshot as the write.
+    pub fn publish(
+        &self,
+        tx: &impl Transaction,
+        connections: &V,
+        v: &V,
+        now: OffsetDateTime,
+    ) -> Result<Response> {
+        let selected = match self.payment_connection(tx, connections, v)? {
+            Ok(id) => id,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let app = &connections[string(&selected)?];
+        let scope = json!({"deploymentId":tx.deployment(),"ownerId":self.0.owner,"environment":v["environment"]});
         if let Err(code) = validate(v) {
             return Ok(Err(code));
         }
@@ -303,5 +289,89 @@ impl Manager<'_> {
             gift::package(tx, &row, &key(json!(["package", id])), &at)?;
         }
         Ok(Ok(row))
+    }
+}
+
+fn exponent(currency: &V) -> std::result::Result<usize, Failure> {
+    if !matches!(
+        currency.as_str(),
+        Some(
+            "JPY"
+                | "HUF"
+                | "TWD"
+                | "AUD"
+                | "BRL"
+                | "CAD"
+                | "CHF"
+                | "CNY"
+                | "CZK"
+                | "DKK"
+                | "EUR"
+                | "GBP"
+                | "HKD"
+                | "ILS"
+                | "MXN"
+                | "MYR"
+                | "NOK"
+                | "NZD"
+                | "PHP"
+                | "PLN"
+                | "SEK"
+                | "SGD"
+                | "THB"
+                | "USD"
+        )
+    ) {
+        return Err((400, "unsupported_currency"));
+    }
+    Ok(
+        if matches!(currency.as_str(), Some("JPY" | "HUF" | "TWD")) {
+            0
+        } else {
+            2
+        },
+    )
+}
+/// Exact decimal conversion, including zero-decimal settlement currencies.
+pub fn amount_to_minor(amount: &str, currency: &V) -> std::result::Result<u64, Failure> {
+    let digits = exponent(currency)?;
+    let invalid = (400, "invalid_amount");
+    let (whole, fraction) = match amount.split_once('.') {
+        Some((_, "")) => return Err(invalid),
+        Some(pair) => pair,
+        None => (amount, ""),
+    };
+    if whole.is_empty()
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return Err(invalid);
+    }
+    if fraction.bytes().skip(digits).any(|b| b != b'0') {
+        return Err((400, "invalid_amount_precision"));
+    }
+    whole
+        .bytes()
+        .chain(fraction.bytes().chain(std::iter::repeat(b'0')).take(digits))
+        .try_fold(0u64, |n, b| {
+            let v = n * 10 + u64::from(b - b'0');
+            (v <= 9007199254740991).then_some(v).ok_or(invalid)
+        })
+}
+#[test]
+fn exact_amount() {
+    assert_eq!(amount_to_minor("2.0100", &json!("USD")), Ok(201));
+    assert_eq!(
+        amount_to_minor("2.01", &json!("JPY")),
+        Err((400, "invalid_amount_precision"))
+    );
+    assert_eq!(amount_to_minor("2.00", &json!("JPY")), Ok(2));
+    for invalid in ["1e2", "-2", "1.", ".5", "90071992547409.92"] {
+        assert_eq!(
+            amount_to_minor(invalid, &json!("USD")),
+            Err((400, "invalid_amount"))
+        )
     }
 }

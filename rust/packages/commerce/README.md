@@ -497,3 +497,12 @@ The optional request ID selects a stable asset per creator and environment.
 Without it, identical bytes, label and preview selection reuse the same ID.
 Retries never re-enable disabled assets. Public previews require a distinct
 image derivative. Availability changes also update dependent package states.
+
+### Reviewed collection publication
+
+Expand volumes in the host and pass ordered work IDs and revisions for every
+selected gallery to `contents::prepare_reviewed`. Verify creator authority and
+hold the storage lock across preparation and publication. The callback must
+reserve the source asset, write and verify private bytes, then confirm the
+asset. A stale review blocks publication even if storage writes succeeded.
+Recheck the volume expansion and payment connection before committing.

@@ -13,10 +13,31 @@ pub struct Upload {
     id: String,
     object: V,
     label: String,
+    source: Option<V>,
     public: bool,
     bytes: Vec<u8>,
 }
 impl Upload {
+    pub(crate) fn collection(scope: V, input: V, object: V, bytes: Vec<u8>) -> Result<Self> {
+        let id = key(json!([
+            "collection-asset",
+            scope["ownerId"],
+            scope["environment"],
+            input
+        ]));
+        Ok(Self {
+            scope,
+            id,
+            object,
+            bytes,
+            public: false,
+            label: input["label"]
+                .as_str()
+                .ok_or(Error::InvalidRecord)?
+                .to_owned(),
+            source: Some(input["source"].clone()),
+        })
+    }
     pub fn scope(&self) -> &V {
         &self.scope
     }
@@ -29,6 +50,7 @@ impl Upload {
     fn matches(&self, row: &V) -> bool {
         same(&self.scope, row)
             && row["id"] == self.id
+            && row.get("source") == self.source.as_ref()
             && row["label"] == self.label
             && row["publicPreview"] == self.public
             && row["objectId"] == self.object.to_string()
@@ -109,6 +131,7 @@ impl Manager<'_> {
             object,
             bytes,
             label,
+            source: None,
             public,
         })
     }
@@ -141,6 +164,17 @@ impl Manager<'_> {
         }
         let mut total = upload.bytes.len() as u64;
         for asset in tx.list("asset")?.iter().filter(|a| self.owns(a)) {
+            if upload.source.is_some()
+                && same(asset, &upload.scope)
+                && asset["state"] == "available"
+                && asset["publicPreview"] == false
+                && asset.get("source") == upload.source.as_ref()
+                && asset["objectId"] == upload.object.to_string()
+                && asset["label"] == upload.label
+                && asset["checksum"] == upload.object["checksum"]
+            {
+                return Ok(Ok(asset.clone()));
+            }
             if asset["checksum"] == upload.object["checksum"]
                 && asset["publicPreview"] != upload.public
             {
@@ -154,10 +188,13 @@ impl Manager<'_> {
             return Ok(Err((409, "creator_storage_limit")));
         }
         let at = stamp(now)?;
-        let row = extend(
+        let mut row = extend(
             base(upload.scope(), &upload.id, &at),
             json!({"label":upload.label,"contentType":upload.object["contentType"],"byteLength":upload.bytes.len(),"checksum":upload.object["checksum"],"objectId":upload.object.to_string(),"state":"preparing","uploadPending":true,"publicPreview":upload.public}),
         );
+        if let Some(source) = &upload.source {
+            row["source"] = source.clone();
+        }
         tx.insert("asset", &row, None)?;
         self.asset_audit(tx, &row, "asset.reserve", &at)?;
         Ok(Ok(row))
