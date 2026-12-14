@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - rust/**
+      - packages/integrations/src/website-hosting-*.ts
+      - scripts/verify-website-hosting-rust.mjs
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
       - adapters/aws/**
@@ -21,6 +23,8 @@ on:
     branches: [main]
     paths:
       - rust/**
+      - packages/integrations/src/website-hosting-*.ts
+      - scripts/verify-website-hosting-rust.mjs
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
       - adapters/aws/**
@@ -241,6 +245,31 @@ jobs:
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-ffmpeg/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-image/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/integrations/vimeo/Cargo.toml
+
+  website-hosting-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.0
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build --workspace @ubeeq/core --workspace @ubeeq/extension-sdk --workspace @ubeeq/storage --workspace @ubeeq/commerce --workspace @ubeeq/integrations
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - working-directory: rust/integrations/website-hosting
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo clippy --locked --offline --all-targets -- -D warnings
+      - run: node scripts/verify-website-hosting-rust.mjs
+        env:
+          CARGO_NET_OFFLINE: "true"
 
   processor-parity:
     runs-on: ubuntu-latest
