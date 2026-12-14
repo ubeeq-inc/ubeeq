@@ -448,3 +448,5 @@ pub enum AccountRequest<'a> {
 
 #[cfg(feature = "access")]
 pub mod checkout;
+#[cfg(feature = "access")]
+pub mod subscription;
