@@ -99,6 +99,15 @@ pub(super) fn finish(
     now: OffsetDateTime,
     error: Option<&str>,
 ) -> Result<()> {
+    finish_after(tx, job, now, error, 0)
+}
+pub(super) fn finish_after(
+    tx: &impl Transaction,
+    job: &V,
+    now: OffsetDateTime,
+    error: Option<&str>,
+    retry_seconds: u32,
+) -> Result<()> {
     current(tx, job, now)?;
     let mut row = job.clone();
     let fields = row.as_object_mut().ok_or(Error::InvalidRecord)?;
@@ -107,7 +116,9 @@ pub(super) fn finish(
     row["state"] = json!("done");
     if let Some(code) = error {
         let attempts = job["attempts"].as_u64().ok_or(Error::InvalidRecord)?;
-        let delay = (1i64 << attempts.min(10)).min(900);
+        let delay = (1i64 << attempts.min(10))
+            .min(900)
+            .max(i64::from(retry_seconds.min(86400)));
         row["dueAt"] = json!(stamp(
             now.checked_add(Duration::seconds(delay))
                 .ok_or(Error::InvalidRecord)?
@@ -117,6 +128,9 @@ pub(super) fn finish(
         } else {
             row["state"] = json!("failed");
             row["lastError"] = json!(code);
+            if code == "discord_membership_required" {
+                return tx.update("job", &row);
+            }
             let daily = key(json!([
                 "delivery-alert",
                 job["ownerId"],

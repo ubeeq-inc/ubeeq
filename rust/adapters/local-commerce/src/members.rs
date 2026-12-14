@@ -418,3 +418,6 @@ mod storefront;
 
 #[cfg(all(test, feature = "access"))]
 mod management;
+
+#[cfg(all(test, feature = "access"))]
+mod discord;

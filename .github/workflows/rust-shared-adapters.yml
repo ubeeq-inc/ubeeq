@@ -248,6 +248,7 @@ jobs:
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-ffmpeg/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-image/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/integrations/vimeo/Cargo.toml
+          cargo +1.100.0 test --locked --all-features --manifest-path rust/integrations/discord/Cargo.toml
 
   processor-parity:
     runs-on: ubuntu-latest

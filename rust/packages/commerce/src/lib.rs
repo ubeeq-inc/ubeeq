@@ -17,6 +17,8 @@ mod history;
 pub use history::history;
 pub mod capture;
 mod delivery;
+#[cfg(feature = "access")]
+pub mod discord;
 pub mod mail;
 pub mod member;
 #[cfg(feature = "access")]
