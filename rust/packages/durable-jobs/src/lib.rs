@@ -1,5 +1,6 @@
 //! Original durable job records and queue transitions. Notifications are only
 //! wakeups; the persisted record and its current lease own every operation.
+pub mod worker;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::future::Future;
