@@ -149,6 +149,14 @@ impl StorageLocks<'_> {
             .as_str()
             .filter(|v| !v.is_empty())
             .ok_or(Error::ForeignScope)?;
+        self.acquire_connection(owner, "live")
+    }
+    /// PayPal uses separate locks for live and sandbox, matching the Node store.
+    pub fn acquire_connection(&self, owner: &str, environment: &str) -> Result<StorageGuard> {
+        let store = self.store;
+        if owner.is_empty() || !matches!(environment, "sandbox" | "live") {
+            return Err(Error::ForeignScope);
+        }
         if self.slot.borrow().is_some() {
             return Err(Error::StaleRevision);
         }
@@ -158,7 +166,7 @@ impl StorageLocks<'_> {
         {
             return Err(Error::Storage);
         }
-        let id = checksum(&json!([store.deployment, owner, "live"]).to_string());
+        let id = checksum(&json!([store.deployment, owner, environment]).to_string());
         let lease = Lease {
             key: store.key(&format!("LOCK#{id}")),
             token: Uuid::new_v4().to_string(),
@@ -265,8 +273,15 @@ impl ubeeq_commerce::discord::Locks for StorageLocks<'_> {
 #[cfg(feature = "management")]
 impl ubeeq_commerce::discord::Lease for StorageGuard {
     fn verify(&self) -> Result<()> {
+        self.verify_current()
+    }
+}
+impl StorageGuard {
+    pub fn verify_current(&self) -> Result<()> {
+        self.runtime.block_on(self.verify_async())
+    }
+    pub async fn verify_async(&self) -> Result<()> {
         let lease = self.slot.borrow().clone().ok_or(Error::StaleRevision)?;
-        self.runtime
-            .block_on(lease.verify_table(&self.client, &self.table))
+        lease.verify_table(&self.client, &self.table).await
     }
 }

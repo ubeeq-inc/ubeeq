@@ -492,3 +492,6 @@ impl Records<'_> {
         manager.payment_connection(self, &state["connections"], command)
     }
 }
+
+#[cfg(feature = "management")]
+mod connections;
