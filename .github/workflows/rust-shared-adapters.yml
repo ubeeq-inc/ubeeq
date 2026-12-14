@@ -192,6 +192,13 @@ jobs:
           cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/storage/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
+      - name: Check encrypted Commerce snapshots against the Node adapter on loopback
+        working-directory: rust/adapters/aws-commerce
+        run: |
+          cargo +1.100.0 fetch --locked
+          cargo +1.100.0 fmt --check
+          cargo +1.100.0 test --locked --offline
+          cargo +1.100.0 clippy --locked --offline --all-targets -- -D warnings
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:

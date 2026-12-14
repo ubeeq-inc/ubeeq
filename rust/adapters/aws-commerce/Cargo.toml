@@ -1,0 +1,19 @@
+[package]
+name = "ubeeq-aws-commerce"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ubeeq-commerce = { path = "../../packages/commerce", default-features = false }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ring = "0.17"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+time = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
