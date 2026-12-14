@@ -87,6 +87,14 @@ evidence of successful and ambiguous writes, support replay of identical
 objects and reconcile any remaining unreferenced objects separately.
 The Commerce transaction cannot roll back external storage.
 
+For content-addressed storage, the default
+`Catalogue::put_private_version` calls `put_private` and keeps the checksum
+version. A versioned store must override it to return the immutable ID of
+the accepted object on both creation and recovery. The version is part of
+the serialized asset identity. Empty and null version IDs stop preparation.
+An unchanged source revision skips storage, so changing the adapter does
+not repair previously stored references.
+
 The catalogue adapter must preserve source storage metadata and property
 order. Revisions and private asset IDs use the serialized Node contract.
 
