@@ -194,7 +194,8 @@ impl IntegrationError {
             | "DIGEST_MISMATCH"
             | "APPROVAL_INVALIDATED"
             | "APPROVAL_BINDING_MISMATCH"
-            | "ORGANIZATION_MISMATCH" => 409,
+            | "ORGANIZATION_MISMATCH"
+            | "AMBIGUOUS_INSTALLATION" => 409,
             "UNPROCESSABLE_ENTITY"
             | "UNSUPPORTED_OPERATION"
             | "UNSUPPORTED_AUDIENCE"

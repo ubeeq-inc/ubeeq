@@ -82,7 +82,7 @@ pub fn verify_consent_callback_binding(
             Some("restart_connect".to_string()),
         ));
     }
-    if attempt.expires_at.as_str() <= now_iso {
+    if crate::worker::iso_le_expiry(attempt.expires_at.as_str(), now_iso) {
         return Err(IntegrationError::conflict(
             "OAUTH_STATE_EXPIRED",
             "Authorization challenge has expired",

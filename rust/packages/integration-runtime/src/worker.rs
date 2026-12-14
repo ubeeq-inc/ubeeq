@@ -43,12 +43,52 @@ pub struct WorkerContext<'a> {
     pub crash_probe: Option<&'a dyn Fn(CrashPoint) -> Result<(), IntegrationError>>,
 }
 
+pub(crate) fn parse_rfc3339(iso: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(iso, &Rfc3339).ok()
+}
+
+/// Instant comparison `lhs <= rhs` (fails closed as `true` for expiry checks if unparseable).
+pub(crate) fn iso_le_expiry(lhs: &str, rhs: &str) -> bool {
+    match (parse_rfc3339(lhs), parse_rfc3339(rhs)) {
+        (Some(a), Some(b)) => a <= b,
+        _ => true,
+    }
+}
+
+/// Instant comparison `lhs <= rhs` for due/outbox scheduling (requires valid parse).
+pub(crate) fn iso_le_due(lhs: &str, rhs: &str) -> bool {
+    match (parse_rfc3339(lhs), parse_rfc3339(rhs)) {
+        (Some(a), Some(b)) => a <= b,
+        _ => false,
+    }
+}
+
+/// Instant comparison `lhs > rhs` (returns `false` if unparseable so jobs/leases do not stick).
+pub(crate) fn iso_gt(lhs: &str, rhs: &str) -> bool {
+    match (parse_rfc3339(lhs), parse_rfc3339(rhs)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
 pub fn add_seconds_to_iso(base_iso: &str, seconds: i64) -> IsoTimestamp {
     let dt = OffsetDateTime::parse(base_iso, &Rfc3339).unwrap_or(OffsetDateTime::UNIX_EPOCH);
-    let next = dt + time::Duration::seconds(seconds);
-    let formatted = next
+    let clamped = match dt.checked_add(time::Duration::seconds(seconds)) {
+        Some(next) if next.year() > 9999 => {
+            OffsetDateTime::parse("9999-12-31T23:59:59Z", &Rfc3339).expect("const")
+        }
+        Some(next) if next.year() < 0 => {
+            OffsetDateTime::parse("0000-01-01T00:00:00Z", &Rfc3339).expect("const")
+        }
+        Some(next) => next,
+        None if seconds >= 0 => {
+            OffsetDateTime::parse("9999-12-31T23:59:59Z", &Rfc3339).expect("const")
+        }
+        None => OffsetDateTime::parse("0000-01-01T00:00:00Z", &Rfc3339).expect("const"),
+    };
+    let formatted = clamped
         .format(&Rfc3339)
-        .unwrap_or_else(|_| base_iso.to_string());
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
     IsoTimestamp::try_new(formatted).expect("valid iso")
 }
 
@@ -76,7 +116,10 @@ pub async fn dispatch_outbox_tick(
     limit: u32,
 ) -> Result<usize, IntegrationError> {
     let now_iso = wctx.clock.now_iso();
-    let cutoff = add_seconds_to_iso(now_iso.as_str(), -(grace_seconds as i64));
+    let cutoff = add_seconds_to_iso(
+        now_iso.as_str(),
+        -(i64::try_from(grace_seconds).unwrap_or(i64::MAX)),
+    );
     let entries = wctx
         .persistence
         .list_unpublished_outbox(scope, cutoff.as_str(), limit)
@@ -184,7 +227,7 @@ pub async fn claim_and_execute_job(
         let expired = job
             .lease_expires_at
             .as_ref()
-            .is_none_or(|exp| exp.as_str() <= now.as_str());
+            .is_none_or(|exp| iso_le_expiry(exp.as_str(), now.as_str()));
         if !expired {
             return Err(IntegrationError::conflict(
                 "LEASE_HELD",
@@ -194,8 +237,13 @@ pub async fn claim_and_execute_job(
             ));
         }
         let prev_rev = job.revision;
-        if job.has_unreconciled_submission_attempt {
-            transition_job_state(&mut job, JobState::Uncertain, now.clone(), &req_id)?;
+        if job.has_unreconciled_submission_attempt || job.receipt_id.is_some() {
+            let target = if job.has_unreconciled_submission_attempt {
+                JobState::Uncertain
+            } else {
+                JobState::Verifying
+            };
+            transition_job_state(&mut job, target, now.clone(), &req_id)?;
             job.lease_owner = None;
             job.lease_expires_at = None;
             job.revision += 1;
@@ -243,6 +291,65 @@ pub async fn claim_and_execute_job(
             .await?;
     }
 
+    if job.state == JobState::CancelRequested {
+        let expired = job
+            .lease_expires_at
+            .as_ref()
+            .is_none_or(|exp| iso_le_expiry(exp.as_str(), now.as_str()));
+        if !expired {
+            return Err(IntegrationError::conflict(
+                "LEASE_HELD",
+                "Job lease is currently held by an active worker",
+                req_id,
+                None,
+            ));
+        }
+        if job.has_unreconciled_submission_attempt || job.receipt_id.is_some() {
+            return reconcile_uncertain_job(wctx, scope, job_id, worker_id).await;
+        }
+        let prev_rev = job.revision;
+        let from_state = job.state;
+        transition_job_state(&mut job, JobState::Cancelled, now.clone(), &req_id)?;
+        job.lease_owner = None;
+        job.lease_expires_at = None;
+        job.safe_error = None;
+        job.next_action = None;
+        job.revision += 1;
+        let proj = IntegrationJobSummary {
+            scope: job.scope.clone(),
+            id: job.job_id.clone(),
+            integration_account_id: job.connection_id.clone(),
+            operation: job.operation.clone(),
+            state: IntegrationJobSummary::projected_state(job.state).to_string(),
+            revision: job.revision,
+        };
+        wctx.persistence
+            .commit(vec![
+                PersistenceWrite::PutJobAndLease(
+                    job.clone(),
+                    WriteCondition::ExactRevision(prev_rev),
+                ),
+                PersistenceWrite::PutJobProjection(proj, WriteCondition::Unconditional),
+            ])
+            .await?;
+        wctx.telemetry.record_transition(TransitionTelemetryEvent {
+            correlation_id: req_id.clone(),
+            product_code: job.scope.product_code,
+            cell_id: job.scope.cell_id.clone(),
+            provider: job.provider,
+            operation: job.operation.clone(),
+            registration_mode: RegistrationMode::ManagedUbeeqApp,
+            attempt: job.attempt,
+            from_state,
+            to_state: job.state,
+            remote_state: job.remote_state,
+            duration_ms: 0,
+            outcome_kind: None,
+            safe_reason_code: None,
+        });
+        return Ok(job_detail_from_record(&job));
+    }
+
     if job.state == JobState::Uncertain {
         return Err(IntegrationError::conflict(
             "UNCERTAIN_REQUIRES_RECONCILE",
@@ -253,7 +360,7 @@ pub async fn claim_and_execute_job(
     }
 
     if job.state == JobState::Verifying {
-        if job.next_due_at.as_str() > now.as_str() {
+        if iso_gt(job.next_due_at.as_str(), now.as_str()) {
             return Err(IntegrationError::conflict(
                 "JOB_NOT_DUE",
                 "Verifying job backoff window has not elapsed",
@@ -264,14 +371,19 @@ pub async fn claim_and_execute_job(
         return reconcile_uncertain_job(wctx, scope, job_id, worker_id).await;
     }
 
-    // Defense-in-depth: if any non-Running job ever carries an unreconciled submission attempt,
-    // NEVER invoke execute_step — route strictly to Uncertain + reconcile_uncertain_job.
-    if job.has_unreconciled_submission_attempt {
+    // Defense-in-depth: if any non-Running job carries an unreconciled submission attempt
+    // or an already-committed receipt_id, NEVER invoke execute_step — route strictly to
+    // Uncertain/Verifying + reconcile_uncertain_job.
+    if job.has_unreconciled_submission_attempt || job.receipt_id.is_some() {
         let prev_rev = job.revision;
-        job.state = JobState::Uncertain;
+        let target = if job.has_unreconciled_submission_attempt {
+            JobState::Uncertain
+        } else {
+            JobState::Verifying
+        };
+        transition_job_state(&mut job, target, now.clone(), &req_id)?;
         job.lease_owner = None;
         job.lease_expires_at = None;
-        job.updated_at = now.clone();
         job.revision += 1;
         let proj = IntegrationJobSummary {
             scope: job.scope.clone(),
@@ -294,7 +406,7 @@ pub async fn claim_and_execute_job(
     }
 
     if job.state == JobState::Scheduled {
-        if job.next_due_at.as_str() > now.as_str() {
+        if iso_gt(job.next_due_at.as_str(), now.as_str()) {
             return Err(IntegrationError::conflict(
                 "JOB_NOT_DUE",
                 "Scheduled job is not yet due",
@@ -325,7 +437,7 @@ pub async fn claim_and_execute_job(
         ));
     }
 
-    if job.next_due_at.as_str() > now.as_str() {
+    if iso_gt(job.next_due_at.as_str(), now.as_str()) {
         return Err(IntegrationError::conflict(
             "JOB_NOT_DUE",
             "Job backoff/schedule window has not elapsed",
@@ -357,7 +469,7 @@ pub async fn claim_and_execute_job(
     job.lease_owner = Some(worker_id.to_string());
     job.lease_expires_at = Some(add_seconds_to_iso(
         now.as_str(),
-        lease_duration_seconds as i64,
+        i64::try_from(lease_duration_seconds).unwrap_or(i64::MAX),
     ));
     job.revision += 1;
 
@@ -620,9 +732,14 @@ pub async fn claim_and_execute_job(
                 return finish_job_failed(wctx, &mut job, lease_cond, err, from_state, &req_id)
                     .await;
             };
+            let effective_cursor = job
+                .checkpoint
+                .as_ref()
+                .and_then(|c| c.cursor.clone())
+                .or_else(|| cursor.clone());
             let page_req = InventoryPageRequest {
                 destination_id: destination_id.clone(),
-                cursor: cursor.clone(),
+                cursor: effective_cursor,
                 max_items: *max_items,
             };
             match inv_adapter.snapshot_page(&step_ctx, &page_req).await {
@@ -1240,7 +1357,8 @@ async fn commit_step_outcome(
                 job.last_confirmed_offset = Some(off);
             }
             if let Some(secs) = transition.next_due_after_seconds {
-                job.next_due_at = add_seconds_to_iso(now.as_str(), secs as i64);
+                job.next_due_at =
+                    add_seconds_to_iso(now.as_str(), i64::try_from(secs).unwrap_or(i64::MAX));
             }
         }
         StepOutcome::RetryAfter {
@@ -1253,7 +1371,8 @@ async fn commit_step_outcome(
                 job.checkpoint = Some(cp.clone());
             }
             if let Some(secs) = transition.next_due_after_seconds {
-                job.next_due_at = add_seconds_to_iso(now.as_str(), secs as i64);
+                job.next_due_at =
+                    add_seconds_to_iso(now.as_str(), i64::try_from(secs).unwrap_or(i64::MAX));
             }
             job.safe_error = Some(IntegrationError::new(
                 reason_code.as_str(),
@@ -1520,7 +1639,7 @@ pub(crate) async fn reconcile_uncertain_job_with_idempotency(
         job.state,
         JobState::Uncertain | JobState::CancelRequested | JobState::Verifying
     ) || (job.state == JobState::RequiresAction
-        && job.has_unreconciled_submission_attempt);
+        && (job.has_unreconciled_submission_attempt || job.receipt_id.is_some()));
     if !can_reconcile {
         return Err(IntegrationError::conflict(
             "INVALID_STATE_TRANSITION",
@@ -1528,6 +1647,21 @@ pub(crate) async fn reconcile_uncertain_job_with_idempotency(
                 "Job in state '{}' does not need reconciliation",
                 job.state.as_str()
             ),
+            req_id,
+            None,
+        ));
+    }
+
+    let rec_now = wctx.clock.now_iso();
+    if job.state == JobState::CancelRequested
+        && job
+            .lease_expires_at
+            .as_ref()
+            .is_some_and(|exp| iso_gt(exp.as_str(), rec_now.as_str()))
+    {
+        return Err(IntegrationError::conflict(
+            "LEASE_HELD",
+            "Job lease is currently held by an active worker",
             req_id,
             None,
         ));
@@ -1621,18 +1755,23 @@ pub(crate) async fn reconcile_uncertain_job_with_idempotency(
     let now = wctx.clock.now_iso();
     let transition = apply_reconcile_outcome(was_cancel_requested, &outcome);
     let mut writes = Vec::new();
-    job.state = if initial_state == JobState::Verifying
+    let staying_verifying = initial_state == JobState::Verifying
         && matches!(
             outcome,
             StepOutcome::RetryAfter { .. }
                 | StepOutcome::ContinueWithCheckpoint { .. }
                 | StepOutcome::UncertainOutcome { .. }
-        ) {
+        );
+    job.state = if staying_verifying {
         JobState::Verifying
     } else {
         transition.new_state
     };
-    job.remote_state = transition.new_remote_state;
+    job.remote_state = if staying_verifying {
+        RemoteState::Processing
+    } else {
+        transition.new_remote_state
+    };
     job.last_outcome = Some(outcome.kind());
     if transition.clear_unreconciled_attempt {
         job.has_unreconciled_submission_attempt = false;
@@ -1673,7 +1812,8 @@ pub(crate) async fn reconcile_uncertain_job_with_idempotency(
                 job.last_confirmed_offset = Some(off);
             }
             if let Some(secs) = transition.next_due_after_seconds {
-                job.next_due_at = add_seconds_to_iso(now.as_str(), secs as i64);
+                job.next_due_at =
+                    add_seconds_to_iso(now.as_str(), i64::try_from(secs).unwrap_or(i64::MAX));
             }
         }
         StepOutcome::RetryAfter {
@@ -1686,7 +1826,8 @@ pub(crate) async fn reconcile_uncertain_job_with_idempotency(
                 job.checkpoint = Some(cp.clone());
             }
             if let Some(secs) = transition.next_due_after_seconds {
-                job.next_due_at = add_seconds_to_iso(now.as_str(), secs as i64);
+                job.next_due_at =
+                    add_seconds_to_iso(now.as_str(), i64::try_from(secs).unwrap_or(i64::MAX));
             }
             job.safe_error = Some(IntegrationError::new(
                 reason_code.as_str(),
@@ -1957,10 +2098,13 @@ pub async fn ingest_webhook(
     }
 
     let mut matched: Option<(&ConnectionGrantRecord, WebhookVerificationResult)> = None;
+    let mut matched_keys: BTreeSet<(ScopeKey, ubeeq_integration_contracts::ConnectionId)> =
+        BTreeSet::new();
     let mut last_err: Option<IntegrationError> = None;
 
     for candidate in &conns {
         let secrets = resolve_webhook_candidate_secrets(wctx, candidate, provider).await;
+        let mut candidate_verified: Option<WebhookVerificationResult> = None;
         for secret in secrets {
             match event_adapter.verify_and_parse_webhook(raw_bytes, headers, &secret) {
                 Ok(WebhookVerificationResult::HintRequiresAuthenticatedRead {
@@ -1976,18 +2120,16 @@ pub async fn ingest_webhook(
                             None,
                         ));
                     }
-                    matched = Some((
-                        candidate,
-                        WebhookVerificationResult::HintRequiresAuthenticatedRead {
+                    candidate_verified =
+                        Some(WebhookVerificationResult::HintRequiresAuthenticatedRead {
                             delivery_id,
                             remote_id,
                             test_mode: hint_test_mode,
-                        },
-                    ));
+                        });
                     break;
                 }
                 Ok(v) => {
-                    matched = Some((candidate, v));
+                    candidate_verified = Some(v);
                     break;
                 }
                 Err(err) => {
@@ -1995,8 +2137,23 @@ pub async fn ingest_webhook(
                 }
             }
         }
-        if matched.is_some() {
-            break;
+        if let Some(v) = candidate_verified
+            && matched_keys.insert((candidate.scope.clone(), candidate.id.clone()))
+        {
+            if matched.is_some() {
+                wctx.telemetry.emit_security_alert(
+                    SecurityAlertKind::CrossTenantAccessAttempt,
+                    &candidate.scope,
+                    "Ambiguous webhook installation matched multiple scoped connections",
+                );
+                return Err(IntegrationError::conflict(
+                    "AMBIGUOUS_INSTALLATION",
+                    "Multiple scoped connections matched webhook verification for installation_id",
+                    req_id,
+                    None,
+                ));
+            }
+            matched = Some((candidate, v));
         }
     }
 
@@ -2319,6 +2476,8 @@ pub async fn apply_membership_reversal(
         let grants = persistence
             .list_derived_grants_for_source(scope, source_campaign_id, member_id, test_mode)
             .await?;
+        let mut deactivated_ids = BTreeSet::new();
+        let mut deactivated_grants = Vec::new();
         for mut grant in grants {
             if !grant.active || grant.pre_existing_subscriber {
                 continue;
@@ -2326,6 +2485,7 @@ pub async fn apply_membership_reversal(
             if let Some(link) = persistence
                 .get_membership_link(scope, &grant.mapping_id)
                 .await?
+                && link.revoked_at.is_none()
                 && link
                     .manual_override
                     .as_ref()
@@ -2337,16 +2497,86 @@ pub async fn apply_membership_reversal(
             grant.active = false;
             grant.revoked_by_source_at = Some(now.clone());
             grant.revision += 1;
-            revocations.push(DerivedGrantRevocationRequest {
-                destination_id: grant.target_destination_id.clone(),
-                remote_subscriber_id: grant.remote_subscriber_id.clone(),
-                source_campaign_id: source_campaign_id.to_string(),
-                source_member_id: member_id.to_string(),
-            });
+            deactivated_ids.insert(grant.grant_id.clone());
+            deactivated_grants.push(grant.clone());
             writes.push(PersistenceWrite::PutMembership(
                 MembershipProjection::DerivedGrant(grant),
                 WriteCondition::ExactRevision(prev_rev),
             ));
+        }
+
+        let mut checked_targets = BTreeSet::new();
+        let mut fenced_other_ids = BTreeSet::new();
+        for grant in &deactivated_grants {
+            let target_key = (
+                grant.target_provider,
+                grant.target_destination_id.clone(),
+                grant.remote_subscriber_id.clone(),
+            );
+            if !checked_targets.insert(target_key) {
+                continue;
+            }
+
+            let target_grants = persistence
+                .list_derived_grants_for_target(
+                    scope,
+                    grant.target_provider,
+                    &grant.target_destination_id,
+                    &grant.remote_subscriber_id,
+                    test_mode,
+                )
+                .await?;
+
+            let mut still_granted = false;
+            for mut other in target_grants {
+                if deactivated_ids.contains(&other.grant_id) || !other.active {
+                    continue;
+                }
+                let has_override = if let Some(link) = persistence
+                    .get_membership_link(scope, &other.mapping_id)
+                    .await?
+                {
+                    link.revoked_at.is_none()
+                        && link
+                            .manual_override
+                            .as_ref()
+                            .is_some_and(|ov| ov.grant_active)
+                } else {
+                    false
+                };
+                let source_campaign_active = persistence
+                    .get_membership_state(
+                        scope,
+                        &other.source_campaign_id,
+                        &other.source_member_id,
+                        test_mode,
+                    )
+                    .await?
+                    .is_none_or(|st| st.active);
+
+                if other.pre_existing_subscriber || has_override || source_campaign_active {
+                    still_granted = true;
+                    // Fence surviving grant with ExactRevision so a concurrent reversal of the
+                    // overlapping campaign cannot commit simultaneously and drop revocation.
+                    if fenced_other_ids.insert(other.grant_id.clone()) {
+                        let other_prev_rev = other.revision;
+                        other.revision += 1;
+                        writes.push(PersistenceWrite::PutMembership(
+                            MembershipProjection::DerivedGrant(other),
+                            WriteCondition::ExactRevision(other_prev_rev),
+                        ));
+                    }
+                }
+            }
+
+            if !still_granted {
+                revocations.push(DerivedGrantRevocationRequest {
+                    destination_id: grant.target_destination_id.clone(),
+                    remote_subscriber_id: grant.remote_subscriber_id.clone(),
+                    source_campaign_id: source_campaign_id.to_string(),
+                    source_member_id: member_id.to_string(),
+                });
+            }
         }
     }
 

@@ -19,9 +19,9 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use ubeeq_integration_contracts::{
     ActorId, ApplicationId, ApprovalId, AssetReference, AttemptId, BoxFuture, ConnectionId,
-    CreatorId, IntegrationError, InventoryId, IsoTimestamp, JobId, OperationId, PreviewId,
-    ProductCode, ProviderCapabilitySummary, ProviderHttpRequest, ProviderHttpResponse, ReceiptId,
-    RequestId, TargetProviderSlug, TransportError, WorkId,
+    CreatorId, DestinationId, IntegrationError, InventoryId, IsoTimestamp, JobId, OperationId,
+    PreviewId, ProductCode, ProviderCapabilitySummary, ProviderHttpRequest, ProviderHttpResponse,
+    ReceiptId, RequestId, TargetProviderSlug, TransportError, WorkId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -488,7 +488,12 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                         let rev = guard
                             .idempotency
                             .get(&k)
-                            .filter(|prev| prev.expires_at.as_str() > idem.created_at.as_str())
+                            .filter(|prev| {
+                                crate::worker::iso_gt(
+                                    prev.expires_at.as_str(),
+                                    idem.created_at.as_str(),
+                                )
+                            })
                             .map(|_| 1u64);
                         Self::check_rev_condition(rev, cond, "IdempotencyRecord", &req_id)?;
                     }
@@ -984,16 +989,26 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                 .values()
                 .filter(|j| {
                     j.scope == *scope
-                        && (matches!(
+                        && ((matches!(
                             j.state,
                             ubeeq_integration_contracts::JobState::Scheduled
                                 | ubeeq_integration_contracts::JobState::Queued
                                 | ubeeq_integration_contracts::JobState::RetryWait
                                 | ubeeq_integration_contracts::JobState::Verifying
-                        ) || (j.state == ubeeq_integration_contracts::JobState::Uncertain
-                            && j.last_outcome
-                                == Some(ubeeq_integration_contracts::StepOutcomeKind::ContinueWithCheckpoint)))
-                        && j.next_due_at.as_str() <= now_iso
+                        ) && crate::worker::iso_le_due(j.next_due_at.as_str(), now_iso))
+                            || (j.state == ubeeq_integration_contracts::JobState::Uncertain
+                                && matches!(
+                                    j.last_outcome,
+                                    Some(
+                                        ubeeq_integration_contracts::StepOutcomeKind::ContinueWithCheckpoint
+                                            | ubeeq_integration_contracts::StepOutcomeKind::RetryAfter
+                                    )
+                                )
+                                && crate::worker::iso_le_due(j.next_due_at.as_str(), now_iso))
+                            || (j.state == ubeeq_integration_contracts::JobState::CancelRequested
+                                && j.lease_expires_at.as_ref().is_none_or(|exp| {
+                                    crate::worker::iso_le_expiry(exp.as_str(), now_iso)
+                                })))
                 })
                 .take(cap)
                 .cloned()
@@ -1017,7 +1032,7 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                 .filter(|o| {
                     o.scope == *scope
                         && o.published_at.is_none()
-                        && o.available_at.as_str() <= older_than_iso
+                        && crate::worker::iso_le_due(o.available_at.as_str(), older_than_iso)
                 })
                 .take(cap)
                 .cloned()
@@ -1138,6 +1153,31 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                     g.scope == *scope
                         && g.source_campaign_id == source_campaign_id
                         && g.source_member_id == member_id
+                        && g.test_mode == test_mode
+                })
+                .cloned()
+                .collect())
+        })
+    }
+
+    fn list_derived_grants_for_target<'a>(
+        &'a self,
+        scope: &'a ScopeKey,
+        target_provider: TargetProviderSlug,
+        target_destination_id: &'a DestinationId,
+        remote_subscriber_id: &'a str,
+        test_mode: bool,
+    ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>> {
+        Box::pin(async move {
+            let guard = self.state.lock().expect("store lock");
+            Ok(guard
+                .derived_grants
+                .values()
+                .filter(|g| {
+                    g.scope == *scope
+                        && g.target_provider == target_provider
+                        && g.target_destination_id == *target_destination_id
+                        && g.remote_subscriber_id == remote_subscriber_id
                         && g.test_mode == test_mode
                 })
                 .cloned()

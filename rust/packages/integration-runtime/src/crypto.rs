@@ -273,11 +273,198 @@ pub fn canonical_json_sha256(value: &Value) -> Result<String, CryptoError> {
     Ok(sha256_hex(text.as_bytes()))
 }
 
+fn next_char_boundary(s: &str, idx: usize) -> usize {
+    if idx >= s.len() {
+        return s.len();
+    }
+    s[idx..]
+        .chars()
+        .next()
+        .map(|c| idx + c.len_utf8())
+        .unwrap_or(s.len())
+}
+
+/// Redacts a single token starting at `tok_start` (must be a char boundary).
+/// Handles `"SECRET"`, `'SECRET'`, `\"SECRET\"`, `\'SECRET\'`, and unquoted tokens.
+/// Preserves empty quotes (`""`, `''`), closing quotes of enclosing strings (`"missing Bearer ", ...`),
+/// and existing `[REDACTED]` markers. Returns the next byte index to continue scanning from.
+fn redact_token_at(out: &mut String, tok_start: usize, unquoted_stop_colon: bool) -> usize {
+    if tok_start >= out.len() {
+        return out.len();
+    }
+    let bytes = out.as_bytes();
+    let q = bytes[tok_start];
+
+    // Case 1: Escaped quotes (`\"...\"` or `\'...\'`)
+    if q == b'\\' && tok_start + 1 < bytes.len() && matches!(bytes[tok_start + 1], b'"' | b'\'') {
+        let quote = bytes[tok_start + 1];
+        let inner_start = tok_start + 2;
+        if inner_start < out.len() {
+            let first = out[inner_start..].chars().next().unwrap();
+            if !first.is_whitespace()
+                && !matches!(first, ',' | '}' | ']' | ')' | ';')
+                && first != char::from(quote)
+            {
+                // Find closing `\<quote>` on the same line
+                let esc_pat = if quote == b'"' { "\\\"" } else { "\\'" };
+                if let Some(rel_end) = out[inner_start..]
+                    .find(esc_pat)
+                    .filter(|&r| !out[inner_start..inner_start + r].contains(['\n', '\r']))
+                {
+                    let inner_end = inner_start + rel_end;
+                    if inner_end > inner_start && &out[inner_start..inner_end] != "[REDACTED]" {
+                        out.replace_range(inner_start..inner_end, "[REDACTED]");
+                        return inner_start + "[REDACTED]".len() + 2;
+                    }
+                    return inner_end + 2;
+                }
+                // Truncated escaped-quoted token without closing quote
+                if out[inner_start..].starts_with("[REDACTED]")
+                    && out[inner_start + "[REDACTED]".len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| {
+                            c.is_whitespace()
+                                || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                        })
+                {
+                    return inner_start + "[REDACTED]".len();
+                }
+                let end = out[inner_start..]
+                    .find(|c: char| {
+                        c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                    })
+                    .map(|r| inner_start + r)
+                    .unwrap_or(out.len());
+                if end > inner_start && &out[inner_start..end] != "[REDACTED]" {
+                    out.replace_range(inner_start..end, "[REDACTED]");
+                    return inner_start + "[REDACTED]".len();
+                }
+                return end.max(next_char_boundary(out, inner_start));
+            }
+        }
+        return inner_start;
+    }
+
+    // Case 2: Unescaped quotes (`"..."` or `'...'`)
+    if matches!(q, b'"' | b'\'') {
+        let inner_start = tok_start + 1;
+        if inner_start >= out.len() {
+            return out.len();
+        }
+        let first = out[inner_start..].chars().next().unwrap();
+        // Empty quotes `""`/`''` or closing quote of enclosing JSON/prose (`"Bearer ",` / `"Bearer "}`)
+        if first == char::from(q)
+            || first.is_whitespace()
+            || matches!(first, ',' | '}' | ']' | ')' | ';')
+        {
+            return if first == char::from(q) {
+                inner_start + 1
+            } else {
+                inner_start
+            };
+        }
+        // Find closing quote on same line (handling escaped quotes inside)
+        let mut backslashes = 0usize;
+        let mut closing: Option<usize> = None;
+        for (rel, ch) in out[inner_start..].char_indices() {
+            if ch == '\n' || ch == '\r' {
+                break;
+            }
+            if ch == char::from(q) && backslashes.is_multiple_of(2) {
+                closing = Some(inner_start + rel);
+                break;
+            }
+            if ch == '\\' {
+                backslashes += 1;
+            } else {
+                backslashes = 0;
+            }
+        }
+        if let Some(inner_end) = closing {
+            if inner_end > inner_start && &out[inner_start..inner_end] != "[REDACTED]" {
+                out.replace_range(inner_start..inner_end, "[REDACTED]");
+                return inner_start + "[REDACTED]".len() + 1;
+            }
+            return inner_end + 1;
+        }
+        // Truncated quoted token without closing quote
+        if out[inner_start..].starts_with("[REDACTED]")
+            && out[inner_start + "[REDACTED]".len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| {
+                    c.is_whitespace()
+                        || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                        || (unquoted_stop_colon && c == ':')
+                })
+        {
+            return inner_start + "[REDACTED]".len();
+        }
+        let end = out[inner_start..]
+            .find(|c: char| {
+                c.is_whitespace()
+                    || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                    || (unquoted_stop_colon && c == ':')
+            })
+            .map(|r| inner_start + r)
+            .unwrap_or(out.len());
+        if end > inner_start && &out[inner_start..end] != "[REDACTED]" {
+            out.replace_range(inner_start..end, "[REDACTED]");
+            return inner_start + "[REDACTED]".len();
+        }
+        return end.max(next_char_boundary(out, inner_start));
+    }
+
+    // Case 3: Unquoted token
+    if out[tok_start..].starts_with("[REDACTED]")
+        && out[tok_start + "[REDACTED]".len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| {
+                c.is_whitespace()
+                    || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                    || (unquoted_stop_colon && c == ':')
+            })
+    {
+        return tok_start + "[REDACTED]".len();
+    }
+    let tok_end = out[tok_start..]
+        .find(|c: char| {
+            c.is_whitespace()
+                || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
+                || (unquoted_stop_colon && c == ':')
+        })
+        .map(|rel| tok_start + rel)
+        .unwrap_or(out.len());
+    if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
+        out.replace_range(tok_start..tok_end, "[REDACTED]");
+        tok_start + "[REDACTED]".len()
+    } else {
+        tok_end.max(next_char_boundary(out, tok_start))
+    }
+}
+
+fn find_ascii_ci_kv_key(haystack: &str, from: usize, pat: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let p = pat.as_bytes();
+    if p.is_empty() || from + p.len() > h.len() {
+        return None;
+    }
+    (from..=h.len() - p.len()).find(|&i| {
+        h[i..i + p.len()].eq_ignore_ascii_case(p)
+            && haystack[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric() && c != '_')
+    })
+}
+
 /// Redacts credentials, bearer tokens, and `v1.` encrypted envelopes from log/error strings.
 pub fn redact_sensitive_text(input: &str) -> String {
     let mut out = input.to_string();
 
-    // Redact Bearer tokens across the entire string (case-insensitive, multiple spaces, never stopping at [REDACTED])
+    // Pass 1: Redact Bearer tokens across the entire string (case-insensitive, quoted/unquoted, UTF-8 safe)
     let mut search_from = 0usize;
     while search_from + 7 <= out.len() {
         let bytes = out.as_bytes();
@@ -296,19 +483,10 @@ pub fn redact_sensitive_text(input: &str) -> String {
         if tok_start >= out.len() {
             break;
         }
-        let tok_end = out[tok_start..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
-            .map(|rel| tok_start + rel)
-            .unwrap_or(out.len());
-        if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
-            out.replace_range(tok_start..tok_end, "[REDACTED]");
-            search_from = tok_start + "[REDACTED]".len();
-        } else {
-            search_from = tok_end.max(tok_start + 1);
-        }
+        search_from = redact_token_at(&mut out, tok_start, false);
     }
 
-    // Redact Authorization: <scheme?> <credential> headers (case-insensitive)
+    // Pass 2: Redact Authorization: <scheme?> <credential> headers (case-insensitive)
     search_from = 0;
     while search_from + 14 <= out.len() {
         let bytes = out.as_bytes();
@@ -346,19 +524,36 @@ pub fn redact_sensitive_text(input: &str) -> String {
         if tok_start >= out.len() {
             break;
         }
-        let tok_end = out[tok_start..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
-            .map(|rel| tok_start + rel)
-            .unwrap_or(out.len());
-        if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
-            out.replace_range(tok_start..tok_end, "[REDACTED]");
-            search_from = tok_start + "[REDACTED]".len();
-        } else {
-            search_from = tok_end.max(tok_start + 1);
+        search_from = redact_token_at(&mut out, tok_start, false);
+    }
+
+    // Pass 2b: Redact explicit X-API-Key: / API-Key: headers (case-insensitive)
+    for hdr in [b"x-api-key:".as_slice(), b"api-key:".as_slice()] {
+        search_from = 0;
+        while search_from + hdr.len() <= out.len() {
+            let bytes = out.as_bytes();
+            let found = (search_from..=bytes.len() - hdr.len()).find(|&i| {
+                (i == 0
+                    || (!bytes[i - 1].is_ascii_alphanumeric()
+                        && bytes[i - 1] != b'_'
+                        && bytes[i - 1] != b'-'))
+                    && bytes[i..i + hdr.len()].eq_ignore_ascii_case(hdr)
+            });
+            let Some(pos) = found else {
+                break;
+            };
+            let mut val_start = pos + hdr.len();
+            while val_start < bytes.len() && bytes[val_start].is_ascii_whitespace() {
+                val_start += 1;
+            }
+            if val_start >= out.len() {
+                break;
+            }
+            search_from = redact_token_at(&mut out, val_start, false);
         }
     }
 
-    // Redact v1.<iv>.<tag>.<ct> envelopes
+    // Pass 3: Redact v1.<iv>.<tag>.<ct> envelopes
     search_from = 0;
     while let Some(rel) = out[search_from..].find("v1.") {
         let start = search_from + rel;
@@ -375,19 +570,27 @@ pub fn redact_sensitive_text(input: &str) -> String {
         }
     }
 
-    // Redact key=value and JSON "key":"value" forms for sensitive field names
+    // Pass 4: Redact key=value and JSON "key":"value" forms for sensitive field names (case-insensitive)
     for field in [
         "access_token",
         "refresh_token",
         "client_secret",
         "token_secret",
+        "oauth_token",
+        "oauth_token_secret",
         "api_key",
         "webhook_secret",
         "credential_secret",
         "accessToken",
         "refreshToken",
         "clientSecret",
+        "tokenSecret",
+        "oauthToken",
+        "oauthTokenSecret",
+        "apiKey",
+        "webhookSecret",
         "credentialSecret",
+        "token",
     ] {
         out = redact_field_occurrences(&out, field);
     }
@@ -397,40 +600,96 @@ pub fn redact_sensitive_text(input: &str) -> String {
 
 fn redact_field_occurrences(input: &str, field: &str) -> String {
     let mut result = input.to_string();
-    // Form 1: field=value
+
+    // Form 1: field=value, field="value", field='value' (case-insensitive on field)
     let eq_pat = format!("{field}=");
     let mut idx = 0usize;
-    while let Some(rel) = result[idx..].find(&eq_pat) {
-        let val_start = idx + rel + eq_pat.len();
-        let val_end = result[val_start..]
-            .find(|c: char| c.is_whitespace() || c == '&' || c == '"' || c == '\'' || c == ',')
-            .map(|r| val_start + r)
-            .unwrap_or(result.len());
-        if val_end > val_start && &result[val_start..val_end] != "[REDACTED]" {
-            result.replace_range(val_start..val_end, "[REDACTED]");
-            idx = val_start + "[REDACTED]".len();
-        } else {
-            idx = val_start;
-        }
+    while let Some(pos) = find_ascii_ci_kv_key(&result, idx, &eq_pat) {
+        let val_start = pos + eq_pat.len();
+        idx = redact_token_at(&mut result, val_start, false);
     }
 
-    // Form 2: "field":"value" or "field": "value"
-    let json_pat = format!("\"{field}\":");
+    // Form 2: "field":"value", "field": "value", \"field\":\"value\" (case-insensitive on field)
+    let f_bytes = field.as_bytes();
     idx = 0;
-    while let Some(rel) = result[idx..].find(&json_pat) {
-        let mut cursor = idx + rel + json_pat.len();
+    while idx + f_bytes.len() + 2 <= result.len() {
+        let bytes = result.as_bytes();
+        let Some(pos) = (idx..=bytes.len() - f_bytes.len()).find(|&i| {
+            i >= 1
+                && bytes[i - 1] == b'"'
+                && bytes[i..i + f_bytes.len()].eq_ignore_ascii_case(f_bytes)
+        }) else {
+            break;
+        };
+        let escaped_key = pos >= 2 && bytes[pos - 2] == b'\\';
+        let after_key = pos + f_bytes.len();
+        let mut cursor = if escaped_key {
+            if after_key + 1 < bytes.len()
+                && bytes[after_key] == b'\\'
+                && bytes[after_key + 1] == b'"'
+            {
+                after_key + 2
+            } else {
+                idx = after_key;
+                continue;
+            }
+        } else if after_key < bytes.len() && bytes[after_key] == b'"' {
+            after_key + 1
+        } else {
+            idx = after_key;
+            continue;
+        };
+
         while cursor < result.len() && result.as_bytes()[cursor].is_ascii_whitespace() {
             cursor += 1;
         }
-        if cursor < result.len() && result.as_bytes()[cursor] == b'"' {
-            let val_start = cursor + 1;
-            if let Some(rel_end) = result[val_start..].find('"') {
-                let val_end = val_start + rel_end;
-                if &result[val_start..val_end] != "[REDACTED]" {
-                    result.replace_range(val_start..val_end, "[REDACTED]");
-                    idx = val_start + "[REDACTED]".len();
+        if cursor >= result.len() || result.as_bytes()[cursor] != b':' {
+            idx = cursor;
+            continue;
+        }
+        cursor += 1;
+        while cursor < result.len() && result.as_bytes()[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+
+        if escaped_key {
+            if result[cursor..].starts_with("\\\"") {
+                let val_start = cursor + 2;
+                if let Some(rel_end) = result[val_start..].find("\\\"") {
+                    let val_end = val_start + rel_end;
+                    if val_end > val_start && &result[val_start..val_end] != "[REDACTED]" {
+                        result.replace_range(val_start..val_end, "[REDACTED]");
+                        idx = val_start + "[REDACTED]".len() + 2;
+                    } else {
+                        idx = val_end + 2;
+                    }
                 } else {
-                    idx = val_end;
+                    break;
+                }
+            } else {
+                idx = cursor;
+            }
+        } else if cursor < result.len() && result.as_bytes()[cursor] == b'"' {
+            let val_start = cursor + 1;
+            let mut backslashes = 0usize;
+            let mut val_end = None;
+            for (rel, ch) in result[val_start..].char_indices() {
+                if ch == '"' && backslashes.is_multiple_of(2) {
+                    val_end = Some(val_start + rel);
+                    break;
+                }
+                if ch == '\\' {
+                    backslashes += 1;
+                } else {
+                    backslashes = 0;
+                }
+            }
+            if let Some(end) = val_end {
+                if end > val_start && &result[val_start..end] != "[REDACTED]" {
+                    result.replace_range(val_start..end, "[REDACTED]");
+                    idx = val_start + "[REDACTED]".len() + 1;
+                } else {
+                    idx = end + 1;
                 }
             } else {
                 break;

@@ -438,6 +438,15 @@ pub trait HostPersistencePort: Send + Sync {
         test_mode: bool,
     ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>>;
 
+    fn list_derived_grants_for_target<'a>(
+        &'a self,
+        scope: &'a ScopeKey,
+        target_provider: TargetProviderSlug,
+        target_destination_id: &'a DestinationId,
+        remote_subscriber_id: &'a str,
+        test_mode: bool,
+    ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>>;
+
     // Idempotency & Retained Projections
     fn get_idempotency<'a>(
         &'a self,

@@ -23,8 +23,8 @@ use crate::records::{
 use crate::state_machine::transition_job_state;
 use crate::worker::{
     WebhookIngestResult, WorkerContext, add_seconds_to_iso, dispatch_outbox_tick, ingest_webhook,
-    job_detail_from_record, reconcile_uncertain_job, reconcile_uncertain_job_with_idempotency,
-    scan_and_run_due_jobs,
+    iso_gt, iso_le_expiry, job_detail_from_record, reconcile_uncertain_job,
+    reconcile_uncertain_job_with_idempotency, scan_and_run_due_jobs,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -250,7 +250,7 @@ impl IntegrationService {
         };
 
         let now = self.clock.now_iso();
-        if existing.expires_at.as_str() <= now.as_str() {
+        if iso_le_expiry(existing.expires_at.as_str(), now.as_str()) {
             return Ok(None);
         }
 
@@ -486,31 +486,36 @@ impl IntegrationService {
         }
         if seen.is_empty() {
             let caps = self.authority.list_provider_capabilities(ctx).await?;
-            if !caps.is_empty() {
-                let mut any_ok = false;
-                let mut last_err = None;
-                for cap in caps {
-                    match self
-                        .authority
-                        .check_actor_authority(ctx, cap.provider)
-                        .await
-                    {
-                        Ok(auth) => {
-                            if !auth.creator_active || !auth.actor_allowed_view {
-                                return Err(IntegrationError::forbidden(
-                                    "AUTHORITY_REVOKED",
-                                    "Actor lacks view authority",
-                                    ctx.request_id.clone(),
-                                ));
-                            }
-                            any_ok = true;
+            let providers_to_check: Vec<TargetProviderSlug> = if caps.is_empty() {
+                TargetProviderSlug::ALL.to_vec()
+            } else {
+                caps.into_iter().map(|c| c.provider).collect()
+            };
+            let mut any_ok = false;
+            let mut last_err = None;
+            for provider in providers_to_check {
+                match self.authority.check_actor_authority(ctx, provider).await {
+                    Ok(auth) => {
+                        if !auth.creator_active || !auth.actor_allowed_view {
+                            return Err(IntegrationError::forbidden(
+                                "AUTHORITY_REVOKED",
+                                "Actor lacks view authority",
+                                ctx.request_id.clone(),
+                            ));
                         }
-                        Err(e) => last_err = Some(e),
+                        any_ok = true;
                     }
+                    Err(e) => last_err = Some(e),
                 }
-                if !any_ok && let Some(err) = last_err {
-                    return Err(err);
-                }
+            }
+            if !any_ok {
+                return Err(last_err.unwrap_or_else(|| {
+                    IntegrationError::forbidden(
+                        "AUTHORITY_DENIED",
+                        "Actor lacks view authority",
+                        ctx.request_id.clone(),
+                    )
+                }));
             }
         }
         Ok(())
@@ -1445,8 +1450,10 @@ impl IntegrationService {
         };
 
         let now = self.clock.now_iso();
-        let expires_at =
-            add_seconds_to_iso(now.as_str(), start_out.expires_in_seconds.max(60) as i64);
+        let expires_at = add_seconds_to_iso(
+            now.as_str(),
+            i64::try_from(start_out.expires_in_seconds.max(60)).unwrap_or(i64::MAX),
+        );
         let attempt = ConsentAttemptRecord {
             scope: ctx.scope.clone(),
             attempt_id: attempt_id.clone(),
@@ -1503,6 +1510,17 @@ impl IntegrationService {
         Ok(resp)
     }
 
+    /// Completes an OAuth / OAuth1 callback for a pending `ConsentAttemptRecord`.
+    ///
+    /// Invariant:
+    /// - All local pre-exchange lookups and validation (`pkce_verifier`, `oauth1_secret`,
+    ///   application/managed credentials, `effective_instance_url`, and `build_host_policy_for`)
+    ///   run BEFORE `claim_in_progress = true` is committed, so local config or transient
+    ///   secret-read errors never lock out a valid unexchanged OAuth attempt.
+    /// - Immediately before `exchange_callback` is invoked, `claim_in_progress = true` is
+    ///   committed atomically via `ExactRevision`. Once `exchange_callback` is invoked,
+    ///   `claim_in_progress` stays `true` permanently on any remote/binding failure so the
+    ///   single-use OAuth authorization code can never be replayed (`OAUTH_STATE_ALREADY_USED`).
     pub async fn handle_oauth_callback(
         &self,
         provider: TargetProviderSlug,
@@ -1549,7 +1567,7 @@ impl IntegrationService {
             )
         })?;
 
-        // Check single-use, expiry & live actor authority BEFORE remote code exchange
+        // Check single-use, expiry & live actor authority BEFORE local setup and remote exchange
         if attempt.consumed_at.is_some() || attempt.claim_in_progress {
             return Err(IntegrationError::conflict(
                 "OAUTH_STATE_ALREADY_USED",
@@ -1558,7 +1576,7 @@ impl IntegrationService {
                 Some("restart_connect".to_string()),
             ));
         }
-        if attempt.expires_at.as_str() <= now.as_str() {
+        if iso_le_expiry(attempt.expires_at.as_str(), now.as_str()) {
             return Err(IntegrationError::conflict(
                 "OAUTH_STATE_EXPIRED",
                 "Authorization challenge has expired",
@@ -1588,29 +1606,7 @@ impl IntegrationService {
             ));
         }
 
-        // Atomically claim the single-use ConsentAttemptRecord BEFORE calling exchange_callback
-        let claim_prev_rev = attempt.revision;
-        attempt.claim_in_progress = true;
-        attempt.revision += 1;
-        if let Err(err) = self
-            .persistence
-            .commit(vec![PersistenceWrite::PutRegistration(
-                RegistrationAuthorizationBinding::ConsentAttempt(attempt.clone()),
-                WriteCondition::ExactRevision(claim_prev_rev),
-            )])
-            .await
-        {
-            if err.code.as_str() == "STALE_REVISION" {
-                return Err(IntegrationError::conflict(
-                    "OAUTH_STATE_ALREADY_USED",
-                    "Authorization state has already been claimed",
-                    req_id,
-                    Some("restart_connect".to_string()),
-                ));
-            }
-            return Err(err);
-        }
-
+        // Local pre-exchange lookups and validation BEFORE committing claim_in_progress = true
         let pkce_verifier = if let Some(r) = &attempt.pkce_verifier_secret_ref {
             let bytes = self.secrets.get_secret(&attempt.scope, r).await?;
             Some(String::from_utf8(bytes).unwrap_or_default())
@@ -1671,6 +1667,30 @@ impl IntegrationService {
 
         let host_policy =
             self.build_host_policy_for(provider, effective_instance_url.as_deref())?;
+
+        // Atomically claim the single-use ConsentAttemptRecord immediately BEFORE calling exchange_callback
+        let claim_prev_rev = attempt.revision;
+        attempt.claim_in_progress = true;
+        attempt.revision += 1;
+        if let Err(err) = self
+            .persistence
+            .commit(vec![PersistenceWrite::PutRegistration(
+                RegistrationAuthorizationBinding::ConsentAttempt(attempt.clone()),
+                WriteCondition::ExactRevision(claim_prev_rev),
+            )])
+            .await
+        {
+            if err.code.as_str() == "STALE_REVISION" {
+                return Err(IntegrationError::conflict(
+                    "OAUTH_STATE_ALREADY_USED",
+                    "Authorization state has already been claimed",
+                    req_id,
+                    Some("restart_connect".to_string()),
+                ));
+            }
+            return Err(err);
+        }
+
         let bridge = AuthorizedHttpBridge::new(Arc::clone(&self.http), host_policy, None);
         let setup_ctx = ConnectionSetupContext {
             product_code: attempt.scope.product_code,
@@ -2274,7 +2294,7 @@ impl IntegrationService {
             ));
         }
         if let Some(exp) = &conn.refresh_lease_expires_at
-            && exp.as_str() > now.as_str()
+            && iso_gt(exp.as_str(), now.as_str())
             && conn.refresh_lease_owner.as_deref() != Some(worker_id)
         {
             return Err(IntegrationError::conflict(
@@ -3545,7 +3565,7 @@ impl IntegrationService {
             ));
         }
         let now = self.clock.now_iso();
-        if preview.expires_at.as_str() <= now.as_str() {
+        if iso_le_expiry(preview.expires_at.as_str(), now.as_str()) {
             return Err(IntegrationError::conflict(
                 "PREVIEW_EXPIRED",
                 "Preview has expired; create a new preview before approving",
@@ -3760,7 +3780,7 @@ impl IntegrationService {
         }
 
         let now = self.clock.now_iso();
-        if preview.expires_at.as_str() <= now.as_str() {
+        if iso_le_expiry(preview.expires_at.as_str(), now.as_str()) {
             return Err(IntegrationError::conflict(
                 "PREVIEW_EXPIRED",
                 "Preview has expired; create a new preview before executing",
@@ -3888,10 +3908,13 @@ impl IntegrationService {
             .clone()
             .or_else(|| preview.operation.scheduled_at().cloned());
         let initial_state = match &scheduled_at {
-            Some(s) if s.as_str() > now.as_str() => JobState::Scheduled,
+            Some(s) if iso_gt(s.as_str(), now.as_str()) => JobState::Scheduled,
             _ => JobState::Queued,
         };
-        let next_due_at = scheduled_at.clone().unwrap_or_else(|| now.clone());
+        let next_due_at = scheduled_at
+            .as_ref()
+            .map(|s| add_seconds_to_iso(s.as_str(), 0))
+            .unwrap_or_else(|| now.clone());
 
         let op_id = OperationId::try_new(format!("op_{}", self.clock.new_uuid_v4())).expect("op");
         let job_id = JobId::try_new(format!("job_{}", self.clock.new_uuid_v4())).expect("job");
@@ -4272,10 +4295,25 @@ impl IntegrationService {
                 None,
             ));
         }
-        if job.state == JobState::Uncertain || job.has_unreconciled_submission_attempt {
+        if job.state.is_terminal() || job.state == JobState::Failed {
+            return Err(IntegrationError::conflict(
+                "INVALID_STATE_TRANSITION",
+                format!(
+                    "Illegal job transition from '{}' to 'queued'",
+                    job.state.as_str()
+                ),
+                ctx.request_id.clone(),
+                None,
+            ));
+        }
+        if job.state == JobState::Uncertain
+            || job.state == JobState::Verifying
+            || job.has_unreconciled_submission_attempt
+            || job.receipt_id.is_some()
+        {
             return Err(IntegrationError::conflict(
                 "UNCERTAIN_REQUIRES_RECONCILE",
-                "Cannot retry a job with an uncertain or unreconciled submission attempt; call reconcile first",
+                "Cannot retry a job with an uncertain, verifying, unreconciled, or already-submitted remote write; call reconcile first",
                 ctx.request_id.clone(),
                 Some("reconcile".to_string()),
             ));

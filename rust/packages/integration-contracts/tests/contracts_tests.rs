@@ -668,4 +668,94 @@ fn iso_timestamp_rejects_utf8_boundary_and_canonical_json_errors_map_to_400() {
         let err = IntegrationError::bad_request(code, "Canonical JSON error", req_id());
         assert_eq!(err.http_status(), 400, "{code} must map to 400");
     }
+
+    // AMBIGUOUS_INSTALLATION maps to HTTP 409
+    assert_eq!(
+        IntegrationError::conflict("AMBIGUOUS_INSTALLATION", "Ambiguous", req_id(), None)
+            .http_status(),
+        409
+    );
+}
+
+#[test]
+fn iso_timestamp_enforces_gregorian_calendar_time_and_offset_bounds() {
+    for invalid in [
+        // Invalid months
+        "2026-00-14T00:00:00Z",
+        "2026-13-01T00:00:00Z",
+        "2026-99-99T99:99:99Z",
+        // Invalid days
+        "2026-12-00T00:00:00Z",
+        "2026-12-32T00:00:00Z",
+        "2026-04-31T00:00:00Z",
+        "2026-06-31T00:00:00Z",
+        "2026-09-31T00:00:00Z",
+        "2026-11-31T00:00:00Z",
+        // Leap year rules
+        "2026-02-29T00:00:00Z",
+        "2026-02-30T00:00:00Z",
+        "1900-02-29T00:00:00Z",
+        "2100-02-29T00:00:00Z",
+        // Invalid times
+        "2026-12-14T24:00:00Z",
+        "2026-12-14T25:00:00Z",
+        "2026-12-14T00:60:00Z",
+        "2026-12-14T00:00:60Z",
+        "2026-12-14T00:00:61Z",
+        // Invalid offsets
+        "2026-12-14T00:00:00+24:00",
+        "2026-12-14T00:00:00-24:00",
+        "2026-12-14T00:00:00+99:99",
+        "2026-12-14T00:00:00-00:60",
+        "2026-12-14T00:00:00+00:60",
+    ] {
+        assert!(
+            IsoTimestamp::try_new(invalid).is_err(),
+            "'{invalid}' must be rejected by IsoTimestamp::try_new"
+        );
+        let submit = json!({
+            "previewId": "prv_1",
+            "digest": "sha256:abc",
+            "intent": "confirm",
+            "scheduledAt": invalid
+        });
+        assert!(
+            serde_json::from_value::<SubmitOperationRequest>(submit).is_err(),
+            "'{invalid}' must be rejected by SubmitOperationRequest serde"
+        );
+        let op = json!({
+            "schemaVersion": "1",
+            "operation": "schedule",
+            "provider": "tumblr",
+            "connectionId": "con_1",
+            "destinationId": "dst_1",
+            "workId": "w1",
+            "workRevision": "1",
+            "assets": [],
+            "visibility": "private",
+            "notify": false,
+            "subscriberEmail": false,
+            "scheduledAt": invalid,
+            "metadata": {}
+        });
+        assert!(
+            serde_json::from_value::<TaggedOperationRequest>(op).is_err(),
+            "'{invalid}' must be rejected by TaggedOperationRequest serde"
+        );
+    }
+
+    for valid in [
+        "0000-01-01T00:00:00Z",
+        "9999-12-31T23:59:59Z",
+        "2000-02-29T23:59:59Z",
+        "2024-02-29T12:34:56.789+05:30",
+        "2026-12-14T00:00:00-00:00",
+        "2026-12-14T23:59:59+23:59",
+        "2026-12-14T00:00:00-23:59",
+    ] {
+        assert!(
+            IsoTimestamp::try_new(valid).is_ok(),
+            "'{valid}' must be accepted by IsoTimestamp::try_new"
+        );
+    }
 }

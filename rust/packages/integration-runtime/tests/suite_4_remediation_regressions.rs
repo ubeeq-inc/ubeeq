@@ -2053,6 +2053,16 @@ async fn reg_9_refresh_commit_failure_oauth_claim_reconcile_202_and_idempotency_
         ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>> {
             self.inner.list_derived_grants_for_source(s, sc, m, t)
         }
+        fn list_derived_grants_for_target<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            tp: TargetProviderSlug,
+            td: &'a DestinationId,
+            rs: &'a str,
+            t: bool,
+        ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>> {
+            self.inner.list_derived_grants_for_target(s, tp, td, rs, t)
+        }
         fn get_idempotency<'a>(
             &'a self,
             s: &'a ScopeKey,
@@ -2166,4 +2176,2031 @@ async fn reg_9_refresh_commit_failure_oauth_claim_reconcile_202_and_idempotency_
         .unwrap_err();
     assert_eq!(concurrent_err.http_status(), 409);
     assert_eq!(concurrent_err.code.as_str(), "OAUTH_STATE_ALREADY_USED");
+}
+
+#[tokio::test]
+async fn reg_10_continue_with_checkpoint_multipage_inventory_and_chunked_operation() {
+    let h = make_harness(TargetProviderSlug::Flickr);
+    let ctx = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_1");
+    let conn = setup_conn(&h, &ctx, TargetProviderSlug::Flickr, "idem_r10_conn").await;
+
+    // (a) 2-page InventorySnapshot with ContinueWithCheckpoint & checkpoint cursor progression
+    h.mock_provider.push_snapshot_page(InventorySnapshotPage {
+        items: vec![DiscoveredInventoryItem {
+            remote_id: "item_p1".to_string(),
+            remote_owner: "flickr_owner".to_string(),
+            object_kind: "photo".to_string(),
+            parent_remote_id: None,
+            title: "Page 1".to_string(),
+            remote_revision: "rev_1".to_string(),
+            suggested_import_mode: ImportMode::ReferenceOnly,
+            tombstoned: false,
+            metadata: BTreeMap::new(),
+        }],
+        next_cursor: Some("page_2".to_string()),
+        watermark_at: None,
+    });
+    h.mock_provider.push_snapshot_page(InventorySnapshotPage {
+        items: vec![DiscoveredInventoryItem {
+            remote_id: "item_p2".to_string(),
+            remote_owner: "flickr_owner".to_string(),
+            object_kind: "photo".to_string(),
+            parent_remote_id: None,
+            title: "Page 2".to_string(),
+            remote_revision: "rev_2".to_string(),
+            suggested_import_mode: ImportMode::ReferenceOnly,
+            tombstoned: false,
+            metadata: BTreeMap::new(),
+        }],
+        next_cursor: None,
+        watermark_at: None,
+    });
+
+    let snap_job = h
+        .service
+        .start_inventory_snapshot(
+            &ctx,
+            &conn.id,
+            "idem_r10_snap",
+            StartInventorySnapshotRequest {
+                destination_id: None,
+                max_items: 1,
+                cursor: Some("page_1".to_string()),
+            },
+        )
+        .await
+        .unwrap()
+        .body;
+
+    let tick1 = h
+        .service
+        .scan_and_run_due_jobs(&ctx.scope, "w_s1", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(tick1.len(), 1);
+    assert_eq!(tick1[0].state, JobState::Queued);
+    assert_eq!(h.mock_provider.reconcile_calls(), 0);
+    let rec_after_t1 = h
+        .store
+        .get_job(&ctx.scope, &snap_job.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!rec_after_t1.has_unreconciled_submission_attempt);
+    assert_eq!(
+        rec_after_t1
+            .checkpoint
+            .as_ref()
+            .and_then(|c| c.cursor.as_deref()),
+        Some("page_2")
+    );
+
+    let tick2 = h
+        .service
+        .scan_and_run_due_jobs(&ctx.scope, "w_s2", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(tick2.len(), 1);
+    assert_eq!(tick2[0].state, JobState::Succeeded);
+    assert_eq!(h.mock_provider.reconcile_calls(), 0);
+    assert_eq!(
+        h.mock_provider
+            .state
+            .lock()
+            .unwrap()
+            .captured_snapshot_cursors,
+        vec![Some("page_1".to_string()), Some("page_2".to_string())]
+    );
+    let invs = h
+        .service
+        .list_connection_inventories(&ctx, &conn.id, None, None)
+        .await
+        .unwrap()
+        .body;
+    let inv_id = invs.items[0].id.clone();
+    let inv_items = h
+        .service
+        .list_inventory_items(&ctx, &inv_id, None, None)
+        .await
+        .unwrap()
+        .body
+        .items;
+    assert_eq!(inv_items.len(), 2);
+
+    // (b) 2-step PublicationAdapter::execute_step via ContinueWithCheckpoint
+    let cp = StepCheckpoint {
+        stage: NonEmptyString::try_new("upload").unwrap(),
+        cursor: None,
+        uploaded_offset: Some(512),
+        total_bytes: Some(1024),
+        ticket_ref: Some("tkt_1".to_string()),
+        last_confirmed_item: None,
+        state: BTreeMap::new(),
+    };
+    h.mock_provider
+        .push_execute(StepOutcome::ContinueWithCheckpoint {
+            checkpoint: cp.clone(),
+            next_due_after_seconds: Some(0),
+        });
+    h.mock_provider
+        .push_execute(StepOutcome::CompletedWithReceipt {
+            receipt: ExecutionReceiptDraft {
+                remote_id: "rem_chunked_1".to_string(),
+                remote_version: Some("v1".to_string()),
+                observed_remote_state: RemoteState::Private,
+                observed_visibility: VisibilityLevel::Private,
+                verified_at: h.clock.now_iso(),
+                disposition: ReceiptDisposition::Succeeded,
+                provenance: BTreeMap::new(),
+            },
+        });
+    let prv_op = h
+        .service
+        .create_preview(
+            &ctx,
+            "idem_r10_op_prv",
+            sample_publish_op(TargetProviderSlug::Flickr, &conn.id),
+        )
+        .await
+        .unwrap()
+        .body;
+    let op_job = h
+        .service
+        .submit_operation(
+            &ctx,
+            "idem_r10_op_sub",
+            None,
+            SubmitOperationRequest {
+                preview_id: prv_op.id,
+                digest: NonEmptyString::try_new(prv_op.digest).unwrap(),
+                intent: OperationIntent::Confirm,
+                approval_id: None,
+                scheduled_at: None,
+            },
+        )
+        .await
+        .unwrap()
+        .body;
+    let op_t1 = h
+        .service
+        .process_job_tick(&ctx.scope, &op_job.job_id, "w_op1", 60)
+        .await
+        .unwrap();
+    assert_eq!(op_t1.state, JobState::Queued);
+    assert_eq!(h.mock_provider.execute_calls(), 1);
+    assert_eq!(h.mock_provider.reconcile_calls(), 0);
+
+    let op_t2 = h
+        .service
+        .process_job_tick(&ctx.scope, &op_job.job_id, "w_op2", 60)
+        .await
+        .unwrap();
+    assert_eq!(op_t2.state, JobState::Succeeded);
+    assert_eq!(h.mock_provider.execute_calls(), 2);
+    assert_eq!(h.mock_provider.reconcile_calls(), 0);
+    assert_eq!(
+        h.mock_provider
+            .state
+            .lock()
+            .unwrap()
+            .captured_execute_checkpoints,
+        vec![None, Some(cp)]
+    );
+
+    // (c) 2-item SelectiveImport via ContinueWithCheckpoint (item 1 succeeds, item 2 ContinueWithCheckpoint then succeeds)
+    let before_imp = h.mock_provider.import_calls();
+    h.mock_provider
+        .push_import_outcome(StepOutcome::CompletedWithReceipt {
+            receipt: ExecutionReceiptDraft {
+                remote_id: "item_p1".to_string(),
+                remote_version: Some("rev_1_new".to_string()),
+                observed_remote_state: RemoteState::Private,
+                observed_visibility: VisibilityLevel::Private,
+                verified_at: h.clock.now_iso(),
+                disposition: ReceiptDisposition::Succeeded,
+                provenance: BTreeMap::new(),
+            },
+        });
+    h.mock_provider
+        .push_import_outcome(StepOutcome::ContinueWithCheckpoint {
+            checkpoint: StepCheckpoint {
+                stage: NonEmptyString::try_new("import_chunk").unwrap(),
+                cursor: None,
+                uploaded_offset: Some(128),
+                total_bytes: Some(256),
+                ticket_ref: None,
+                last_confirmed_item: Some(inv_items[0].id.to_string()),
+                state: BTreeMap::new(),
+            },
+            next_due_after_seconds: Some(0),
+        });
+    let imp_job = h
+        .service
+        .import_inventory_items(
+            &ctx,
+            "idem_r10_imp",
+            ImportInventoryItemsRequest {
+                inventory_id: inv_id,
+                items: NonEmptyVec::try_new(vec![
+                    ImportItemSelection {
+                        item_id: inv_items[0].id.clone(),
+                        remote_revision: "rev_1_new".to_string(),
+                    },
+                    ImportItemSelection {
+                        item_id: inv_items[1].id.clone(),
+                        remote_revision: "rev_2_new".to_string(),
+                    },
+                ])
+                .unwrap(),
+                import_mode: ImportMode::ReferenceOnly,
+            },
+        )
+        .await
+        .unwrap()
+        .body;
+    let imp_t1 = h
+        .service
+        .process_job_tick(&ctx.scope, &imp_job.job_id, "w_imp1", 60)
+        .await
+        .unwrap();
+    assert_eq!(imp_t1.state, JobState::Queued);
+    assert_eq!(h.mock_provider.reconcile_calls(), 0);
+    assert_eq!(h.mock_provider.import_calls(), before_imp + 2);
+
+    let imp_t2 = h
+        .service
+        .process_job_tick(&ctx.scope, &imp_job.job_id, "w_imp2", 60)
+        .await
+        .unwrap();
+    assert_eq!(imp_t2.state, JobState::Succeeded);
+    assert_eq!(h.mock_provider.reconcile_calls(), 0);
+    assert_eq!(h.mock_provider.import_calls(), before_imp + 3);
+}
+
+#[tokio::test]
+async fn reg_11_verifying_requires_action_never_double_writes_and_recovers_via_reconcile() {
+    let h = make_harness(TargetProviderSlug::Vimeo);
+    let ctx = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_1");
+    let conn = setup_conn(&h, &ctx, TargetProviderSlug::Vimeo, "idem_r11_conn").await;
+
+    for (idx, block_outcome) in [
+        StepOutcome::ReconnectRequired {
+            reason_code: NonEmptyString::try_new("TOKEN_EXPIRED").unwrap(),
+            message: "Reconnect needed while verifying".to_string(),
+            missing_scopes: vec![],
+        },
+        StepOutcome::PolicyBlocked {
+            reason_code: NonEmptyString::try_new("POLICY_HOLD").unwrap(),
+            message: "Policy review required while verifying".to_string(),
+            remediation: Some("review_policy".to_string()),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let before_exec = h.mock_provider.execute_calls();
+        h.mock_provider
+            .push_execute(StepOutcome::CompletedWithReceipt {
+                receipt: ExecutionReceiptDraft {
+                    remote_id: format!("rem_ver_{idx}"),
+                    remote_version: Some("v1".to_string()),
+                    observed_remote_state: RemoteState::Processing,
+                    observed_visibility: VisibilityLevel::Private,
+                    verified_at: h.clock.now_iso(),
+                    disposition: ReceiptDisposition::Succeeded,
+                    provenance: BTreeMap::new(),
+                },
+            });
+        h.mock_provider.push_reconcile(block_outcome);
+        h.mock_provider
+            .push_reconcile(StepOutcome::CompletedWithReceipt {
+                receipt: ExecutionReceiptDraft {
+                    remote_id: format!("rem_ver_{idx}"),
+                    remote_version: Some("v1".to_string()),
+                    observed_remote_state: RemoteState::Private,
+                    observed_visibility: VisibilityLevel::Private,
+                    verified_at: h.clock.now_iso(),
+                    disposition: ReceiptDisposition::Succeeded,
+                    provenance: BTreeMap::new(),
+                },
+            });
+
+        let sub = submit_sample_job(&h, &ctx, &conn.id, &format!("r11_{idx}")).await;
+        let t1 = h
+            .service
+            .process_job_tick(&ctx.scope, &sub.job_id, "w_r11_1", 60)
+            .await
+            .unwrap();
+        assert_eq!(t1.state, JobState::Verifying);
+        assert!(t1.receipt_id.is_some());
+        assert_eq!(h.mock_provider.execute_calls(), before_exec + 1);
+
+        let t2 = h
+            .service
+            .process_job_tick(&ctx.scope, &sub.job_id, "w_r11_2", 60)
+            .await
+            .unwrap();
+        assert_eq!(t2.state, JobState::RequiresAction);
+        assert!(t2.receipt_id.is_some());
+        assert_eq!(h.mock_provider.execute_calls(), before_exec + 1);
+
+        // retry_job MUST fail with 409 UNCERTAIN_REQUIRES_RECONCILE and NEVER invoke execute_step
+        let retry_err = h
+            .service
+            .retry_job(
+                &ctx,
+                &sub.job_id,
+                &format!("idem_r11_retry_{idx}"),
+                &format!("\"rev:{}\"", t2.revision),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(retry_err.http_status(), 409);
+        assert_eq!(retry_err.code.as_str(), "UNCERTAIN_REQUIRES_RECONCILE");
+        assert_eq!(retry_err.next_action.as_deref(), Some("reconcile"));
+        assert_eq!(h.mock_provider.execute_calls(), before_exec + 1);
+
+        // Reconcile recovers to Succeeded without a second execute_step
+        let rec = h
+            .service
+            .reconcile_job(
+                &ctx,
+                &sub.job_id,
+                &format!("idem_r11_rec_{idx}"),
+                &format!("\"rev:{}\"", t2.revision),
+                None,
+            )
+            .await
+            .unwrap()
+            .body;
+        assert_eq!(rec.state, JobState::Succeeded);
+        assert_eq!(h.mock_provider.execute_calls(), before_exec + 1);
+
+        // Terminal Succeeded job retry_job MUST still return 409 INVALID_STATE_TRANSITION
+        let term_err = h
+            .service
+            .retry_job(
+                &ctx,
+                &sub.job_id,
+                &format!("idem_r11_term_{idx}"),
+                &format!("\"rev:{}\"", rec.revision),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(term_err.http_status(), 409);
+        assert_eq!(term_err.code.as_str(), "INVALID_STATE_TRANSITION");
+    }
+
+    // Defense-in-depth: even if a Queued job has receipt_id.is_some(), process_job_tick routes to reconcile (no execute_step)
+    let sub_def = submit_sample_job(&h, &ctx, &conn.id, "r11_def").await;
+    let mut def_job = h
+        .store
+        .get_job(&ctx.scope, &sub_def.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let prev_rev = def_job.revision;
+    def_job.receipt_id = Some(ReceiptId::try_new("rcp_preexisting_def").unwrap());
+    def_job.revision += 1;
+    h.store
+        .commit(vec![PersistenceWrite::PutJobAndLease(
+            def_job,
+            WriteCondition::ExactRevision(prev_rev),
+        )])
+        .await
+        .unwrap();
+    let exec_before_def = h.mock_provider.execute_calls();
+    let rec_before_def = h.mock_provider.reconcile_calls();
+    let def_res = h
+        .service
+        .process_job_tick(&ctx.scope, &sub_def.job_id, "w_def", 60)
+        .await
+        .unwrap();
+    assert_eq!(def_res.state, JobState::Succeeded);
+    assert_eq!(h.mock_provider.execute_calls(), exec_before_def);
+    assert_eq!(h.mock_provider.reconcile_calls(), rec_before_def + 1);
+
+    // Pre-write RequiresAction (no receipt_id, !has_unreconciled_submission_attempt) still allows retry_job
+    h.mock_provider
+        .push_execute(StepOutcome::ReconnectRequired {
+            reason_code: NonEmptyString::try_new("AUTH_REQUIRED").unwrap(),
+            message: "Token expired before write".to_string(),
+            missing_scopes: vec![],
+        });
+    let sub_pre = submit_sample_job(&h, &ctx, &conn.id, "r11_pre").await;
+    let pre_t1 = h
+        .service
+        .process_job_tick(&ctx.scope, &sub_pre.job_id, "w_pre1", 60)
+        .await
+        .unwrap();
+    assert_eq!(pre_t1.state, JobState::RequiresAction);
+    assert!(pre_t1.receipt_id.is_none());
+    let retried = h
+        .service
+        .retry_job(
+            &ctx,
+            &sub_pre.job_id,
+            "idem_r11_pre_retry",
+            &format!("\"rev:{}\"", pre_t1.revision),
+            None,
+        )
+        .await
+        .unwrap()
+        .body;
+    assert_eq!(retried.state, JobState::Queued);
+
+    // Verifying self-loop preserves RemoteState::Processing
+    h.mock_provider
+        .push_execute(StepOutcome::CompletedWithReceipt {
+            receipt: ExecutionReceiptDraft {
+                remote_id: "rem_ver_loop".to_string(),
+                remote_version: Some("v1".to_string()),
+                observed_remote_state: RemoteState::Processing,
+                observed_visibility: VisibilityLevel::Private,
+                verified_at: h.clock.now_iso(),
+                disposition: ReceiptDisposition::Succeeded,
+                provenance: BTreeMap::new(),
+            },
+        });
+    h.mock_provider.push_reconcile(StepOutcome::RetryAfter {
+        retry_after_seconds: 10,
+        reason_code: NonEmptyString::try_new("STILL_PROCESSING").unwrap(),
+        message: "Transcoding".to_string(),
+        checkpoint: None,
+    });
+    let sub_loop = submit_sample_job(&h, &ctx, &conn.id, "r11_loop").await;
+    h.service
+        .process_job_tick(&ctx.scope, &sub_loop.job_id, "w_loop1", 60)
+        .await
+        .unwrap();
+    let loop_t2 = h
+        .service
+        .process_job_tick(&ctx.scope, &sub_loop.job_id, "w_loop2", 60)
+        .await
+        .unwrap();
+    assert_eq!(loop_t2.state, JobState::Verifying);
+    assert_eq!(loop_t2.remote_state, RemoteState::Processing);
+}
+
+#[tokio::test]
+async fn reg_12_uncertain_retry_after_due_scan_and_expired_cancel_requested_recovery() {
+    let h = make_harness(TargetProviderSlug::Vimeo);
+    let ctx = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_1");
+    let conn = setup_conn(&h, &ctx, TargetProviderSlug::Vimeo, "idem_r12_conn").await;
+
+    // (a) Uncertain + RetryAfter due scan
+    h.mock_provider.push_execute(StepOutcome::UncertainOutcome {
+        reason_code: NonEmptyString::try_new("TIMEOUT").unwrap(),
+        message: "Timed out".to_string(),
+        reconciliation_hint: None,
+    });
+    h.mock_provider.push_reconcile(StepOutcome::RetryAfter {
+        retry_after_seconds: 15,
+        reason_code: NonEmptyString::try_new("WAIT").unwrap(),
+        message: "Still settling".to_string(),
+        checkpoint: None,
+    });
+    h.mock_provider
+        .push_reconcile(StepOutcome::CompletedWithReceipt {
+            receipt: ExecutionReceiptDraft {
+                remote_id: "rem_unc_ra".to_string(),
+                remote_version: Some("v1".to_string()),
+                observed_remote_state: RemoteState::Private,
+                observed_visibility: VisibilityLevel::Private,
+                verified_at: h.clock.now_iso(),
+                disposition: ReceiptDisposition::Succeeded,
+                provenance: BTreeMap::new(),
+            },
+        });
+    let sub_a = submit_sample_job(&h, &ctx, &conn.id, "r12_a").await;
+    let unc = h
+        .service
+        .process_job_tick(&ctx.scope, &sub_a.job_id, "w_a1", 60)
+        .await
+        .unwrap();
+    assert_eq!(unc.state, JobState::Uncertain);
+    let after_ra = h
+        .service
+        .reconcile_job(
+            &ctx,
+            &sub_a.job_id,
+            "idem_r12_a_rec",
+            &format!("\"rev:{}\"", unc.revision),
+            None,
+        )
+        .await
+        .unwrap()
+        .body;
+    assert_eq!(after_ra.state, JobState::Uncertain);
+    let exec_after_a = h.mock_provider.execute_calls();
+    // Before +15s: scan skips it
+    let early = h
+        .service
+        .scan_and_run_due_jobs(&ctx.scope, "w_a2", 60, 10)
+        .await
+        .unwrap();
+    assert!(early.is_empty());
+    // Advance +20s: scan picks up Uncertain + RetryAfter and finishes Succeeded
+    h.clock.advance_seconds(20);
+    let picked = h
+        .service
+        .scan_and_run_due_jobs(&ctx.scope, "w_a3", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(picked.len(), 1);
+    assert_eq!(picked[0].state, JobState::Succeeded);
+    assert_eq!(h.mock_provider.execute_calls(), exec_after_a);
+
+    // (b) Expired pre-submission CancelRequested wedge
+    let sub_b = submit_sample_job(&h, &ctx, &conn.id, "r12_b").await;
+    let mut job_b = h
+        .store
+        .get_job(&ctx.scope, &sub_b.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let prev_b = job_b.revision;
+    job_b.state = JobState::Running;
+    job_b.lease_owner = Some("w_dead".to_string());
+    job_b.lease_expires_at = Some(h.clock.format_offset_seconds(10));
+    job_b.has_unreconciled_submission_attempt = false;
+    job_b.receipt_id = None;
+    job_b.revision += 1;
+    h.store
+        .commit(vec![PersistenceWrite::PutJobAndLease(
+            job_b.clone(),
+            WriteCondition::ExactRevision(prev_b),
+        )])
+        .await
+        .unwrap();
+    let cancel_b = h
+        .service
+        .cancel_job(
+            &ctx,
+            &sub_b.job_id,
+            "idem_r12_b_cancel",
+            &format!("\"rev:{}\"", job_b.revision),
+            None,
+        )
+        .await
+        .unwrap()
+        .body;
+    assert_eq!(cancel_b.state, JobState::CancelRequested);
+
+    h.clock.advance_seconds(5);
+    assert!(
+        h.service
+            .scan_and_run_due_jobs(&ctx.scope, "w_b1", 60, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let lease_err = h
+        .service
+        .process_job_tick(&ctx.scope, &sub_b.job_id, "w_b1", 60)
+        .await
+        .unwrap_err();
+    assert_eq!(lease_err.http_status(), 409);
+    assert_eq!(lease_err.code.as_str(), "LEASE_HELD");
+
+    h.clock.advance_seconds(15);
+    let recovered_b = h
+        .service
+        .scan_and_run_due_jobs(&ctx.scope, "w_b2", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(recovered_b.len(), 1);
+    assert_eq!(recovered_b[0].state, JobState::Cancelled);
+    let projs = h
+        .store
+        .list_job_projections(&ctx.scope, &conn.id)
+        .await
+        .unwrap();
+    let proj_b = projs.iter().find(|p| p.id == sub_b.job_id).unwrap();
+    assert_eq!(proj_b.state, "cancelled");
+
+    // (c) Expired post-submission CancelRequested -> routes to reconcile_uncertain_job
+    h.mock_provider
+        .push_reconcile(StepOutcome::CompletedWithReceipt {
+            receipt: ExecutionReceiptDraft {
+                remote_id: "rem_cancel_committed".to_string(),
+                remote_version: Some("v1".to_string()),
+                observed_remote_state: RemoteState::Private,
+                observed_visibility: VisibilityLevel::Private,
+                verified_at: h.clock.now_iso(),
+                disposition: ReceiptDisposition::Succeeded,
+                provenance: BTreeMap::new(),
+            },
+        });
+    let sub_c = submit_sample_job(&h, &ctx, &conn.id, "r12_c").await;
+    let mut job_c = h
+        .store
+        .get_job(&ctx.scope, &sub_c.job_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let prev_c = job_c.revision;
+    job_c.state = JobState::Running;
+    job_c.lease_owner = Some("w_dead_c".to_string());
+    job_c.lease_expires_at = Some(h.clock.format_offset_seconds(10));
+    job_c.has_unreconciled_submission_attempt = true;
+    job_c.revision += 1;
+    h.store
+        .commit(vec![PersistenceWrite::PutJobAndLease(
+            job_c.clone(),
+            WriteCondition::ExactRevision(prev_c),
+        )])
+        .await
+        .unwrap();
+    h.service
+        .cancel_job(
+            &ctx,
+            &sub_c.job_id,
+            "idem_r12_c_cancel",
+            &format!("\"rev:{}\"", job_c.revision),
+            None,
+        )
+        .await
+        .unwrap();
+    h.clock.advance_seconds(15);
+    let recovered_c = h
+        .service
+        .scan_and_run_due_jobs(&ctx.scope, "w_c2", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(recovered_c.len(), 1);
+    assert_eq!(recovered_c[0].state, JobState::Succeeded);
+    assert!(recovered_c[0].receipt_id.is_some());
+}
+
+#[tokio::test]
+async fn reg_13_timestamp_offsets_fractional_seconds_and_add_seconds_bounds() {
+    // 1. add_seconds_to_iso boundary & overflow safety (never panics)
+    let upper = ubeeq_integration_runtime::worker::add_seconds_to_iso("9999-12-31T23:59:59Z", 60);
+    assert_eq!(upper.as_str(), "9999-12-31T23:59:59Z");
+    let lower = ubeeq_integration_runtime::worker::add_seconds_to_iso("0000-01-01T00:00:00Z", -60);
+    assert_eq!(lower.as_str(), "0000-01-01T00:00:00Z");
+    let huge =
+        ubeeq_integration_runtime::worker::add_seconds_to_iso("2026-12-14T00:00:00Z", i64::MAX);
+    assert_eq!(huge.as_str(), "9999-12-31T23:59:59Z");
+
+    // 2. Schedule comparison with timezone offsets, lowercase t/z, and fractional seconds
+    let store = Arc::new(InMemoryPersistenceStore::new());
+    let authority = Arc::new(InMemoryAuthority::new());
+    let secrets = Arc::new(LocalAesSecretVault::from_passphrase(
+        "k1",
+        "vault-master-key-v1",
+    ));
+    let media = Arc::new(InMemoryMediaStore::new());
+    let http = Arc::new(MockOutboundHttpPort::new());
+    let clock = Arc::new(DeterministicClock::new(
+        1_797_210_000_000, // 2026-12-14T01:00:00Z
+    ));
+    assert_eq!(clock.now_iso().as_str(), "2026-12-14T01:00:00Z");
+    let telemetry = Arc::new(InMemoryTelemetry::new());
+    let mock_provider = Arc::new(ScriptedProvider::new(TargetProviderSlug::Vimeo));
+    let mut reg = ProviderRegistry::new();
+    reg.register(Arc::clone(&mock_provider) as Arc<dyn IntegrationProvider>);
+    let service = IntegrationService::new(
+        Arc::new(reg),
+        Arc::clone(&authority) as Arc<dyn HostAuthorityPort>,
+        Arc::clone(&secrets) as Arc<dyn HostSecretPort>,
+        Arc::clone(&store) as Arc<dyn HostPersistencePort>,
+        Arc::clone(&media) as Arc<dyn HostMediaPort>,
+        Arc::clone(&http) as Arc<dyn OutboundHttpPort>,
+        Arc::clone(&clock) as Arc<dyn ClockPort>,
+        Arc::clone(&telemetry) as Arc<dyn TelemetryPort>,
+        "https://api.example.invalid",
+    );
+    let ctx = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_1");
+    let cap = make_capability(
+        ProductCode::Ub,
+        TargetProviderSlug::Vimeo,
+        false,
+        false,
+        false,
+        false,
+    );
+    authority.set_actor_authority(
+        ProductCode::Ub,
+        "t1",
+        "act_1",
+        TargetProviderSlug::Vimeo,
+        default_authority(cap.clone(), true, true),
+    );
+    authority.set_capabilities(ProductCode::Ub, vec![cap]);
+    authority.set_work_authority(
+        &ctx.scope,
+        &WorkId::try_new("work_1").unwrap(),
+        default_work("c1"),
+    );
+    let conn = match service
+        .create_connection(
+            &ctx,
+            "idem_r13_conn",
+            CreateConnectionRequest {
+                provider: TargetProviderSlug::Vimeo,
+                registration_mode: RegistrationMode::PersonalKey,
+                application_id: None,
+                instance_url: None,
+                requested_scopes: vec!["write".to_string()],
+                return_path: LocalReturnPath::try_new("/studio").unwrap(),
+                credential_secret: Some("pk_1".to_string()),
+            },
+        )
+        .await
+        .unwrap()
+        .body
+    {
+        CreateConnectionOutcome::Verified201(c) => c,
+        _ => panic!("201"),
+    };
+
+    let submit_sched = |suffix: &str, ts: &str| {
+        let svc = &service;
+        let ctx_ref = &ctx;
+        let cid = conn.id.clone();
+        let ts_s = ts.to_string();
+        let suf = suffix.to_string();
+        async move {
+            let prv = svc
+                .create_preview(
+                    ctx_ref,
+                    &format!("idem_p_{suf}"),
+                    sample_publish_op(TargetProviderSlug::Vimeo, &cid),
+                )
+                .await
+                .unwrap()
+                .body;
+            svc.submit_operation(
+                ctx_ref,
+                &format!("idem_s_{suf}"),
+                None,
+                SubmitOperationRequest {
+                    preview_id: prv.id,
+                    digest: NonEmptyString::try_new(prv.digest).unwrap(),
+                    intent: OperationIntent::Confirm,
+                    approval_id: None,
+                    scheduled_at: Some(IsoTimestamp::try_new(ts_s).unwrap()),
+                },
+            )
+            .await
+            .unwrap()
+            .body
+        }
+    };
+
+    // -05:00 offset: 00:30-05:00 == 05:30Z (future relative to 01:00Z) -> Scheduled, NOT run by scan
+    let j_fut = submit_sched("fut", "2026-12-14T00:30:00-05:00").await;
+    assert_eq!(j_fut.state, JobState::Scheduled);
+    assert!(
+        service
+            .scan_and_run_due_jobs(&ctx.scope, "w_fut", 60, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // +05:00 offset: 02:00+05:00 == 2026-12-13T21:00Z (past relative to 01:00Z) -> Queued
+    let j_past = submit_sched("past", "2026-12-14T02:00:00+05:00").await;
+    assert_eq!(j_past.state, JobState::Queued);
+
+    // Lowercase 't'/'z' in the past -> Queued
+    let j_lower = submit_sched("lower", "2026-12-14t00:30:00z").await;
+    assert_eq!(j_lower.state, JobState::Queued);
+
+    // Fractional 500ms in the future -> Scheduled, then runs after +1s
+    let j_frac = submit_sched("frac", "2026-12-14T01:00:00.500Z").await;
+    assert_eq!(j_frac.state, JobState::Scheduled);
+    // Run the two queued jobs first
+    let ran_now = service
+        .scan_and_run_due_jobs(&ctx.scope, "w_now", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(ran_now.len(), 2);
+    clock.advance_seconds(1);
+    let ran_frac = service
+        .scan_and_run_due_jobs(&ctx.scope, "w_frac", 60, 10)
+        .await
+        .unwrap();
+    assert_eq!(ran_frac.len(), 1);
+    assert_eq!(ran_frac[0].job_id, j_frac.job_id);
+    assert_eq!(ran_frac[0].state, JobState::Succeeded);
+
+    // Clock at 2026-12-14T01:00:01.001Z vs scheduledAt "2026-12-14T01:00:01Z" -> Queued immediately
+    let clock_ms = DeterministicClock::new(clock.now_unix_millis() + 1);
+    let svc_ms = IntegrationService::new(
+        Arc::new({
+            let mut r = ProviderRegistry::new();
+            r.register(Arc::clone(&mock_provider) as Arc<dyn IntegrationProvider>);
+            r
+        }),
+        authority as Arc<dyn HostAuthorityPort>,
+        secrets as Arc<dyn HostSecretPort>,
+        store as Arc<dyn HostPersistencePort>,
+        media as Arc<dyn HostMediaPort>,
+        http as Arc<dyn OutboundHttpPort>,
+        Arc::new(clock_ms) as Arc<dyn ClockPort>,
+        telemetry as Arc<dyn TelemetryPort>,
+        "https://api.example.invalid",
+    );
+    let prv_ms = svc_ms
+        .create_preview(
+            &ctx,
+            "idem_p_ms",
+            sample_publish_op(TargetProviderSlug::Vimeo, &conn.id),
+        )
+        .await
+        .unwrap()
+        .body;
+    let j_ms = svc_ms
+        .submit_operation(
+            &ctx,
+            "idem_s_ms",
+            None,
+            SubmitOperationRequest {
+                preview_id: prv_ms.id,
+                digest: NonEmptyString::try_new(prv_ms.digest).unwrap(),
+                intent: OperationIntent::Confirm,
+                approval_id: None,
+                scheduled_at: Some(IsoTimestamp::try_new("2026-12-14T01:00:01Z").unwrap()),
+            },
+        )
+        .await
+        .unwrap()
+        .body;
+    assert_eq!(j_ms.state, JobState::Queued);
+}
+
+#[test]
+fn reg_14_redaction_quoted_tokens_case_insensitive_keys_utf8_and_no_false_positives() {
+    use ubeeq_integration_runtime::crypto::redact_sensitive_text;
+
+    assert_eq!(
+        redact_sensitive_text(r#"Bearer "SECRET_QUOTED_123""#),
+        r#"Bearer "[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text("Bearer 'SINGLE_QUOTED_111'"),
+        "Bearer '[REDACTED]'"
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"Bearer \"ESCAPED_QUOTED_222\""#),
+        r#"Bearer \"[REDACTED]\""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"Authorization: Bearer "SECRET_HDR_QUOTED_456""#),
+        r#"Authorization: Bearer "[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"Authorization: Basic "SECRET_BASIC_789""#),
+        r#"Authorization: Basic "[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text("Authorization: Token 'SECRET_TOK_321'"),
+        "Authorization: Token '[REDACTED]'"
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"Authorization: "RAW_HDR_SECRET""#),
+        r#"Authorization: "[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text(r#"X-API-Key: "SECRET_XAPI_1""#),
+        r#"X-API-Key: "[REDACTED]""#
+    );
+
+    assert_eq!(
+        redact_sensitive_text(r#"access_token="QUOTED_AT_789""#),
+        r#"access_token="[REDACTED]""#
+    );
+    assert_eq!(
+        redact_sensitive_text("access_token='QUOTED_AT_987'"),
+        "access_token='[REDACTED]'"
+    );
+    assert_eq!(
+        redact_sensitive_text("ACCESS_TOKEN=UPPER_AT_000"),
+        "ACCESS_TOKEN=[REDACTED]"
+    );
+
+    let multi_kv = redact_sensitive_text(
+        r#"Refresh_Token="MIXED_RT_1" CLIENT_SECRET='CS_2' API_KEY=AK_3 WEBHOOK_SECRET=WS_4 TOKEN=TOK_5"#,
+    );
+    for secret in ["MIXED_RT_1", "CS_2", "AK_3", "WS_4", "TOK_5"] {
+        assert!(!multi_kv.contains(secret), "{secret} leaked in {multi_kv}");
+    }
+
+    let json_in = r#"{"ACCESS_TOKEN": "JSON_UP_1", "apiKey": "JSON_AK_2", "webhookSecret": "JSON_WS_3", "tokenSecret": "JSON_TS_4", "token": "JSON_T_5", "client_secret": "sec\"ret"}"#;
+    let json_out = redact_sensitive_text(json_in);
+    for secret in [
+        "JSON_UP_1",
+        "JSON_AK_2",
+        "JSON_WS_3",
+        "JSON_TS_4",
+        "JSON_T_5",
+        "sec\\\"ret",
+    ] {
+        assert!(!json_out.contains(secret), "{secret} leaked in {json_out}");
+    }
+    assert!(serde_json::from_str::<serde_json::Value>(&json_out).is_ok());
+
+    assert_eq!(
+        redact_sensitive_text(r#"\"access_token\":\"ESC_JSON_1\""#),
+        r#"\"access_token\":\"[REDACTED]\""#
+    );
+
+    // UTF-8 safety + continuous scanning
+    assert_eq!(
+        redact_sensitive_text(r#"Bearer "é€🚀" and Bearer "SECOND_SECRET""#),
+        r#"Bearer "[REDACTED]" and Bearer "[REDACTED]""#
+    );
+    let utf8_kv = redact_sensitive_text(r#"access_token="é€" & TOKEN=中🚀"#);
+    assert!(!utf8_kv.contains("é€") && !utf8_kv.contains("中🚀"));
+    assert_eq!(
+        redact_sensitive_text(r#"Bearer "[REDACTED]" second Bearer "AFTER_REDACT""#),
+        r#"Bearer "[REDACTED]" second Bearer "[REDACTED]""#
+    );
+
+    // Benign strings preserved verbatim (zero false positives)
+    let benign = r#"token_count=5 fence_token=42 Bearer "" access_token="" {"msg": "missing Bearer ", "code": "400"} invalid access_token: must not be empty"#;
+    assert_eq!(redact_sensitive_text(benign), benign);
+}
+
+#[tokio::test]
+async fn reg_15_webhook_managed_app_collision_vs_rotated_secrets() {
+    let h = make_harness(TargetProviderSlug::Vimeo);
+    h.mock_provider.state.lock().unwrap().strict_secret = true;
+
+    let ctx_att = make_actor_ctx(
+        ProductCode::Ub,
+        "t_000_attacker",
+        "cell-a",
+        "c_att",
+        "act_att",
+    );
+    let ctx_vic = make_actor_ctx(ProductCode::Ub, "t_victim", "cell-a", "c_vic", "act_vic");
+    let cap = make_capability(
+        ProductCode::Ub,
+        TargetProviderSlug::Vimeo,
+        false,
+        false,
+        false,
+        false,
+    );
+
+    for (ctx, idem) in [(&ctx_att, "idem_r15_att"), (&ctx_vic, "idem_r15_vic")] {
+        h.authority.set_actor_authority(
+            ProductCode::Ub,
+            ctx.scope.tenant_id.as_str(),
+            ctx.actor_id.as_str(),
+            TargetProviderSlug::Vimeo,
+            default_authority(cap.clone(), true, true),
+        );
+        h.authority
+            .set_capabilities(ProductCode::Ub, vec![cap.clone()]);
+        let ch = match h
+            .service
+            .create_connection(
+                ctx,
+                idem,
+                CreateConnectionRequest {
+                    provider: TargetProviderSlug::Vimeo,
+                    registration_mode: RegistrationMode::ManagedUbeeqApp,
+                    application_id: None,
+                    instance_url: None,
+                    requested_scopes: vec!["write".to_string()],
+                    return_path: LocalReturnPath::try_new("/studio").unwrap(),
+                    credential_secret: None,
+                },
+            )
+            .await
+            .unwrap()
+            .body
+        {
+            CreateConnectionOutcome::Challenge202(c) => c,
+            _ => panic!("202"),
+        };
+        let state = extract_state_param(&ch.authorization_url);
+        h.service
+            .handle_oauth_callback(
+                TargetProviderSlug::Vimeo,
+                OAuthCallbackInput {
+                    state,
+                    code: Some("code_1".to_string()),
+                    oauth_verifier: None,
+                    error: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let payload = br#"{"deliveryId":"del_ambig_1","eventType":"video.ready","testMode":false}"#;
+    let sig = hex_encode(&ubeeq_integration_runtime::crypto::sign_hmac_sha256(
+        b"managed_sec_UB",
+        payload,
+    ));
+    let err = h
+        .service
+        .ingest_webhook(
+            TargetProviderSlug::Vimeo,
+            payload,
+            &[("x-signature".to_string(), sig)].into_iter().collect(),
+            Some("inst_1"),
+            false,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.http_status(), 409);
+    assert_eq!(err.code.as_str(), "AMBIGUOUS_INSTALLATION");
+    assert!(
+        h.store
+            .get_inbox_event(
+                &ctx_att.scope,
+                TargetProviderSlug::Vimeo,
+                "inst_1",
+                false,
+                "del_ambig_1"
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        h.store
+            .get_inbox_event(
+                &ctx_vic.scope,
+                TargetProviderSlug::Vimeo,
+                "inst_1",
+                false,
+                "del_ambig_1"
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Single connection with rotated secrets (conn.secret_ref has webhook_secret="wh_old" and client_secret="wh_new") succeeds!
+    let ctx_rot = make_actor_ctx(ProductCode::Ub, "t_rotated", "cell-a", "c_rot", "act_rot");
+    h.authority.set_actor_authority(
+        ProductCode::Ub,
+        "t_rotated",
+        "act_rot",
+        TargetProviderSlug::Vimeo,
+        default_authority(cap.clone(), true, true),
+    );
+    let rot_sref = h
+        .secrets
+        .put_secret(
+            &ctx_rot.scope,
+            "con_rot",
+            "conn",
+            &serde_json::to_vec(&SecretPayload {
+                webhook_secret: Some("wh_old".to_string()),
+                client_secret: Some("wh_new".to_string()),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let rot_conn = ConnectionGrantRecord {
+        scope: ctx_rot.scope.clone(),
+        id: ConnectionId::try_new("con_rot").unwrap(),
+        owner_creator_id: ctx_rot.creator_id.clone(),
+        provider: TargetProviderSlug::Vimeo,
+        registration_mode: RegistrationMode::CreatorOwnApp,
+        application_id: None,
+        application_version: None,
+        issuer: "https://auth.example.invalid".to_string(),
+        instance_url: None,
+        installation_id: Some("inst_rot".to_string()),
+        test_mode: false,
+        remote_subject_id: "sub_rot".to_string(),
+        remote_handle: Some("@rot".to_string()),
+        granted_scopes: vec!["write".to_string()],
+        secret_ref: Some(rot_sref),
+        token_expires_at: None,
+        cooldown_until: None,
+        health: ConnectionHealth::Healthy,
+        display_label: "Rotated Connection".to_string(),
+        revocation_generation: 0,
+        disconnected_at: None,
+        refresh_lease_owner: None,
+        refresh_lease_expires_at: None,
+        token_revision: 1,
+        creator_bindings: vec![],
+        last_verified_at: Some(h.clock.now_iso()),
+        revision: 1,
+        created_at: h.clock.now_iso(),
+        updated_at: h.clock.now_iso(),
+    };
+    h.store
+        .commit(vec![PersistenceWrite::PutRegistration(
+            RegistrationAuthorizationBinding::ConnectionGrant(rot_conn),
+            WriteCondition::MustNotExist,
+        )])
+        .await
+        .unwrap();
+
+    for (del_id, sec) in [
+        ("del_rot_old", b"wh_old".as_slice()),
+        ("del_rot_new", b"wh_new".as_slice()),
+    ] {
+        let p =
+            format!(r#"{{"deliveryId":"{del_id}","eventType":"video.ready","testMode":false}}"#);
+        let s = hex_encode(&ubeeq_integration_runtime::crypto::sign_hmac_sha256(
+            sec,
+            p.as_bytes(),
+        ));
+        let ack = h
+            .service
+            .ingest_webhook(
+                TargetProviderSlug::Vimeo,
+                p.as_bytes(),
+                &[("x-signature".to_string(), s)].into_iter().collect(),
+                Some("inst_rot"),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ack.status, 202);
+        assert!(ack.body.accepted);
+    }
+}
+
+#[tokio::test]
+async fn reg_16_membership_reversal_overlapping_campaigns_overrides_and_concurrency() {
+    let store = Arc::new(InMemoryPersistenceStore::new());
+    let clock = Arc::new(DeterministicClock::from_rfc3339("2026-12-14T00:00:00Z"));
+    let scope = ScopeKey::new(
+        ProductCode::Ub,
+        TenantId::try_new("t_mem").unwrap(),
+        CellId::try_new("cell-a").unwrap(),
+    );
+    let dest = DestinationId::try_new("show_1").unwrap();
+
+    #[allow(clippy::too_many_arguments)]
+    async fn seed_campaign(
+        store: &InMemoryPersistenceStore,
+        scope: &ScopeKey,
+        dest: &DestinationId,
+        now: &IsoTimestamp,
+        camp: &str,
+        mapping: &str,
+        grant_id: &str,
+        tm: bool,
+        pre: bool,
+        ov: Option<bool>,
+    ) {
+        let writes = vec![
+            PersistenceWrite::PutMembership(
+                MembershipProjection::MembershipState(MembershipStateRecord {
+                    scope: scope.clone(),
+                    campaign_id: camp.to_string(),
+                    member_id: "mem_1".to_string(),
+                    test_mode: tm,
+                    tier_id: "tier_1".to_string(),
+                    active: true,
+                    effective_from: now.clone(),
+                    effective_until: None,
+                    last_provider_revision: 1,
+                    last_event_occurred_at: now.clone(),
+                    revision: 1,
+                }),
+                WriteCondition::MustNotExist,
+            ),
+            PersistenceWrite::PutMembership(
+                MembershipProjection::IdentityLink(ConsentedIdentityLinkRecord {
+                    scope: scope.clone(),
+                    mapping_id: mapping.to_string(),
+                    creator_id: CreatorId::try_new("c1").unwrap(),
+                    source_provider: TargetProviderSlug::Fourthwall,
+                    source_member_id: "mem_1".to_string(),
+                    target_provider: TargetProviderSlug::Transistor,
+                    target_destination_id: dest.clone(),
+                    consent_recorded_at: now.clone(),
+                    consent_actor_id: ActorId::try_new("act_1").unwrap(),
+                    predated_integration: pre,
+                    revoked_at: None,
+                    manual_override: ov.map(|ga| ManualMembershipOverride {
+                        grant_active: ga,
+                        set_by: ActorId::try_new("act_1").unwrap(),
+                        set_at: now.clone(),
+                        reason: "manual".to_string(),
+                    }),
+                    revision: 1,
+                }),
+                WriteCondition::MustNotExist,
+            ),
+            PersistenceWrite::PutMembership(
+                MembershipProjection::DerivedGrant(DerivedGrantRecord {
+                    scope: scope.clone(),
+                    grant_id: grant_id.to_string(),
+                    mapping_id: mapping.to_string(),
+                    source_campaign_id: camp.to_string(),
+                    source_member_id: "mem_1".to_string(),
+                    target_provider: TargetProviderSlug::Transistor,
+                    target_destination_id: dest.clone(),
+                    remote_subscriber_id: "sub_1".to_string(),
+                    test_mode: tm,
+                    active: true,
+                    pre_existing_subscriber: pre,
+                    revoked_by_source_at: None,
+                    revision: 1,
+                }),
+                WriteCondition::MustNotExist,
+            ),
+        ];
+        store.commit(writes).await.unwrap();
+    }
+
+    let now = clock.now_iso();
+    // 1. Overlapping active campaigns: camp_a + camp_b (test_mode=false) + test_mode=true isolation
+    seed_campaign(
+        &store, &scope, &dest, &now, "camp_a", "map_a", "gr_a", false, false, None,
+    )
+    .await;
+    seed_campaign(
+        &store, &scope, &dest, &now, "camp_b", "map_b", "gr_b", false, false, None,
+    )
+    .await;
+    seed_campaign(
+        &store, &scope, &dest, &now, "camp_tm", "map_tm", "gr_tm", true, false, None,
+    )
+    .await;
+
+    let rev_a = apply_membership_reversal(
+        store.as_ref(),
+        clock.as_ref(),
+        &scope,
+        "camp_a",
+        "mem_1",
+        false,
+        10,
+        false,
+        "tier_1",
+    )
+    .await
+    .unwrap();
+    assert!(rev_a.is_empty());
+    let ga_after = store
+        .list_derived_grants_for_source(&scope, "camp_a", "mem_1", false)
+        .await
+        .unwrap();
+    assert!(!ga_after[0].active);
+    let gb_after = store
+        .list_derived_grants_for_source(&scope, "camp_b", "mem_1", false)
+        .await
+        .unwrap();
+    assert!(gb_after[0].active);
+
+    // Cancelling camp_b now emits revocation for (show_1, sub_1), unaffected by active camp_tm (test_mode=true)!
+    let rev_b = apply_membership_reversal(
+        store.as_ref(),
+        clock.as_ref(),
+        &scope,
+        "camp_b",
+        "mem_1",
+        false,
+        10,
+        false,
+        "tier_1",
+    )
+    .await
+    .unwrap();
+    assert_eq!(rev_b.len(), 1);
+    assert_eq!(rev_b[0].destination_id, dest);
+    assert_eq!(rev_b[0].remote_subscriber_id, "sub_1");
+
+    // 2. Active manual_override on another link suppresses revocation even if other campaign state is inactive
+    let store_ov = Arc::new(InMemoryPersistenceStore::new());
+    seed_campaign(
+        &store_ov, &scope, &dest, &now, "camp_x", "map_x", "gr_x", false, false, None,
+    )
+    .await;
+    seed_campaign(
+        &store_ov,
+        &scope,
+        &dest,
+        &now,
+        "camp_y",
+        "map_y",
+        "gr_y",
+        false,
+        false,
+        Some(true),
+    )
+    .await;
+    // Mark camp_y membership state inactive
+    let st_y = store_ov
+        .get_membership_state(&scope, "camp_y", "mem_1", false)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut st_y_inact = st_y.clone();
+    st_y_inact.active = false;
+    st_y_inact.revision += 1;
+    store_ov
+        .commit(vec![PersistenceWrite::PutMembership(
+            MembershipProjection::MembershipState(st_y_inact),
+            WriteCondition::ExactRevision(st_y.revision),
+        )])
+        .await
+        .unwrap();
+    let rev_x = apply_membership_reversal(
+        store_ov.as_ref(),
+        clock.as_ref(),
+        &scope,
+        "camp_x",
+        "mem_1",
+        false,
+        10,
+        false,
+        "tier_1",
+    )
+    .await
+    .unwrap();
+    assert!(rev_x.is_empty());
+
+    // 3. Concurrent ExactRevision fencing with a 2-party async commit barrier
+    struct TwoPartyBarrier {
+        state: std::sync::Mutex<(usize, Vec<std::task::Waker>)>,
+    }
+    impl TwoPartyBarrier {
+        fn new() -> Self {
+            Self {
+                state: std::sync::Mutex::new((0, Vec::new())),
+            }
+        }
+        async fn wait(&self) {
+            let mut entered = false;
+            std::future::poll_fn(|cx| {
+                let mut g = self.state.lock().unwrap();
+                if !entered {
+                    g.0 += 1;
+                    entered = true;
+                }
+                if g.0 >= 2 {
+                    for w in g.1.drain(..) {
+                        w.wake();
+                    }
+                    std::task::Poll::Ready(())
+                } else {
+                    g.1.push(cx.waker().clone());
+                    std::task::Poll::Pending
+                }
+            })
+            .await
+        }
+    }
+    struct YieldingPersistence {
+        inner: Arc<InMemoryPersistenceStore>,
+        barrier: TwoPartyBarrier,
+    }
+    impl HostPersistencePort for YieldingPersistence {
+        fn commit<'a>(
+            &'a self,
+            writes: Vec<PersistenceWrite>,
+        ) -> BoxFuture<'a, Result<(), IntegrationError>> {
+            Box::pin(async move {
+                self.barrier.wait().await;
+                self.inner.commit(writes).await
+            })
+        }
+        fn get_application<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a ApplicationId,
+        ) -> BoxFuture<'a, Result<Option<ApplicationRecord>, IntegrationError>> {
+            self.inner.get_application(s, id)
+        }
+        fn list_applications<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<ApplicationRecord>, IntegrationError>> {
+            self.inner.list_applications(s, c, cur, l)
+        }
+        fn count_bound_connections<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a ApplicationId,
+        ) -> BoxFuture<'a, Result<u64, IntegrationError>> {
+            self.inner.count_bound_connections(s, id)
+        }
+        fn get_oauth_attempt<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a AttemptId,
+        ) -> BoxFuture<'a, Result<Option<ConsentAttemptRecord>, IntegrationError>> {
+            self.inner.get_oauth_attempt(s, id)
+        }
+        fn get_oauth_attempt_by_state_hash<'a>(
+            &'a self,
+            p: TargetProviderSlug,
+            h: &'a str,
+        ) -> BoxFuture<'a, Result<Option<ConsentAttemptRecord>, IntegrationError>> {
+            self.inner.get_oauth_attempt_by_state_hash(p, h)
+        }
+        fn get_connection<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a ConnectionId,
+        ) -> BoxFuture<'a, Result<Option<ConnectionGrantRecord>, IntegrationError>> {
+            self.inner.get_connection(s, id)
+        }
+        fn list_connections<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+            p: Option<TargetProviderSlug>,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<ConnectionGrantRecord>, IntegrationError>> {
+            self.inner.list_connections(s, c, p, cur, l)
+        }
+        fn list_connections_by_installation<'a>(
+            &'a self,
+            p: TargetProviderSlug,
+            i: &'a str,
+            t: bool,
+        ) -> BoxFuture<'a, Result<Vec<ConnectionGrantRecord>, IntegrationError>> {
+            self.inner.list_connections_by_installation(p, i, t)
+        }
+        fn get_inventory<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a InventoryId,
+        ) -> BoxFuture<'a, Result<Option<InventorySnapshotRecord>, IntegrationError>> {
+            self.inner.get_inventory(s, id)
+        }
+        fn list_inventories<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a ConnectionId,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<InventorySnapshotRecord>, IntegrationError>> {
+            self.inner.list_inventories(s, c, cur, l)
+        }
+        fn list_inventory_items<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            i: &'a InventoryId,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<InventoryItemRecord>, IntegrationError>> {
+            self.inner.list_inventory_items(s, i, cur, l)
+        }
+        fn get_source_mapping_by_remote<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+            p: TargetProviderSlug,
+            ro: &'a str,
+            ok: &'a str,
+            ri: &'a str,
+        ) -> BoxFuture<'a, Result<Option<SourceMappingRecord>, IntegrationError>> {
+            self.inner.get_source_mapping_by_remote(s, c, p, ro, ok, ri)
+        }
+        fn get_preview<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a PreviewId,
+        ) -> BoxFuture<'a, Result<Option<PreviewRecord>, IntegrationError>> {
+            self.inner.get_preview(s, id)
+        }
+        fn get_approval<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a ApprovalId,
+        ) -> BoxFuture<'a, Result<Option<BoundApprovalRecord>, IntegrationError>> {
+            self.inner.get_approval(s, id)
+        }
+        fn get_operation_intent<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a OperationId,
+        ) -> BoxFuture<'a, Result<Option<OperationIntentRecord>, IntegrationError>> {
+            self.inner.get_operation_intent(s, id)
+        }
+        fn list_operation_intents<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+            p: Option<TargetProviderSlug>,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<OperationIntentRecord>, IntegrationError>> {
+            self.inner.list_operation_intents(s, c, p, cur, l)
+        }
+        fn get_job<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a JobId,
+        ) -> BoxFuture<'a, Result<Option<AttemptOutboxLease>, IntegrationError>> {
+            self.inner.get_job(s, id)
+        }
+        fn list_jobs<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+            f: JobFilter,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<AttemptOutboxLease>, IntegrationError>> {
+            self.inner.list_jobs(s, c, f, cur, l)
+        }
+        fn list_due_jobs<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            n: &'a str,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Vec<AttemptOutboxLease>, IntegrationError>> {
+            self.inner.list_due_jobs(s, n, l)
+        }
+        fn list_unpublished_outbox<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            o: &'a str,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Vec<OutboxEntry>, IntegrationError>> {
+            self.inner.list_unpublished_outbox(s, o, l)
+        }
+        fn get_receipt<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            id: &'a ReceiptId,
+        ) -> BoxFuture<'a, Result<Option<ReceiptRecord>, IntegrationError>> {
+            self.inner.get_receipt(s, id)
+        }
+        fn get_receipt_by_remote<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            p: TargetProviderSlug,
+            r: &'a str,
+        ) -> BoxFuture<'a, Result<Option<ReceiptRecord>, IntegrationError>> {
+            self.inner.get_receipt_by_remote(s, p, r)
+        }
+        fn get_inbox_event<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            p: TargetProviderSlug,
+            i: &'a str,
+            t: bool,
+            d: &'a str,
+        ) -> BoxFuture<'a, Result<Option<WebhookInboxRecord>, IntegrationError>> {
+            self.inner.get_inbox_event(s, p, i, t, d)
+        }
+        fn list_connection_activity<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a ConnectionId,
+            cur: Option<&'a str>,
+            l: u32,
+        ) -> BoxFuture<'a, Result<Paged<ActivityEventRecord>, IntegrationError>> {
+            self.inner.list_connection_activity(s, c, cur, l)
+        }
+        fn get_membership_link<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            m: &'a str,
+        ) -> BoxFuture<'a, Result<Option<ConsentedIdentityLinkRecord>, IntegrationError>> {
+            self.inner.get_membership_link(s, m)
+        }
+        fn get_membership_state<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a str,
+            m: &'a str,
+            t: bool,
+        ) -> BoxFuture<'a, Result<Option<MembershipStateRecord>, IntegrationError>> {
+            self.inner.get_membership_state(s, c, m, t)
+        }
+        fn list_derived_grants_for_source<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            sc: &'a str,
+            m: &'a str,
+            t: bool,
+        ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>> {
+            self.inner.list_derived_grants_for_source(s, sc, m, t)
+        }
+        fn list_derived_grants_for_target<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            tp: TargetProviderSlug,
+            td: &'a DestinationId,
+            rs: &'a str,
+            t: bool,
+        ) -> BoxFuture<'a, Result<Vec<DerivedGrantRecord>, IntegrationError>> {
+            self.inner.list_derived_grants_for_target(s, tp, td, rs, t)
+        }
+        fn get_idempotency<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+            a: &'a ActorId,
+            r: &'a str,
+            i: &'a str,
+        ) -> BoxFuture<'a, Result<Option<IdempotencyRecord>, IntegrationError>> {
+            self.inner.get_idempotency(s, c, a, r, i)
+        }
+        fn list_account_projections<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            c: &'a CreatorId,
+        ) -> BoxFuture<'a, Result<Vec<IntegrationAccountSummary>, IntegrationError>> {
+            self.inner.list_account_projections(s, c)
+        }
+        fn list_job_projections<'a>(
+            &'a self,
+            s: &'a ScopeKey,
+            i: &'a ConnectionId,
+        ) -> BoxFuture<'a, Result<Vec<IntegrationJobSummary>, IntegrationError>> {
+            self.inner.list_job_projections(s, i)
+        }
+    }
+
+    let store_conc = Arc::new(InMemoryPersistenceStore::new());
+    seed_campaign(
+        &store_conc,
+        &scope,
+        &dest,
+        &now,
+        "camp_1",
+        "map_1",
+        "gr_1",
+        false,
+        false,
+        None,
+    )
+    .await;
+    seed_campaign(
+        &store_conc,
+        &scope,
+        &dest,
+        &now,
+        "camp_2",
+        "map_2",
+        "gr_2",
+        false,
+        false,
+        None,
+    )
+    .await;
+    let yielding = YieldingPersistence {
+        inner: Arc::clone(&store_conc),
+        barrier: TwoPartyBarrier::new(),
+    };
+    let (r_a, r_b) = tokio::join!(
+        apply_membership_reversal(
+            &yielding,
+            clock.as_ref(),
+            &scope,
+            "camp_1",
+            "mem_1",
+            false,
+            10,
+            false,
+            "tier_1"
+        ),
+        apply_membership_reversal(
+            &yielding,
+            clock.as_ref(),
+            &scope,
+            "camp_2",
+            "mem_1",
+            false,
+            10,
+            false,
+            "tier_1"
+        )
+    );
+    assert_ne!(r_a.is_ok(), r_b.is_ok());
+    let loser_camp = if r_a.is_err() {
+        assert_eq!(r_a.unwrap_err().code.as_str(), "STALE_REVISION");
+        "camp_1"
+    } else {
+        assert_eq!(r_b.unwrap_err().code.as_str(), "STALE_REVISION");
+        "camp_2"
+    };
+    let retry_rev = apply_membership_reversal(
+        store_conc.as_ref(),
+        clock.as_ref(),
+        &scope,
+        loser_camp,
+        "mem_1",
+        false,
+        10,
+        false,
+        "tier_1",
+    )
+    .await
+    .unwrap();
+    assert_eq!(retry_rev.len(), 1);
+}
+
+#[tokio::test]
+async fn reg_17_list_view_authority_fail_closed_when_capabilities_empty() {
+    let h = make_harness(TargetProviderSlug::Vimeo);
+    let ctx_revoked = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_rev");
+    let mut auth = default_authority(
+        make_capability(
+            ProductCode::Ub,
+            TargetProviderSlug::Vimeo,
+            false,
+            false,
+            false,
+            false,
+        ),
+        true,
+        true,
+    );
+    auth.actor_allowed_view = false;
+    auth.actor_allowed_manage = false;
+    h.authority.set_actor_authority(
+        ProductCode::Ub,
+        "t1",
+        "act_rev",
+        TargetProviderSlug::Vimeo,
+        auth,
+    );
+
+    // Do NOT call set_capabilities -> caps is empty
+    for err in [
+        h.service
+            .list_connections(&ctx_revoked, None, None, None)
+            .await
+            .unwrap_err(),
+        h.service
+            .list_applications(&ctx_revoked, None, None)
+            .await
+            .unwrap_err(),
+        h.service
+            .list_operations(&ctx_revoked, None, None, None)
+            .await
+            .unwrap_err(),
+        h.service
+            .list_jobs(&ctx_revoked, None, None, None, None, None)
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(err.http_status(), 403);
+        assert_eq!(err.code.as_str(), "AUTHORITY_REVOKED");
+    }
+
+    // Actor with zero authority entries at all -> 403 AUTHORITY_DENIED
+    let ctx_none = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_none");
+    let denied = h
+        .service
+        .list_connections(&ctx_none, None, None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(denied.http_status(), 403);
+    assert_eq!(denied.code.as_str(), "AUTHORITY_DENIED");
+
+    // Actor with actor_allowed_view = true on Mastodon (even with caps empty) -> 200 []
+    let ctx_ok = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_ok");
+    h.authority.set_actor_authority(
+        ProductCode::Ub,
+        "t1",
+        "act_ok",
+        TargetProviderSlug::Mastodon,
+        default_authority(
+            make_capability(
+                ProductCode::Ub,
+                TargetProviderSlug::Mastodon,
+                false,
+                false,
+                false,
+                false,
+            ),
+            true,
+            true,
+        ),
+    );
+    let ok_list = h
+        .service
+        .list_connections(&ctx_ok, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(ok_list.status, 200);
+    assert!(ok_list.body.items.is_empty());
+}
+
+#[tokio::test]
+async fn reg_18_oauth_callback_claim_in_progress_pre_exchange_vs_remote_failure() {
+    let h = make_harness(TargetProviderSlug::Vimeo);
+    let ctx = make_actor_ctx(ProductCode::Ub, "t1", "cell-a", "c1", "act_1");
+    let cap = make_capability(
+        ProductCode::Ub,
+        TargetProviderSlug::Vimeo,
+        false,
+        false,
+        false,
+        false,
+    );
+    h.authority.set_actor_authority(
+        ProductCode::Ub,
+        "t1",
+        "act_1",
+        TargetProviderSlug::Vimeo,
+        default_authority(cap.clone(), true, true),
+    );
+    h.authority.set_capabilities(ProductCode::Ub, vec![cap]);
+
+    // 1. Pre-exchange local failure (revoked app secret) leaves claim_in_progress == false
+    let app = h
+        .service
+        .create_application(
+            &ctx,
+            "idem_r18_app",
+            CreateApplicationRequest {
+                provider: TargetProviderSlug::Vimeo,
+                label: LabelString::try_new("My App").unwrap(),
+                registration_mode: RegistrationMode::CreatorOwnApp,
+                instance_url: None,
+                client_id: NonEmptyString::try_new("cid_1").unwrap(),
+                client_secret: NonEmptyString::try_new("csec_1").unwrap(),
+            },
+        )
+        .await
+        .unwrap()
+        .body;
+    let ch_pre = match h
+        .service
+        .create_connection(
+            &ctx,
+            "idem_r18_conn1",
+            CreateConnectionRequest {
+                provider: TargetProviderSlug::Vimeo,
+                registration_mode: RegistrationMode::CreatorOwnApp,
+                application_id: Some(app.id.clone()),
+                instance_url: None,
+                requested_scopes: vec!["write".to_string()],
+                return_path: LocalReturnPath::try_new("/studio").unwrap(),
+                credential_secret: None,
+            },
+        )
+        .await
+        .unwrap()
+        .body
+    {
+        CreateConnectionOutcome::Challenge202(c) => c,
+        _ => panic!("202"),
+    };
+    let state_pre = extract_state_param(&ch_pre.authorization_url);
+    let app_rec = h
+        .store
+        .get_application(&ctx.scope, &app.id)
+        .await
+        .unwrap()
+        .unwrap();
+    h.secrets
+        .revoke_secret(&ctx.scope, &app_rec.secret_ref)
+        .await
+        .unwrap();
+
+    let pre_err = h
+        .service
+        .handle_oauth_callback(
+            TargetProviderSlug::Vimeo,
+            OAuthCallbackInput {
+                state: state_pre.clone(),
+                code: Some("code_pre".to_string()),
+                oauth_verifier: None,
+                error: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(pre_err.code.as_str(), "SECRET_REVOKED");
+    assert_eq!(h.mock_provider.exchange_calls(), 0);
+    let att_after_pre = h
+        .store
+        .get_oauth_attempt(&ctx.scope, &ch_pre.attempt_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!att_after_pre.claim_in_progress);
+
+    // Restore app secret by rotating via a fresh secret ref on ApplicationRecord
+    let new_app_ref = h
+        .secrets
+        .put_secret(
+            &ctx.scope,
+            app.id.as_str(),
+            "app_cred",
+            &serde_json::to_vec(&SecretPayload {
+                client_id: Some("cid_1".to_string()),
+                client_secret: Some("csec_2".to_string()),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut app_rec2 = app_rec.clone();
+    app_rec2.secret_ref = new_app_ref;
+    app_rec2.revision += 1;
+    h.store
+        .commit(vec![PersistenceWrite::PutRegistration(
+            RegistrationAuthorizationBinding::Application(app_rec2),
+            WriteCondition::ExactRevision(app_rec.revision),
+        )])
+        .await
+        .unwrap();
+
+    let ok_after_pre = h
+        .service
+        .handle_oauth_callback(
+            TargetProviderSlug::Vimeo,
+            OAuthCallbackInput {
+                state: state_pre,
+                code: Some("code_pre".to_string()),
+                oauth_verifier: None,
+                error: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_after_pre.status, 303);
+    assert_eq!(h.mock_provider.exchange_calls(), 1);
+
+    // 2. Remote exchange_callback failure locks claim_in_progress == true (anti-replay)
+    let ch_rem = match h
+        .service
+        .create_connection(
+            &ctx,
+            "idem_r18_conn2",
+            CreateConnectionRequest {
+                provider: TargetProviderSlug::Vimeo,
+                registration_mode: RegistrationMode::ManagedUbeeqApp,
+                application_id: None,
+                instance_url: None,
+                requested_scopes: vec!["write".to_string()],
+                return_path: LocalReturnPath::try_new("/studio").unwrap(),
+                credential_secret: None,
+            },
+        )
+        .await
+        .unwrap()
+        .body
+    {
+        CreateConnectionOutcome::Challenge202(c) => c,
+        _ => panic!("202"),
+    };
+    let state_rem = extract_state_param(&ch_rem.authorization_url);
+    h.mock_provider.state.lock().unwrap().next_exchange_error =
+        Some(IntegrationError::service_unavailable(
+            "TRANSIENT_UPSTREAM",
+            "Provider 503",
+            RequestId::try_new("req_up").unwrap(),
+        ));
+    let rem_err = h
+        .service
+        .handle_oauth_callback(
+            TargetProviderSlug::Vimeo,
+            OAuthCallbackInput {
+                state: state_rem.clone(),
+                code: Some("code_rem".to_string()),
+                oauth_verifier: None,
+                error: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(rem_err.http_status(), 503);
+    assert_eq!(h.mock_provider.exchange_calls(), 2);
+
+    let att_after_rem = h
+        .store
+        .get_oauth_attempt(&ctx.scope, &ch_rem.attempt_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(att_after_rem.claim_in_progress);
+
+    let replay_err = h
+        .service
+        .handle_oauth_callback(
+            TargetProviderSlug::Vimeo,
+            OAuthCallbackInput {
+                state: state_rem,
+                code: Some("code_rem".to_string()),
+                oauth_verifier: None,
+                error: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(replay_err.http_status(), 409);
+    assert_eq!(replay_err.code.as_str(), "OAUTH_STATE_ALREADY_USED");
+    assert_eq!(replay_err.next_action.as_deref(), Some("restart_connect"));
+    assert_eq!(h.mock_provider.exchange_calls(), 2);
 }

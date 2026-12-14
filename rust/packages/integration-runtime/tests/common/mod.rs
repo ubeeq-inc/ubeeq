@@ -29,9 +29,13 @@ pub struct ScriptedProviderState {
     pub reconcile_calls: usize,
     pub snapshot_calls: usize,
     pub import_calls: usize,
+    pub exchange_calls: usize,
     pub imported_items: Vec<InventoryItemId>,
     pub captured_instance_urls: Vec<Option<String>>,
+    pub captured_snapshot_cursors: Vec<Option<String>>,
+    pub captured_execute_checkpoints: Vec<Option<StepCheckpoint>>,
     pub next_exchange_grant: Option<EstablishedGrant>,
+    pub next_exchange_error: Option<IntegrationError>,
     pub next_refresh_grant: Option<RefreshedGrant>,
     pub next_hint_only: bool,
     pub strict_secret: bool,
@@ -141,6 +145,10 @@ impl ScriptedProvider {
     pub fn imported_items(&self) -> Vec<InventoryItemId> {
         self.state.lock().unwrap().imported_items.clone()
     }
+
+    pub fn exchange_calls(&self) -> usize {
+        self.state.lock().unwrap().exchange_calls
+    }
 }
 
 impl IntegrationProvider for ScriptedProvider {
@@ -187,7 +195,11 @@ impl ConnectionAdapter for ScriptedProvider {
     ) -> BoxFuture<'a, Result<EstablishedGrant, IntegrationError>> {
         Box::pin(async move {
             let mut guard = self.state.lock().unwrap();
+            guard.exchange_calls += 1;
             guard.captured_instance_urls.push(ctx.instance_url.clone());
+            if let Some(err) = guard.next_exchange_error.take() {
+                return Err(err);
+            }
             Ok(guard
                 .next_exchange_grant
                 .clone()
@@ -307,11 +319,12 @@ impl PublicationAdapter for ScriptedProvider {
         &'a self,
         _ctx: &'a AuthorizedStepContext<'a>,
         _op: &'a TaggedOperationRequest,
-        _checkpoint: Option<&'a StepCheckpoint>,
+        checkpoint: Option<&'a StepCheckpoint>,
     ) -> BoxFuture<'a, StepOutcome> {
         Box::pin(async move {
             let mut guard = self.state.lock().unwrap();
             guard.execute_calls += 1;
+            guard.captured_execute_checkpoints.push(checkpoint.cloned());
             if !guard.next_execute_outcomes.is_empty() {
                 guard.next_execute_outcomes.remove(0)
             } else {
@@ -363,11 +376,12 @@ impl InventoryAdapter for ScriptedProvider {
     fn snapshot_page<'a>(
         &'a self,
         _ctx: &'a AuthorizedStepContext<'a>,
-        _req: &'a InventoryPageRequest,
+        req: &'a InventoryPageRequest,
     ) -> BoxFuture<'a, Result<InventorySnapshotPage, IntegrationError>> {
         Box::pin(async move {
             let mut guard = self.state.lock().unwrap();
             guard.snapshot_calls += 1;
+            guard.captured_snapshot_cursors.push(req.cursor.clone());
             if !guard.next_snapshot_pages.is_empty() {
                 Ok(guard.next_snapshot_pages.remove(0))
             } else {

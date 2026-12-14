@@ -314,6 +314,46 @@ impl IsoTimestamp {
         Ok(Self(value))
     }
 
+    fn parse_two_digits(a: u8, b: u8) -> Option<u8> {
+        if a.is_ascii_digit() && b.is_ascii_digit() {
+            Some((a - b'0') * 10 + (b - b'0'))
+        } else {
+            None
+        }
+    }
+
+    fn parse_four_digits(bytes: &[u8]) -> Option<u16> {
+        if bytes.len() == 4 && bytes.iter().all(u8::is_ascii_digit) {
+            Some(
+                u16::from(bytes[0] - b'0') * 1000
+                    + u16::from(bytes[1] - b'0') * 100
+                    + u16::from(bytes[2] - b'0') * 10
+                    + u16::from(bytes[3] - b'0'),
+            )
+        } else {
+            None
+        }
+    }
+
+    fn is_leap_year(year: u16) -> bool {
+        (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
+    }
+
+    fn days_in_month(year: u16, month: u8) -> u8 {
+        match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 => {
+                if Self::is_leap_year(year) {
+                    29
+                } else {
+                    28
+                }
+            }
+            _ => 0,
+        }
+    }
+
     fn is_valid_rfc3339(value: &str) -> bool {
         if !value.is_ascii() || value.trim() != value {
             return false;
@@ -322,18 +362,41 @@ impl IsoTimestamp {
         if bytes.len() < 20 {
             return false;
         }
-        let date_time_ok = bytes[0..4].iter().all(u8::is_ascii_digit)
-            && bytes[4] == b'-'
-            && bytes[5..7].iter().all(u8::is_ascii_digit)
-            && bytes[7] == b'-'
-            && bytes[8..10].iter().all(u8::is_ascii_digit)
-            && (bytes[10] == b'T' || bytes[10] == b't')
-            && bytes[11..13].iter().all(u8::is_ascii_digit)
-            && bytes[13] == b':'
-            && bytes[14..16].iter().all(u8::is_ascii_digit)
-            && bytes[16] == b':'
-            && bytes[17..19].iter().all(u8::is_ascii_digit);
-        if !date_time_ok {
+        if bytes[4] != b'-'
+            || bytes[7] != b'-'
+            || (bytes[10] != b'T' && bytes[10] != b't')
+            || bytes[13] != b':'
+            || bytes[16] != b':'
+        {
+            return false;
+        }
+
+        let Some(year) = Self::parse_four_digits(&bytes[0..4]) else {
+            return false;
+        };
+        let Some(month) = Self::parse_two_digits(bytes[5], bytes[6]) else {
+            return false;
+        };
+        let Some(day) = Self::parse_two_digits(bytes[8], bytes[9]) else {
+            return false;
+        };
+        let Some(hour) = Self::parse_two_digits(bytes[11], bytes[12]) else {
+            return false;
+        };
+        let Some(minute) = Self::parse_two_digits(bytes[14], bytes[15]) else {
+            return false;
+        };
+        let Some(second) = Self::parse_two_digits(bytes[17], bytes[18]) else {
+            return false;
+        };
+
+        if !(1..=12).contains(&month)
+            || day == 0
+            || day > Self::days_in_month(year, month)
+            || hour > 23
+            || minute > 59
+            || second > 59
+        {
             return false;
         }
 
@@ -349,10 +412,13 @@ impl IsoTimestamp {
         match rest {
             [b'Z'] | [b'z'] => true,
             [b'+' | b'-', h1, h2, b':', m1, m2] => {
-                h1.is_ascii_digit()
-                    && h2.is_ascii_digit()
-                    && m1.is_ascii_digit()
-                    && m2.is_ascii_digit()
+                let Some(off_h) = Self::parse_two_digits(*h1, *h2) else {
+                    return false;
+                };
+                let Some(off_m) = Self::parse_two_digits(*m1, *m2) else {
+                    return false;
+                };
+                off_h <= 23 && off_m <= 59
             }
             _ => false,
         }

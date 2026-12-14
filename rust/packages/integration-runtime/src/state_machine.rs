@@ -4,17 +4,20 @@ use ubeeq_integration_contracts::{
     StepOutcome,
 };
 
-/// Returns whether a direct state transition `(from -> to)` is legal in the 14-state machine.
+/// Returns whether a direct control/claim state transition `(from -> to)` is legal via `transition_job_state`.
 ///
-/// Critically: `Uncertain` NEVER transitions directly to `Queued`, `RetryWait`, or `Running`
-/// via generic retry; it can only leave `Uncertain` through explicit reconciliation (`ReconcileJob`).
+/// Critically:
+/// - `(Running, Queued)` is ALWAYS illegal here so no control-plane path (`retry_job`) can re-queue a `Running` job.
+///   Worker step checkpointing (`ContinueWithCheckpoint`) uses `apply_step_outcome` for `Running -> Queued`.
+/// - `Uncertain` NEVER transitions directly to `Queued`, `RetryWait`, or `Running` via generic retry;
+///   it leaves `Uncertain` strictly through `apply_reconcile_outcome`.
 pub const fn is_legal_transition(from: JobState, to: JobState) -> bool {
     use JobState::*;
     match (from, to) {
         (Prepared, AwaitingApproval | Scheduled | Queued | Cancelled | Failed) => true,
         (AwaitingApproval, Scheduled | Queued | Cancelled | Failed) => true,
-        (Scheduled, Queued | Cancelled | RequiresAction | Failed) => true,
-        (Queued, Running | Cancelled | RequiresAction | Failed) => true,
+        (Scheduled, Queued | Cancelled | RequiresAction | Uncertain | Verifying | Failed) => true,
+        (Queued, Running | Cancelled | RequiresAction | Uncertain | Verifying | Failed) => true,
         (
             Running,
             Verifying | Succeeded | HandedOff | RetryWait | RequiresAction | Uncertain
@@ -23,8 +26,11 @@ pub const fn is_legal_transition(from: JobState, to: JobState) -> bool {
         (Verifying, Succeeded | HandedOff | RetryWait | Uncertain | RequiresAction | Failed) => {
             true
         }
-        (RetryWait, Running | Queued | Cancelled | RequiresAction | Failed) => true,
-        (RequiresAction, Queued | Cancelled | Failed) => true,
+        (
+            RetryWait,
+            Running | Queued | Cancelled | RequiresAction | Uncertain | Verifying | Failed,
+        ) => true,
+        (RequiresAction, Queued | Cancelled | Uncertain | Verifying | Failed) => true,
         (CancelRequested, Cancelled | Succeeded | HandedOff | Verifying | Uncertain | Failed) => {
             true
         }
@@ -86,6 +92,11 @@ pub struct OutcomeTransitionResult {
 
 /// Maps an adapter `StepOutcome` during `Running` (or `CancelRequested`) execution to the
 /// next `JobState` and `RemoteState`.
+///
+/// Note: `ContinueWithCheckpoint` transitions `Running -> Queued` and sets
+/// `clear_unreconciled_attempt: true` when `!cancel_requested`, because the step completed
+/// cleanly at an explicit checkpoint (next tick will persist a fresh idempotency key and
+/// `has_unreconciled_submission_attempt = true` before invoking `execute_step`).
 pub fn apply_step_outcome(
     job: &AttemptOutboxLease,
     outcome: &StepOutcome,
@@ -125,7 +136,7 @@ pub fn apply_step_outcome(
                     new_state: JobState::Queued,
                     new_remote_state: job.remote_state,
                     next_due_after_seconds: *next_due_after_seconds,
-                    clear_unreconciled_attempt: false,
+                    clear_unreconciled_attempt: true,
                 }
             }
         }
@@ -196,7 +207,9 @@ pub fn apply_step_outcome(
     }
 }
 
-/// Resolves `Uncertain` (or `CancelRequested`) strictly from `reconcile_step`.
+/// Resolves `Uncertain`, `Verifying`, `CancelRequested`, or unreconciled/receipted `RequiresAction`
+/// strictly from `reconcile_step`. Note that `Verifying` self-loop polling on `RetryAfter`,
+/// `ContinueWithCheckpoint`, or `UncertainOutcome` is preserved by the caller.
 pub fn apply_reconcile_outcome(
     was_cancel_requested: bool,
     outcome: &StepOutcome,
