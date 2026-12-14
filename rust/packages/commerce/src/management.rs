@@ -65,35 +65,7 @@ impl<'a> Manager<'a> {
                 return Err(Error::InvalidRecord);
             }
             ids.insert(id.as_str());
-            let mut status = json!({});
-            for key in [
-                "id",
-                "deploymentId",
-                "ownerId",
-                "environment",
-                "label",
-                "webhookId",
-                "webhookUrl",
-                "state",
-                "acceptsCheckouts",
-                "lastError",
-                "lastVerifiedPaymentAt",
-                "merchantId",
-                "drainingUntil",
-            ] {
-                if let Some(v) = c.get(key) {
-                    status[key] = v.clone();
-                }
-            }
-            let client = string(&c["clientId"])?;
-            let suffix = client
-                .chars()
-                .skip(client.chars().count().saturating_sub(4))
-                .collect::<String>();
-            status["maskedClientId"] = json!(format!("••••{suffix}"));
-            status["credentialCleanupPending"] =
-                json!(!array(&c["retiredCredentialReferences"])?.is_empty());
-            statuses.push(status);
+            statuses.push(connections::status(c)?);
         }
         let mut events = vec![];
         for a in array(audits)? {
@@ -193,3 +165,5 @@ pub mod publication;
 pub mod assets;
 
 pub mod support;
+
+pub mod connections;

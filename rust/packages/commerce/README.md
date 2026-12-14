@@ -549,3 +549,13 @@ transaction. Revoke its credential, then call `Setup::removed`. Periodically
 retry `Setup::cleanup` for expired or consumed sessions. The optional
 `consumedAt` field prevents replay during cleanup. Hosts matching `Ephemeral`
 exhaustively must handle the new `DiscordSetup` case.
+
+### PayPal connection management
+
+Hold the creator and environment lease across reservation, provider work and
+completion. Commit only successful decisions. Recheck creator permissions on
+each interactive write. Store secrets in a private vault and return only the
+receipt's public status. Complete against the original receipt so late replies
+cannot overwrite newer configuration. Retry retired credential deletion before
+acknowledging removal. Maintenance rechecks migration deadlines and unresolved
+subscriptions under the same lease.

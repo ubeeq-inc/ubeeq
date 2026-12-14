@@ -78,6 +78,7 @@ pub(super) fn server(mut steps: Vec<(String, u16, Value)>) -> (String, thread::J
                 assert!(start.elapsed() < Duration::from_secs(5), "missing {path}");
                 thread::sleep(Duration::from_millis(1));
             };
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();

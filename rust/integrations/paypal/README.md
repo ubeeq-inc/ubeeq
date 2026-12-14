@@ -49,3 +49,11 @@ terms and subscription identity with independent reads. An unidentified
 subscription seller requires an uncaptured verification order. Each step
 reuses its original request ID. The caller must enforce the retry window
 and validate the approval URL before publication.
+
+### Webhook registration
+
+Use registration::Registration with a deployment-configured HTTPS callback.
+Supply a lease check before each mutation. After an ambiguous create, repeat
+ensure to discover an existing exact callback. Duplicate matches require review.
+Removal leaves other callback URLs untouched. Keep credentials and access tokens
+out of logs and public responses.
