@@ -194,3 +194,66 @@ pub fn issue_local_session(
         URL_SAFE_NO_PAD.encode(hmac::sign(&key, bytes).as_ref())
     })
 }
+
+use session::credentials::{PasswordAuthority, Passwords, RateKeys};
+
+/// Scoped local password API. Supply the same keys and rate names as the
+/// rest of the deployment. Use a distinct SDK connection for authority.
+pub struct PasswordAccounts<'a, A> {
+    pub db: &'a mut Connection,
+    pub deployment: &'a str,
+    pub keys: SessionKeys<'a>,
+    pub authority: &'a mut A,
+    pub config: &'a Config<'a>,
+    pub rates: RateKeys<'a>,
+}
+
+impl<A: PasswordAuthority> PasswordAccounts<'_, A> {
+    pub fn sign_in(
+        self,
+        address: &str,
+        password: &str,
+        clock: impl Fn() -> OffsetDateTime,
+    ) -> Result<Value> {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use ring::hmac;
+        if self.keys.token.encode_utf16().count() < 32 {
+            return Err(Error::AccountUnavailable);
+        }
+        let key = hmac::Key::new(hmac::HMAC_SHA256, self.keys.token.as_bytes());
+        let mut store = Store {
+            db: self.db,
+            deployment: self.deployment,
+            cipher: Cipher::new(self.keys.encryption)?,
+        };
+        Passwords {
+            repo: &mut store,
+            authority: self.authority,
+            config: self.config,
+            rates: self.rates,
+        }
+        .sign_in(address, password, clock, |bytes| {
+            URL_SAFE_NO_PAD.encode(hmac::sign(&key, bytes).as_ref())
+        })
+    }
+    pub fn update(
+        self,
+        credential: &str,
+        previous: Option<&str>,
+        next: &str,
+        clock: impl Fn() -> OffsetDateTime,
+    ) -> Result<Value> {
+        let mut store = Store {
+            db: self.db,
+            deployment: self.deployment,
+            cipher: Cipher::new(self.keys.encryption)?,
+        };
+        Passwords {
+            repo: &mut store,
+            authority: self.authority,
+            config: self.config,
+            rates: self.rates,
+        }
+        .update(credential, previous, next, clock)
+    }
+}

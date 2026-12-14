@@ -3,6 +3,7 @@ import { LocalSqliteDatabase, LocalIdentityAdapter, SqliteCommerceStore } from "
 import { createCustomerAccounts } from "../../../../packages/commerce-runtime/dist/index.js";
 import { CommerceService } from "../../../../packages/commerce/dist/index.js";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
 const [directory,kind]=process.argv.slice(2);
@@ -21,14 +22,7 @@ if (kind==="inspect") {
   const identity=new LocalIdentityAdapter(local);
   const provider=identity.customerAccounts;
   const email="reader@example.invalid";
-  const {userId}=await provider.provisionVerifiedEmail(email);
-  const first=randomUUID(), second=randomUUID();
-  const initial=await provider.setInitialPassword(userId,first);
-  const prior=await identity.authenticate({email,password:first});
-  const effect=kind==="change"?await provider.changePassword(userId,first,second):initial;
-  const sdk=await identity.authenticate({email,password:kind==="change"?second:first});
-  const profile={userId,username:"reader",status:"active"};
-  async function fixture(path,reference){
+  function runtime(path,profile) {
     const store=new SqliteCommerceStore("tenant",path,key);
     const service=new CommerceService({store,tokenKey:key,publicBaseUrl:"http://localhost"});
     const accounts=createCustomerAccounts({
@@ -38,31 +32,56 @@ if (kind==="inspect") {
       createUserProfileIfAbsent:async()=>profile,
       passwordAuthority:async(_,accept)=>accept(),
     },{store,service});
-    const subject=await accounts.commerceSubjectForAuth({id:userId});
-    const {token}=await service.issueAccountSession(subject,userId);
-    const {token:other}=await service.issueAccountSession(subject,userId);
-    await store.transaction(tx=>{
-      const row=tx.list("memberAccount")[0];
-      row.passwordSetupRequired=kind==="initial";
-      row.customerAccountLifecycle.password={
-        id:effect.operationId,userId,kind,sessionId:token.split(".")[0],
-        startedAt:effect.appliedAt,phase:kind==="change"?"unknown":"prepared",
-      };
-      tx.put("memberAccount",row);
-    });
-    const result=reference?{auth:await accounts.resolveAuth(token),state:await inspect(store)}:{token,other};
-    store.close();
-    return result;
+    return {store,service,accounts};
   }
-  const data=await fixture(file,false);
-  const reference=await fixture(":memory:",true);
-  console.log(JSON.stringify({...data,reference,profile,sdk:sdk.token,prior:prior.token}));
-  local.close();
+  if (kind==="verify") {
+    const password=readFileSync(0,"utf8");
+    const user=await provider.findByEmail(email);
+    const {store,accounts}=runtime(file,{userId:user.userId,username:"reader",status:"active"});
+    const result=await accounts.passwordSignIn(email,password);
+    const auth=await accounts.resolveAuth(result.token);
+    if (auth?.id!==user.userId) throw Error("unexpected authenticated identity");
+    store.close();
+    local.close();
+    console.log(JSON.stringify({accepted:!!result}));
+    process.exitCode=result?0:1;
+  } else {
+    const {userId}=await provider.provisionVerifiedEmail(email);
+    const first=randomUUID(), second=randomUUID();
+    const fresh=kind==="fresh";
+    const initial=fresh?undefined:await provider.setInitialPassword(userId,first);
+    const prior=fresh?undefined:await identity.authenticate({email,password:first});
+    const effect=kind==="change"?await provider.changePassword(userId,first,second):initial;
+    const sdk=fresh?undefined:await identity.authenticate({email,password:kind==="change"?second:first});
+    const profile={userId,username:"reader",status:"active"};
+    async function fixture(path,reference){
+      const {store,service,accounts}=runtime(path,profile);
+      const subject=await accounts.commerceSubjectForAuth({id:userId});
+      const {token}=await service.issueAccountSession(subject,userId);
+      const {token:other}=await service.issueAccountSession(subject,userId);
+      await store.transaction(tx=>{
+        const row=tx.list("memberAccount")[0];
+        row.passwordSetupRequired=fresh||kind==="initial";
+        if (!fresh) row.customerAccountLifecycle.password={
+          id:effect.operationId,userId,kind,sessionId:token.split(".")[0],
+          startedAt:effect.appliedAt,phase:kind==="change"?"unknown":"prepared",
+        };
+        tx.put("memberAccount",row);
+      });
+      const result=reference?{auth:await accounts.resolveAuth(token),state:await inspect(store)}:{token,other};
+      store.close();
+      return result;
+    }
+    const data=await fixture(file,false);
+    const reference=await fixture(":memory:",true);
+    console.log(JSON.stringify({...data,reference,profile,sdk:sdk?.token,prior:prior?.token,first}));
+    local.close();
+  }
 }
 async function inspect(store){
   return store.transaction(tx=>{
     const member=tx.list("memberAccount")[0];
-    const {phase,effect}=member.customerAccountLifecycle.password;
+    const {phase,effect}=member.customerAccountLifecycle.password??{};
     return {phase,effect,setup:member.passwordSetupRequired,sessions:tx.list("session").length};
   });
 }

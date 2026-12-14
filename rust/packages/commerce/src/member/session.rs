@@ -1,5 +1,6 @@
 //! Authenticate existing Commerce sessions without provisioning users.
 use super::*;
+pub mod credentials;
 mod password;
 /// Unsupported is only for providers without a receipt lookup.
 pub enum Receipt {
@@ -201,15 +202,7 @@ where
     let Some(mut before) = repo.transaction(|tx| snapshot(tx, config, credential, clock()))? else {
         return Ok(None);
     };
-    let (_, setup) = identity_state(authority, config, &before.2)?;
-    let mutation = &before.2["customerAccountLifecycle"]["password"];
-    if (!mutation.is_null() && !password::settled(mutation))
-        || (before.2["passwordSetupRequired"] == true && !setup)
-    {
-        before.2 = password::recover(repo, authority, config, &before.2, setup, &clock)?;
-    } else if before.2["passwordSetupRequired"] != setup {
-        return Err(Error::PasswordRecoveryRequired);
-    }
+    before.2 = refresh(repo, authority, config, before.2, &clock)?;
     let member = &before.2;
     check_profile(authority, string(&member["userId"])?)?;
     let subject = verified(authority, config, member)?;
@@ -348,4 +341,26 @@ fn create_session(
     );
     tx.insert("session", &row, None)?;
     Ok(json!({"token":format!("{id}.{secret}"), "expiresAt":expires}))
+}
+
+fn refresh<R: Repository>(
+    repo: &mut R,
+    authority: &mut impl SessionAuthority,
+    config: &Config<'_>,
+    mut member: V,
+    clock: &impl Fn() -> OffsetDateTime,
+) -> Result<V>
+where
+    for<'a> R::Tx<'a>: Revocation,
+{
+    let (_, setup) = identity_state(authority, config, &member)?;
+    let mutation = &member["customerAccountLifecycle"]["password"];
+    if (!mutation.is_null() && !password::settled(mutation))
+        || (member["passwordSetupRequired"] == true && !setup)
+    {
+        member = password::recover(repo, authority, config, &member, setup, clock)?;
+    } else if member["passwordSetupRequired"] != setup {
+        return Err(Error::PasswordRecoveryRequired);
+    }
+    Ok(member)
 }
