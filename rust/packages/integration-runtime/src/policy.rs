@@ -322,7 +322,7 @@ pub fn evaluate_execution_authority(
         }
         if let Some(w) = work {
             let vis = op.explicit_visibility().unwrap_or(VisibilityLevel::Private);
-            evaluate_nightframe_policy(w, capability, vis, request_id)?;
+            evaluate_nf_adult_assurance_policy(w, capability, vis, request_id)?;
         }
     }
 
@@ -331,7 +331,7 @@ pub fn evaluate_execution_authority(
     {
         let digest = preview_digest.unwrap_or("");
         let vis = op.explicit_visibility().unwrap_or(VisibilityLevel::Private);
-        evaluate_brightpush_policy(
+        evaluate_bp_brand_safety_policy(
             w,
             approval,
             digest,
@@ -371,7 +371,7 @@ pub fn evaluate_execution_authority(
 }
 
 /// Product B (`ProductCode::Nf`) 5-stage fail-closed adult assurance & no-discovery gate.
-pub fn evaluate_nightframe_policy(
+pub fn evaluate_nf_adult_assurance_policy(
     work: &WorkAuthoritySnapshot,
     capability: &ProviderCapabilitySummary,
     _audience: VisibilityLevel,
@@ -436,7 +436,7 @@ pub fn evaluate_nightframe_policy(
 }
 
 /// Product C (`ProductCode::Bp`) 5-stage brand-safety & bound organization approval gate.
-pub fn evaluate_brightpush_policy(
+pub fn evaluate_bp_brand_safety_policy(
     work: &WorkAuthoritySnapshot,
     approval: Option<&BoundApprovalRecord>,
     preview_digest: &str,

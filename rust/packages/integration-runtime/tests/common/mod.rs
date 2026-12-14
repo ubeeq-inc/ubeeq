@@ -23,11 +23,18 @@ pub struct TestHarness {
 pub struct ScriptedProviderState {
     pub next_execute_outcomes: Vec<StepOutcome>,
     pub next_reconcile_outcomes: Vec<StepOutcome>,
+    pub next_snapshot_pages: Vec<InventorySnapshotPage>,
+    pub next_import_outcomes: Vec<StepOutcome>,
     pub execute_calls: usize,
     pub reconcile_calls: usize,
+    pub snapshot_calls: usize,
+    pub import_calls: usize,
+    pub imported_items: Vec<InventoryItemId>,
+    pub captured_instance_urls: Vec<Option<String>>,
     pub next_exchange_grant: Option<EstablishedGrant>,
     pub next_refresh_grant: Option<RefreshedGrant>,
     pub next_hint_only: bool,
+    pub strict_secret: bool,
     pub webhook_secret: Vec<u8>,
 }
 
@@ -114,6 +121,26 @@ impl ScriptedProvider {
     pub fn reconcile_calls(&self) -> usize {
         self.state.lock().unwrap().reconcile_calls
     }
+
+    pub fn push_snapshot_page(&self, page: InventorySnapshotPage) {
+        self.state.lock().unwrap().next_snapshot_pages.push(page);
+    }
+
+    pub fn push_import_outcome(&self, outcome: StepOutcome) {
+        self.state
+            .lock()
+            .unwrap()
+            .next_import_outcomes
+            .push(outcome);
+    }
+
+    pub fn import_calls(&self) -> usize {
+        self.state.lock().unwrap().import_calls
+    }
+
+    pub fn imported_items(&self) -> Vec<InventoryItemId> {
+        self.state.lock().unwrap().imported_items.clone()
+    }
 }
 
 impl IntegrationProvider for ScriptedProvider {
@@ -121,6 +148,9 @@ impl IntegrationProvider for ScriptedProvider {
         &self.descriptor
     }
     fn connection(&self) -> Option<&dyn ConnectionAdapter> {
+        Some(self)
+    }
+    fn inventory(&self) -> Option<&dyn InventoryAdapter> {
         Some(self)
     }
     fn publication(&self) -> Option<&dyn PublicationAdapter> {
@@ -152,11 +182,12 @@ impl ConnectionAdapter for ScriptedProvider {
 
     fn exchange_callback<'a>(
         &'a self,
-        _ctx: &'a ConnectionSetupContext<'a>,
+        ctx: &'a ConnectionSetupContext<'a>,
         _req: &'a CallbackExchangeInput,
     ) -> BoxFuture<'a, Result<EstablishedGrant, IntegrationError>> {
         Box::pin(async move {
-            let guard = self.state.lock().unwrap();
+            let mut guard = self.state.lock().unwrap();
+            guard.captured_instance_urls.push(ctx.instance_url.clone());
             Ok(guard
                 .next_exchange_grant
                 .clone()
@@ -328,6 +359,101 @@ impl PublicationAdapter for ScriptedProvider {
     }
 }
 
+impl InventoryAdapter for ScriptedProvider {
+    fn snapshot_page<'a>(
+        &'a self,
+        _ctx: &'a AuthorizedStepContext<'a>,
+        _req: &'a InventoryPageRequest,
+    ) -> BoxFuture<'a, Result<InventorySnapshotPage, IntegrationError>> {
+        Box::pin(async move {
+            let mut guard = self.state.lock().unwrap();
+            guard.snapshot_calls += 1;
+            if !guard.next_snapshot_pages.is_empty() {
+                Ok(guard.next_snapshot_pages.remove(0))
+            } else {
+                Ok(InventorySnapshotPage {
+                    items: vec![DiscoveredInventoryItem {
+                        remote_id: "rem_photo_1".to_string(),
+                        remote_owner: "owner_1".to_string(),
+                        object_kind: "photo".to_string(),
+                        parent_remote_id: None,
+                        title: "Photo 1".to_string(),
+                        remote_revision: "rev_1".to_string(),
+                        suggested_import_mode: ImportMode::ApprovedSourceCopy,
+                        tombstoned: false,
+                        metadata: [("mimeType".to_string(), serde_json::json!("image/png"))]
+                            .into_iter()
+                            .collect(),
+                    }],
+                    next_cursor: None,
+                    watermark_at: None,
+                })
+            }
+        })
+    }
+
+    fn import_item<'a>(
+        &'a self,
+        _ctx: &'a AuthorizedStepContext<'a>,
+        item: &'a ImportItemSelection,
+        mode: ImportMode,
+        media_sink: &'a mut dyn QuarantineMediaSink,
+    ) -> BoxFuture<'a, StepOutcome> {
+        Box::pin(async move {
+            let scripted = {
+                let mut guard = self.state.lock().unwrap();
+                guard.import_calls += 1;
+                guard.imported_items.push(item.item_id.clone());
+                if !guard.next_import_outcomes.is_empty() {
+                    Some(guard.next_import_outcomes.remove(0))
+                } else {
+                    None
+                }
+            };
+            if let Some(outcome) = scripted {
+                return outcome;
+            }
+            let mut provenance = BTreeMap::new();
+            if mode == ImportMode::ApprovedSourceCopy {
+                let bytes = format!("imported:{}", item.item_id.as_str()).into_bytes();
+                let sha = ubeeq_integration_runtime::crypto::sha256_hex(&bytes);
+                if let Err(err) = media_sink.write_chunk(&bytes).await {
+                    return StepOutcome::TerminalFailure {
+                        error: err,
+                        observed_remote_state: None,
+                    };
+                }
+                match media_sink.finalize_quarantine("image/png").await {
+                    Ok(qref) => {
+                        provenance.insert("quarantineRef".to_string(), serde_json::json!(qref));
+                        provenance.insert("sha256".to_string(), serde_json::json!(sha));
+                        provenance.insert("sizeBytes".to_string(), serde_json::json!(bytes.len()));
+                        provenance.insert("mimeType".to_string(), serde_json::json!("image/png"));
+                        provenance.insert("scanStatus".to_string(), serde_json::json!("clean"));
+                    }
+                    Err(err) => {
+                        return StepOutcome::TerminalFailure {
+                            error: err,
+                            observed_remote_state: None,
+                        };
+                    }
+                }
+            }
+            StepOutcome::CompletedWithReceipt {
+                receipt: ExecutionReceiptDraft {
+                    remote_id: format!("rem_{}", item.item_id.as_str()),
+                    remote_version: Some(item.remote_revision.clone()),
+                    observed_remote_state: RemoteState::Private,
+                    observed_visibility: VisibilityLevel::Private,
+                    verified_at: IsoTimestamp::try_new("2026-12-14T00:00:00Z").unwrap(),
+                    disposition: ReceiptDisposition::Succeeded,
+                    provenance,
+                },
+            }
+        })
+    }
+}
+
 impl EventAdapter for ScriptedProvider {
     fn verify_challenge(&self, query: &WebhookChallengeQuery) -> Result<String, IntegrationError> {
         query.params.get("challenge").cloned().ok_or_else(|| {
@@ -354,7 +480,7 @@ impl EventAdapter for ScriptedProvider {
                 test_mode: headers.get("x-test-mode").is_some_and(|v| v == "true"),
             });
         }
-        let secret = if installation_secret.is_empty() {
+        let secret = if installation_secret.is_empty() && !guard.strict_secret {
             guard.webhook_secret.as_slice()
         } else {
             installation_secret
@@ -382,36 +508,41 @@ impl EventAdapter for ScriptedProvider {
         }
         let val: serde_json::Value = serde_json::from_slice(raw_bytes)
             .map_err(|_| IntegrationError::bad_request("INVALID_INPUT", "Invalid JSON", req_id))?;
-        let event = NormalizedProviderEvent {
-            delivery_id: val
+        let parse_one = |item: &serde_json::Value| NormalizedProviderEvent {
+            delivery_id: item
                 .get("deliveryId")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
-            event_type: val
+            event_type: item
                 .get("eventType")
                 .and_then(|v| v.as_str())
                 .unwrap_or("updated")
                 .to_string(),
-            remote_id: val
+            remote_id: item
                 .get("remoteId")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
-            remote_version: val
+            remote_version: item
                 .get("remoteVersion")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
-            observed_remote_state: val
+            observed_remote_state: item
                 .get("observedRemoteState")
                 .and_then(|v| serde_json::from_value(v.clone()).ok()),
-            provider_revision: val.get("providerRevision").and_then(|v| v.as_u64()),
+            provider_revision: item.get("providerRevision").and_then(|v| v.as_u64()),
             occurred_at: IsoTimestamp::try_new("2026-12-14T00:05:00Z").unwrap(),
-            test_mode: val
+            test_mode: item
                 .get("testMode")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
             payload: BTreeMap::new(),
         };
-        Ok(WebhookVerificationResult::VerifiedEvents(vec![event]))
+        let events = if let Some(arr) = val.get("events").and_then(|v| v.as_array()) {
+            arr.iter().map(parse_one).collect()
+        } else {
+            vec![parse_one(&val)]
+        };
+        Ok(WebhookVerificationResult::VerifiedEvents(events))
     }
 
     fn is_echo_of_receipt(

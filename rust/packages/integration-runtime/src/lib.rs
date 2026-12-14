@@ -29,9 +29,9 @@ pub use memory_store::{
 };
 pub use network::{AllowedHostPolicy, AuthorizedHttpBridge, validate_outbound_url};
 pub use policy::{
-    evaluate_brightpush_policy, evaluate_execution_authority, evaluate_nightframe_policy,
-    evaluate_registration_policy, evaluate_shared_connection_change,
-    verify_consent_callback_binding,
+    evaluate_bp_brand_safety_policy, evaluate_execution_authority,
+    evaluate_nf_adult_assurance_policy, evaluate_registration_policy,
+    evaluate_shared_connection_change, verify_consent_callback_binding,
 };
 pub use ports::{
     ActorContext, AuthoritySnapshot, AuthorizedAssetMeta, ClockPort, HostAuthorityPort,
@@ -46,7 +46,8 @@ pub use service::{
     ProviderRegistry, ServiceResponse, ServiceResult,
 };
 pub use state_machine::{
-    apply_step_outcome, compute_retry_backoff_seconds, is_legal_transition, transition_job_state,
+    apply_reconcile_outcome, apply_step_outcome, compute_retry_backoff_seconds,
+    is_legal_transition, transition_job_state,
 };
 pub use worker::{
     WorkerContext, apply_membership_reversal, claim_and_execute_job, dispatch_outbox_tick,

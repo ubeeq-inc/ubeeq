@@ -159,13 +159,15 @@ impl InMemoryPersistenceStore {
     }
 
     fn inbox_key(
+        scope: &ScopeKey,
         provider: TargetProviderSlug,
         installation_id: &str,
         test_mode: bool,
         delivery_key: &str,
     ) -> String {
         format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}",
+            Self::scope_prefix(scope),
             provider.as_str(),
             installation_id,
             test_mode,
@@ -433,6 +435,7 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                         }
                         ReceiptAndEventInbox::WebhookInbox(w) => {
                             let k = Self::inbox_key(
+                                &w.scope,
                                 w.provider,
                                 &w.installation_id,
                                 w.test_mode,
@@ -482,7 +485,11 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                             &idem.route_key,
                             &idem.idempotency_key,
                         );
-                        let rev = guard.idempotency.get(&k).map(|_| 1u64);
+                        let rev = guard
+                            .idempotency
+                            .get(&k)
+                            .filter(|prev| prev.expires_at.as_str() > idem.created_at.as_str())
+                            .map(|_| 1u64);
                         Self::check_rev_condition(rev, cond, "IdempotencyRecord", &req_id)?;
                     }
                     PersistenceWrite::PutAccountProjection(acc, cond) => {
@@ -565,6 +572,7 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                         }
                         ReceiptAndEventInbox::WebhookInbox(w) => {
                             let k = Self::inbox_key(
+                                &w.scope,
                                 w.provider,
                                 &w.installation_id,
                                 w.test_mode,
@@ -976,12 +984,15 @@ impl HostPersistencePort for InMemoryPersistenceStore {
                 .values()
                 .filter(|j| {
                     j.scope == *scope
-                        && matches!(
+                        && (matches!(
                             j.state,
                             ubeeq_integration_contracts::JobState::Scheduled
                                 | ubeeq_integration_contracts::JobState::Queued
                                 | ubeeq_integration_contracts::JobState::RetryWait
-                        )
+                                | ubeeq_integration_contracts::JobState::Verifying
+                        ) || (j.state == ubeeq_integration_contracts::JobState::Uncertain
+                            && j.last_outcome
+                                == Some(ubeeq_integration_contracts::StepOutcomeKind::ContinueWithCheckpoint)))
                         && j.next_due_at.as_str() <= now_iso
                 })
                 .take(cap)
@@ -1049,6 +1060,7 @@ impl HostPersistencePort for InMemoryPersistenceStore {
 
     fn get_inbox_event<'a>(
         &'a self,
+        scope: &'a ScopeKey,
         provider: TargetProviderSlug,
         installation_id: &'a str,
         test_mode: bool,
@@ -1056,7 +1068,7 @@ impl HostPersistencePort for InMemoryPersistenceStore {
     ) -> BoxFuture<'a, Result<Option<WebhookInboxRecord>, IntegrationError>> {
         Box::pin(async move {
             let guard = self.state.lock().expect("store lock");
-            let k = Self::inbox_key(provider, installation_id, test_mode, delivery_key);
+            let k = Self::inbox_key(scope, provider, installation_id, test_mode, delivery_key);
             Ok(guard.webhook_inbox.get(&k).cloned())
         })
     }

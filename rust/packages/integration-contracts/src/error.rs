@@ -119,7 +119,11 @@ impl IntegrationError {
             | "MISSING_INSTALLATION_ID"
             | "MISSING_CHALLENGE"
             | "RECONCILE_UNAVAILABLE"
-            | "PAYLOAD_TOO_LARGE" => 400,
+            | "PAYLOAD_TOO_LARGE"
+            | "CANONICAL_JSON_NON_FINITE"
+            | "CANONICAL_JSON_NUMBER"
+            | "CANONICAL_JSON_STRING"
+            | "CANONICAL_JSON_KEY" => 400,
             "UNAUTHORIZED"
             | "UNAUTHENTICATED"
             | "WEBHOOK_SIGNATURE_INVALID"

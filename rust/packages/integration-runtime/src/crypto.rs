@@ -277,22 +277,89 @@ pub fn canonical_json_sha256(value: &Value) -> Result<String, CryptoError> {
 pub fn redact_sensitive_text(input: &str) -> String {
     let mut out = input.to_string();
 
-    // Redact Bearer tokens
-    while let Some(pos) = out.to_ascii_lowercase().find("bearer ") {
-        let start = pos + 7;
-        let end = out[start..]
-            .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == ';')
-            .map(|rel| start + rel)
-            .unwrap_or(out.len());
-        if end > start && &out[start..end] != "[REDACTED]" {
-            out.replace_range(start..end, "[REDACTED]");
-        } else {
+    // Redact Bearer tokens across the entire string (case-insensitive, multiple spaces, never stopping at [REDACTED])
+    let mut search_from = 0usize;
+    while search_from + 7 <= out.len() {
+        let bytes = out.as_bytes();
+        let found = (search_from..=bytes.len() - 7).find(|&i| {
+            (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+                && bytes[i..i + 6].eq_ignore_ascii_case(b"bearer")
+                && bytes[i + 6].is_ascii_whitespace()
+        });
+        let Some(pos) = found else {
             break;
+        };
+        let mut tok_start = pos + 6;
+        while tok_start < bytes.len() && bytes[tok_start].is_ascii_whitespace() {
+            tok_start += 1;
+        }
+        if tok_start >= out.len() {
+            break;
+        }
+        let tok_end = out[tok_start..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
+            .map(|rel| tok_start + rel)
+            .unwrap_or(out.len());
+        if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
+            out.replace_range(tok_start..tok_end, "[REDACTED]");
+            search_from = tok_start + "[REDACTED]".len();
+        } else {
+            search_from = tok_end.max(tok_start + 1);
+        }
+    }
+
+    // Redact Authorization: <scheme?> <credential> headers (case-insensitive)
+    search_from = 0;
+    while search_from + 14 <= out.len() {
+        let bytes = out.as_bytes();
+        let found = (search_from..=bytes.len() - 14).find(|&i| {
+            (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+                && bytes[i..i + 14].eq_ignore_ascii_case(b"authorization:")
+        });
+        let Some(pos) = found else {
+            break;
+        };
+        let mut val_start = pos + 14;
+        while val_start < bytes.len() && bytes[val_start].is_ascii_whitespace() {
+            val_start += 1;
+        }
+        if val_start >= out.len() {
+            break;
+        }
+        let mut tok_start = val_start;
+        for scheme in [
+            b"bearer".as_slice(),
+            b"basic".as_slice(),
+            b"token".as_slice(),
+        ] {
+            if tok_start + scheme.len() < bytes.len()
+                && bytes[tok_start..tok_start + scheme.len()].eq_ignore_ascii_case(scheme)
+                && bytes[tok_start + scheme.len()].is_ascii_whitespace()
+            {
+                tok_start += scheme.len();
+                while tok_start < bytes.len() && bytes[tok_start].is_ascii_whitespace() {
+                    tok_start += 1;
+                }
+                break;
+            }
+        }
+        if tok_start >= out.len() {
+            break;
+        }
+        let tok_end = out[tok_start..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
+            .map(|rel| tok_start + rel)
+            .unwrap_or(out.len());
+        if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
+            out.replace_range(tok_start..tok_end, "[REDACTED]");
+            search_from = tok_start + "[REDACTED]".len();
+        } else {
+            search_from = tok_end.max(tok_start + 1);
         }
     }
 
     // Redact v1.<iv>.<tag>.<ct> envelopes
-    let mut search_from = 0usize;
+    search_from = 0;
     while let Some(rel) = out[search_from..].find("v1.") {
         let start = search_from + rel;
         let end = out[start..]

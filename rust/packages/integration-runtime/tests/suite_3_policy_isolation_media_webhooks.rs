@@ -540,25 +540,26 @@ async fn suite_5_policy_pillars_and_multi_tenant_product_cell_isolation() {
     let mut nf_work = base_work("c_nf");
     nf_work.age_detection_confidence = Some(0.89);
     assert!(
-        evaluate_nightframe_policy(&nf_work, &cap_nf_ok, VisibilityLevel::Private, &req_id)
+        evaluate_nf_adult_assurance_policy(&nf_work, &cap_nf_ok, VisibilityLevel::Private, &req_id)
             .is_err()
     );
 
     nf_work.age_detection_confidence = Some(0.90);
     nf_work.nudity_signal = Some("artistic_nudity".to_string());
     assert!(
-        evaluate_nightframe_policy(&nf_work, &cap_nf_ok, VisibilityLevel::Private, &req_id).is_ok()
+        evaluate_nf_adult_assurance_policy(&nf_work, &cap_nf_ok, VisibilityLevel::Private, &req_id)
+            .is_ok()
     );
 
     nf_work.nudity_signal = Some("explicit_sexual".to_string());
     assert!(
-        evaluate_nightframe_policy(&nf_work, &cap_nf_ok, VisibilityLevel::Private, &req_id)
+        evaluate_nf_adult_assurance_policy(&nf_work, &cap_nf_ok, VisibilityLevel::Private, &req_id)
             .is_err()
     );
 
     nf_work.nudity_signal = None;
     assert!(
-        evaluate_nightframe_policy(
+        evaluate_nf_adult_assurance_policy(
             &nf_work,
             &cap_nf_bad_disc,
             VisibilityLevel::Private,

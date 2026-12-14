@@ -4,14 +4,14 @@ use crate::crypto::{
 };
 use crate::network::{AllowedHostPolicy, AuthorizedHttpBridge, validate_outbound_url};
 use crate::policy::{
-    evaluate_brightpush_policy, evaluate_execution_authority, evaluate_nightframe_policy,
-    evaluate_registration_policy, evaluate_shared_connection_change,
-    verify_consent_callback_binding,
+    evaluate_bp_brand_safety_policy, evaluate_execution_authority,
+    evaluate_nf_adult_assurance_policy, evaluate_registration_policy,
+    evaluate_shared_connection_change, verify_consent_callback_binding,
 };
 use crate::ports::{
-    ActorContext, ClockPort, HostAuthorityPort, HostMediaPort, HostPersistencePort, HostSecretPort,
-    OutboundHttpPort, PersistenceWrite, SecretPayload, SecurityAlertKind, TelemetryPort,
-    WriteCondition,
+    ActorContext, AuthoritySnapshot, ClockPort, HostAuthorityPort, HostMediaPort,
+    HostPersistencePort, HostSecretPort, OutboundHttpPort, PersistenceWrite, SecretPayload,
+    SecurityAlertKind, TelemetryPort, WriteCondition,
 };
 use crate::records::{
     ActivityEventRecord, ApplicationRecord, AttemptOutboxLease, BoundApprovalRecord,
@@ -23,7 +23,8 @@ use crate::records::{
 use crate::state_machine::transition_job_state;
 use crate::worker::{
     WebhookIngestResult, WorkerContext, add_seconds_to_iso, dispatch_outbox_tick, ingest_webhook,
-    job_detail_from_record, reconcile_uncertain_job, scan_and_run_due_jobs,
+    job_detail_from_record, reconcile_uncertain_job, reconcile_uncertain_job_with_idempotency,
+    scan_and_run_due_jobs,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -248,6 +249,11 @@ impl IntegrationService {
             return Ok(None);
         };
 
+        let now = self.clock.now_iso();
+        if existing.expires_at.as_str() <= now.as_str() {
+            return Ok(None);
+        }
+
         if existing.request_digest != request_digest {
             return Err(IntegrationError::conflict(
                 "IDEMPOTENCY_KEY_CONFLICT",
@@ -430,6 +436,86 @@ impl IntegrationService {
         Ok(policy)
     }
 
+    async fn require_view_authority(
+        &self,
+        ctx: &ActorContext,
+        provider: TargetProviderSlug,
+    ) -> Result<(), IntegrationError> {
+        let auth = self.authority.check_actor_authority(ctx, provider).await?;
+        if !auth.creator_active || !auth.actor_allowed_view {
+            return Err(IntegrationError::forbidden(
+                "AUTHORITY_REVOKED",
+                "Actor lacks view authority",
+                ctx.request_id.clone(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn require_manage_authority(
+        &self,
+        ctx: &ActorContext,
+        provider: TargetProviderSlug,
+    ) -> Result<AuthoritySnapshot, IntegrationError> {
+        let auth = self.authority.check_actor_authority(ctx, provider).await?;
+        if !auth.creator_active || !auth.actor_allowed_manage {
+            return Err(IntegrationError::forbidden(
+                "AUTHORITY_REVOKED",
+                "Actor lacks management authority",
+                ctx.request_id.clone(),
+            ));
+        }
+        Ok(auth)
+    }
+
+    async fn require_list_view_authority(
+        &self,
+        ctx: &ActorContext,
+        explicit_provider: Option<TargetProviderSlug>,
+        item_providers: &[TargetProviderSlug],
+    ) -> Result<(), IntegrationError> {
+        if let Some(p) = explicit_provider {
+            return self.require_view_authority(ctx, p).await;
+        }
+        let mut seen = Vec::new();
+        for &p in item_providers {
+            if !seen.contains(&p) {
+                seen.push(p);
+                self.require_view_authority(ctx, p).await?;
+            }
+        }
+        if seen.is_empty() {
+            let caps = self.authority.list_provider_capabilities(ctx).await?;
+            if !caps.is_empty() {
+                let mut any_ok = false;
+                let mut last_err = None;
+                for cap in caps {
+                    match self
+                        .authority
+                        .check_actor_authority(ctx, cap.provider)
+                        .await
+                    {
+                        Ok(auth) => {
+                            if !auth.creator_active || !auth.actor_allowed_view {
+                                return Err(IntegrationError::forbidden(
+                                    "AUTHORITY_REVOKED",
+                                    "Actor lacks view authority",
+                                    ctx.request_id.clone(),
+                                ));
+                            }
+                            any_ok = true;
+                        }
+                        Err(e) => last_err = Some(e),
+                    }
+                }
+                if !any_ok && let Some(err) = last_err {
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    }
+
     // ========================================================================
     // Providers
     // ========================================================================
@@ -505,6 +591,9 @@ impl IntegrationService {
         let page = self
             .persistence
             .list_applications(&ctx.scope, &ctx.creator_id, cursor, limit.unwrap_or(50))
+            .await?;
+        let providers: Vec<TargetProviderSlug> = page.items.iter().map(|a| a.provider).collect();
+        self.require_list_view_authority(ctx, None, &providers)
             .await?;
         let mut items = Vec::with_capacity(page.items.len());
         for app in &page.items {
@@ -656,6 +745,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, app.provider).await?;
         let bound = self
             .persistence
             .count_bound_connections(&ctx.scope, &app.id)
@@ -826,8 +916,15 @@ impl IntegrationService {
             &ctx.request_id,
         )?;
 
-        let old_raw = self.secrets.get_secret(&ctx.scope, &app.secret_ref).await?;
-        let mut old_payload: SecretPayload = serde_json::from_slice(&old_raw).unwrap_or_default();
+        let old_ref = app.secret_ref.clone();
+        let old_raw = self.secrets.get_secret(&ctx.scope, &old_ref).await?;
+        let mut old_payload: SecretPayload = serde_json::from_slice(&old_raw).map_err(|e| {
+            IntegrationError::service_unavailable(
+                "SECRET_DECODE_FAILED",
+                format!("Corrupt application secret payload: {e}"),
+                ctx.request_id.clone(),
+            )
+        })?;
         if let Some(new_cid) = req.client_id {
             old_payload.client_id = Some(new_cid.as_str().to_string());
         }
@@ -835,11 +932,11 @@ impl IntegrationService {
         let new_raw = serde_json::to_vec(&old_payload).expect("secret json");
         let new_ref = self
             .secrets
-            .rotate_secret(&ctx.scope, &app.secret_ref, &new_raw)
+            .put_secret(&ctx.scope, app.id.as_str(), "app_credentials", &new_raw)
             .await?;
 
         let prev_rev = app.revision;
-        app.secret_ref = new_ref;
+        app.secret_ref = new_ref.clone();
         app.version += 1;
         app.revision += 1;
         app.updated_at = self.clock.now_iso();
@@ -856,7 +953,8 @@ impl IntegrationService {
             body: Self::app_summary(&app, bound),
         };
         let idem_rec = self.build_idempotency_record(ctx, &route_key, idem_key, digest, &resp)?;
-        self.persistence
+        if let Err(err) = self
+            .persistence
             .commit(vec![
                 PersistenceWrite::PutRegistration(
                     RegistrationAuthorizationBinding::Application(app),
@@ -864,7 +962,12 @@ impl IntegrationService {
                 ),
                 PersistenceWrite::PutIdempotency(idem_rec, WriteCondition::MustNotExist),
             ])
-            .await?;
+            .await
+        {
+            let _ = self.secrets.revoke_secret(&ctx.scope, &new_ref).await;
+            return Err(err);
+        }
+        let _ = self.secrets.revoke_secret(&ctx.scope, &old_ref).await;
         Ok(resp)
     }
 
@@ -906,6 +1009,7 @@ impl IntegrationService {
             return Ok(cached);
         }
 
+        self.require_manage_authority(ctx, app.provider).await?;
         if app.revision != expected_rev {
             return Err(IntegrationError::conflict(
                 "STALE_REVISION",
@@ -928,9 +1032,7 @@ impl IntegrationService {
             ));
         }
 
-        self.secrets
-            .revoke_secret(&ctx.scope, &app.secret_ref)
-            .await?;
+        let old_secret_ref = app.secret_ref.clone();
         let prev_rev = app.revision;
         app.deleted_at = Some(self.clock.now_iso());
         app.updated_at = self.clock.now_iso();
@@ -957,6 +1059,10 @@ impl IntegrationService {
                 PersistenceWrite::PutIdempotency(idem_rec, WriteCondition::MustNotExist),
             ])
             .await?;
+        let _ = self
+            .secrets
+            .revoke_secret(&ctx.scope, &old_secret_ref)
+            .await;
         Ok(resp)
     }
 
@@ -980,6 +1086,9 @@ impl IntegrationService {
                 cursor,
                 limit.unwrap_or(50),
             )
+            .await?;
+        let providers: Vec<TargetProviderSlug> = page.items.iter().map(|c| c.provider).collect();
+        self.require_list_view_authority(ctx, provider, &providers)
             .await?;
         Ok(ServiceResponse {
             status: 200,
@@ -1348,6 +1457,7 @@ impl IntegrationService {
             actor_id: ctx.actor_id.clone(),
             creator_id: ctx.creator_id.clone(),
             issuer: start_out.issuer,
+            instance_url,
             exact_callback_url: setup_ctx.callback_url.clone(),
             requested_scopes: requested_scopes.clone(),
             return_path,
@@ -1357,10 +1467,10 @@ impl IntegrationService {
             target_connection_id,
             min_revocation_generation,
             expires_at: expires_at.clone(),
+            claim_in_progress: false,
             consumed_at: None,
             revision: 1,
         };
-        let _ = instance_url;
         let challenge = ConnectionAuthorizationChallenge {
             attempt_id: attempt_id.clone(),
             provider,
@@ -1439,8 +1549,8 @@ impl IntegrationService {
             )
         })?;
 
-        // Check single-use & expiry BEFORE remote code exchange
-        if attempt.consumed_at.is_some() {
+        // Check single-use, expiry & live actor authority BEFORE remote code exchange
+        if attempt.consumed_at.is_some() || attempt.claim_in_progress {
             return Err(IntegrationError::conflict(
                 "OAUTH_STATE_ALREADY_USED",
                 "Authorization state has already been consumed",
@@ -1455,6 +1565,50 @@ impl IntegrationService {
                 req_id,
                 Some("restart_connect".to_string()),
             ));
+        }
+
+        let cb_actor_ctx = ActorContext {
+            scope: attempt.scope.clone(),
+            creator_id: attempt.creator_id.clone(),
+            actor_id: attempt.actor_id.clone(),
+            actor_roles: vec!["owner".to_string()],
+            organization_id: None,
+            is_operator: false,
+            request_id: req_id.clone(),
+        };
+        let auth = self
+            .authority
+            .check_actor_authority(&cb_actor_ctx, provider)
+            .await?;
+        if !auth.creator_active || !auth.actor_allowed_manage || !auth.active_holds.is_empty() {
+            return Err(IntegrationError::forbidden(
+                "AUTHORITY_REVOKED",
+                "Actor lacks management authority to activate connection",
+                req_id,
+            ));
+        }
+
+        // Atomically claim the single-use ConsentAttemptRecord BEFORE calling exchange_callback
+        let claim_prev_rev = attempt.revision;
+        attempt.claim_in_progress = true;
+        attempt.revision += 1;
+        if let Err(err) = self
+            .persistence
+            .commit(vec![PersistenceWrite::PutRegistration(
+                RegistrationAuthorizationBinding::ConsentAttempt(attempt.clone()),
+                WriteCondition::ExactRevision(claim_prev_rev),
+            )])
+            .await
+        {
+            if err.code.as_str() == "STALE_REVISION" {
+                return Err(IntegrationError::conflict(
+                    "OAUTH_STATE_ALREADY_USED",
+                    "Authorization state has already been claimed",
+                    req_id,
+                    Some("restart_connect".to_string()),
+                ));
+            }
+            return Err(err);
         }
 
         let pkce_verifier = if let Some(r) = &attempt.pkce_verifier_secret_ref {
@@ -1495,7 +1649,13 @@ impl IntegrationService {
                         .secrets
                         .get_secret(&attempt.scope, &app.secret_ref)
                         .await?;
-                    let p: SecretPayload = serde_json::from_slice(&raw).unwrap_or_default();
+                    let p: SecretPayload = serde_json::from_slice(&raw).map_err(|e| {
+                        IntegrationError::service_unavailable(
+                            "SECRET_DECODE_FAILED",
+                            format!("Corrupt application secret payload: {e}"),
+                            req_id.clone(),
+                        )
+                    })?;
                     (p.client_id, p.client_secret)
                 } else {
                     (None, None)
@@ -1504,12 +1664,13 @@ impl IntegrationService {
             _ => (None, None),
         };
 
-        let host_policy = self.build_host_policy_for(
-            provider,
-            existing_conn
-                .as_ref()
-                .and_then(|c| c.instance_url.as_deref()),
-        )?;
+        let effective_instance_url = attempt
+            .instance_url
+            .clone()
+            .or_else(|| existing_conn.as_ref().and_then(|c| c.instance_url.clone()));
+
+        let host_policy =
+            self.build_host_policy_for(provider, effective_instance_url.as_deref())?;
         let bridge = AuthorizedHttpBridge::new(Arc::clone(&self.http), host_policy, None);
         let setup_ctx = ConnectionSetupContext {
             product_code: attempt.scope.product_code,
@@ -1519,7 +1680,7 @@ impl IntegrationService {
             registration_mode: attempt.registration_mode,
             actor_id: attempt.actor_id.clone(),
             correlation_id: req_id.clone(),
-            instance_url: existing_conn.as_ref().and_then(|c| c.instance_url.clone()),
+            instance_url: effective_instance_url.clone(),
             callback_url: attempt.exact_callback_url.clone(),
             http: &bridge,
         };
@@ -1548,6 +1709,7 @@ impl IntegrationService {
 
         let mut writes = Vec::new();
         let prev_attempt_rev = attempt.revision;
+        attempt.claim_in_progress = false;
         attempt.consumed_at = Some(now.clone());
         attempt.revision += 1;
         let return_path = attempt.return_path.clone();
@@ -1565,24 +1727,25 @@ impl IntegrationService {
         })
         .expect("secret json");
 
+        let mut old_secret_to_revoke: Option<crate::ports::SecretReference> = None;
+        let staged_new_secret: crate::ports::SecretReference;
+
         let conn_id = if let Some(mut existing) = existing_conn {
             let prev_conn_rev = existing.revision;
-            let new_secret_ref = if let Some(old_ref) = &existing.secret_ref {
-                self.secrets
-                    .rotate_secret(&attempt.scope, old_ref, &secret_bytes)
-                    .await?
-            } else {
-                self.secrets
-                    .put_secret(
-                        &attempt.scope,
-                        existing.id.as_str(),
-                        "oauth_grant",
-                        &secret_bytes,
-                    )
-                    .await?
-            };
+            old_secret_to_revoke = existing.secret_ref.clone();
+            let new_secret_ref = self
+                .secrets
+                .put_secret(
+                    &attempt.scope,
+                    existing.id.as_str(),
+                    "oauth_grant",
+                    &secret_bytes,
+                )
+                .await?;
+            staged_new_secret = new_secret_ref.clone();
             existing.granted_scopes = established.granted_scopes;
             existing.remote_handle = established.remote_handle;
+            existing.instance_url = effective_instance_url;
             existing.secret_ref = Some(new_secret_ref.clone());
             existing.token_expires_at = established.expires_at;
             existing.health = ConnectionHealth::Healthy;
@@ -1616,6 +1779,7 @@ impl IntegrationService {
                 .secrets
                 .put_secret(&attempt.scope, id.as_str(), "oauth_grant", &secret_bytes)
                 .await?;
+            staged_new_secret = secret_ref.clone();
             let conn = ConnectionGrantRecord {
                 scope: attempt.scope.clone(),
                 id: id.clone(),
@@ -1625,7 +1789,7 @@ impl IntegrationService {
                 application_id: attempt.application_id.clone(),
                 application_version: attempt.application_version,
                 issuer: established.issuer,
-                instance_url: None,
+                instance_url: effective_instance_url,
                 installation_id: established.installation_id,
                 test_mode: false,
                 remote_subject_id: established.remote_subject_id,
@@ -1686,7 +1850,16 @@ impl IntegrationService {
             WriteCondition::MustNotExist,
         ));
 
-        self.persistence.commit(writes).await?;
+        if let Err(err) = self.persistence.commit(writes).await {
+            let _ = self
+                .secrets
+                .revoke_secret(&attempt.scope, &staged_new_secret)
+                .await;
+            return Err(err);
+        }
+        if let Some(old_ref) = &old_secret_to_revoke {
+            let _ = self.secrets.revoke_secret(&attempt.scope, old_ref).await;
+        }
         Ok(ServiceResponse {
             status: 303,
             etag: None,
@@ -1717,6 +1890,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, conn.provider).await?;
         Ok(ServiceResponse {
             status: 200,
             etag: Some(Self::format_etag(conn.revision)),
@@ -2008,6 +2182,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_manage_authority(ctx, conn.provider).await?;
         if conn.revision != expected_rev {
             return Err(IntegrationError::conflict(
                 "STALE_REVISION",
@@ -2016,6 +2191,22 @@ impl IntegrationService {
                 None,
             ));
         }
+
+        let mut affected = vec![target_creator_id.clone()];
+        if !affected.contains(&ctx.creator_id) {
+            affected.push(ctx.creator_id.clone());
+        }
+        let admin_ok = self
+            .authority
+            .check_shared_admin_authority(&ctx.scope, &ctx.actor_id, &affected)
+            .await?;
+        evaluate_shared_connection_change(
+            &conn.scope,
+            &ctx.scope,
+            std::slice::from_ref(target_creator_id),
+            admin_ok,
+            &ctx.request_id,
+        )?;
 
         let now = self.clock.now_iso();
         let mut found = false;
@@ -2139,13 +2330,24 @@ impl IntegrationService {
                 ctx.request_id.clone(),
             )
         })?;
-        let auth_header = if let Some(sref) = &conn.secret_ref {
+        let old_secret_ref = conn.secret_ref.clone();
+        let mut payload: SecretPayload = if let Some(sref) = &old_secret_ref {
             let bytes = self.secrets.get_secret(&ctx.scope, sref).await?;
-            let p: SecretPayload = serde_json::from_slice(&bytes).unwrap_or_default();
-            p.access_token.map(|t| format!("Bearer {t}"))
+            serde_json::from_slice(&bytes).map_err(|e| {
+                IntegrationError::service_unavailable(
+                    "SECRET_DECODE_FAILED",
+                    format!("Corrupt connection secret payload: {e}"),
+                    ctx.request_id.clone(),
+                )
+            })?
         } else {
-            None
+            SecretPayload::default()
         };
+        let auth_header = payload
+            .access_token
+            .as_deref()
+            .map(|t| format!("Bearer {t}"))
+            .or_else(|| payload.api_key.as_deref().map(|k| format!("Bearer {k}")));
         let host_policy =
             self.build_host_policy_for(conn.provider, conn.instance_url.as_deref())?;
         let bridge = AuthorizedHttpBridge::new(Arc::clone(&self.http), host_policy, auth_header);
@@ -2167,31 +2369,25 @@ impl IntegrationService {
         };
 
         let refreshed = conn_adapter.refresh_grant(&step_ctx).await?;
-        let new_secret_bytes = serde_json::to_vec(&SecretPayload {
-            access_token: refreshed.access_token,
-            refresh_token: refreshed.refresh_token,
-            ..Default::default()
-        })
-        .expect("secret json");
+        payload.access_token = refreshed.access_token;
+        if let Some(rt) = refreshed.refresh_token {
+            payload.refresh_token = Some(rt);
+        }
+        let new_secret_bytes = serde_json::to_vec(&payload).expect("secret json");
 
-        let new_ref = if let Some(old_ref) = &conn.secret_ref {
-            self.secrets
-                .rotate_secret(&ctx.scope, old_ref, &new_secret_bytes)
-                .await?
-        } else {
-            self.secrets
-                .put_secret(
-                    &ctx.scope,
-                    conn.id.as_str(),
-                    "oauth_grant",
-                    &new_secret_bytes,
-                )
-                .await?
-        };
+        let new_ref = self
+            .secrets
+            .put_secret(
+                &ctx.scope,
+                conn.id.as_str(),
+                "oauth_grant",
+                &new_secret_bytes,
+            )
+            .await?;
 
         let lease_rev = conn.revision;
         conn.granted_scopes = refreshed.granted_scopes;
-        conn.secret_ref = Some(new_ref);
+        conn.secret_ref = Some(new_ref.clone());
         conn.token_expires_at = refreshed.expires_at;
         conn.token_revision += 1;
         conn.refresh_lease_owner = None;
@@ -2201,12 +2397,20 @@ impl IntegrationService {
         conn.revision += 1;
 
         let summary = Self::connection_summary(&conn);
-        self.persistence
+        if let Err(err) = self
+            .persistence
             .commit(vec![PersistenceWrite::PutRegistration(
                 RegistrationAuthorizationBinding::ConnectionGrant(conn),
                 WriteCondition::ExactRevision(lease_rev),
             )])
-            .await?;
+            .await
+        {
+            let _ = self.secrets.revoke_secret(&ctx.scope, &new_ref).await;
+            return Err(err);
+        }
+        if let Some(old_ref) = &old_secret_ref {
+            let _ = self.secrets.revoke_secret(&ctx.scope, old_ref).await;
+        }
 
         Ok(summary)
     }
@@ -2249,6 +2453,7 @@ impl IntegrationService {
             return Ok(cached);
         }
 
+        self.require_manage_authority(ctx, conn.provider).await?;
         if conn.revision != expected_rev {
             return Err(IntegrationError::conflict(
                 "STALE_REVISION",
@@ -2258,10 +2463,7 @@ impl IntegrationService {
             ));
         }
 
-        if let Some(secret_ref) = &conn.secret_ref {
-            let _ = self.secrets.revoke_secret(&ctx.scope, secret_ref).await;
-        }
-
+        let old_secret_ref = conn.secret_ref.clone();
         let now = self.clock.now_iso();
         let prev_rev = conn.revision;
         conn.disconnected_at = Some(now.clone());
@@ -2385,11 +2587,14 @@ impl IntegrationService {
             ])
             .await?;
 
+        if let Some(secret_ref) = &old_secret_ref {
+            let _ = self.secrets.revoke_secret(&ctx.scope, secret_ref).await;
+        }
+
         let _ = self
             .telemetry
             .notify_queue_wakeup(&ctx.scope, &rev_job_id, 1)
             .await;
-
         Ok(resp)
     }
 
@@ -2412,6 +2617,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, conn.provider).await?;
         if conn.disconnected_at.is_some() {
             return Err(IntegrationError::conflict(
                 "CONNECTION_DISCONNECTED",
@@ -2437,8 +2643,16 @@ impl IntegrationService {
         })?;
         let auth_header = if let Some(sref) = &conn.secret_ref {
             let raw = self.secrets.get_secret(&ctx.scope, sref).await?;
-            let p: SecretPayload = serde_json::from_slice(&raw).unwrap_or_default();
-            p.access_token.map(|t| format!("Bearer {t}"))
+            let p: SecretPayload = serde_json::from_slice(&raw).map_err(|e| {
+                IntegrationError::service_unavailable(
+                    "SECRET_DECODE_FAILED",
+                    format!("Corrupt connection secret payload: {e}"),
+                    ctx.request_id.clone(),
+                )
+            })?;
+            p.access_token
+                .map(|t| format!("Bearer {t}"))
+                .or_else(|| p.api_key.map(|k| format!("Bearer {k}")))
         } else {
             None
         };
@@ -2485,7 +2699,7 @@ impl IntegrationService {
         cursor: Option<&str>,
         limit: Option<u32>,
     ) -> ServiceResult<ActivityEventListResponse> {
-        let _conn = self
+        let conn = self
             .persistence
             .get_connection(&ctx.scope, connection_id)
             .await?
@@ -2497,6 +2711,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, conn.provider).await?;
         let page = self
             .persistence
             .list_connection_activity(&ctx.scope, connection_id, cursor, limit.unwrap_or(50))
@@ -2535,7 +2750,7 @@ impl IntegrationService {
         cursor: Option<&str>,
         limit: Option<u32>,
     ) -> ServiceResult<InventorySnapshotListResponse> {
-        let _conn = self
+        let conn = self
             .persistence
             .get_connection(&ctx.scope, connection_id)
             .await?
@@ -2547,6 +2762,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, conn.provider).await?;
         let page = self
             .persistence
             .list_inventories(&ctx.scope, connection_id, cursor, limit.unwrap_or(50))
@@ -2616,6 +2832,7 @@ impl IntegrationService {
         {
             return Ok(cached);
         }
+        self.require_manage_authority(ctx, conn.provider).await?;
         if conn.disconnected_at.is_some() {
             return Err(IntegrationError::conflict(
                 "CONNECTION_DISCONNECTED",
@@ -2759,6 +2976,18 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        let conn = self
+            .persistence
+            .get_connection(&ctx.scope, &inv.connection_id)
+            .await?
+            .ok_or_else(|| {
+                IntegrationError::not_found(
+                    "NOT_FOUND",
+                    "Connection not found",
+                    ctx.request_id.clone(),
+                )
+            })?;
+        self.require_view_authority(ctx, conn.provider).await?;
         let page = self
             .persistence
             .list_inventory_items(&ctx.scope, &inv.id, cursor, limit.unwrap_or(50))
@@ -2833,6 +3062,7 @@ impl IntegrationService {
         {
             return Ok(cached);
         }
+        self.require_manage_authority(ctx, conn.provider).await?;
 
         let now = self.clock.now_iso();
         let job_id = JobId::try_new(format!("job_{}", self.clock.new_uuid_v4())).expect("job");
@@ -3001,6 +3231,13 @@ impl IntegrationService {
         }
 
         let auth = self.authority.check_actor_authority(ctx, provider).await?;
+        if !auth.creator_active || !auth.actor_allowed_manage || !auth.active_holds.is_empty() {
+            return Err(IntegrationError::forbidden(
+                "AUTHORITY_REVOKED",
+                "Actor lacks management authority",
+                ctx.request_id.clone(),
+            ));
+        }
         let cap = auth.capability_summary.as_ref().ok_or_else(|| {
             IntegrationError::unprocessable_entity(
                 "CAPABILITY_UNAVAILABLE",
@@ -3041,7 +3278,7 @@ impl IntegrationService {
                 let vis = req
                     .explicit_visibility()
                     .unwrap_or(VisibilityLevel::Private);
-                evaluate_nightframe_policy(&w, cap, vis, &ctx.request_id)?;
+                evaluate_nf_adult_assurance_policy(&w, cap, vis, &ctx.request_id)?;
             }
             if ctx.scope.product_code == ProductCode::Bp
                 && (w.is_organization_publication == Some(true)
@@ -3153,6 +3390,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, p.provider).await?;
         Ok(ServiceResponse {
             status: 200,
             etag: Some(Self::format_etag(p.revision)),
@@ -3234,15 +3472,29 @@ impl IntegrationService {
             body: detail,
         };
         let idem_rec = self.build_idempotency_record(ctx, &route_key, idem_key, digest, &resp)?;
-        self.persistence
-            .commit(vec![
-                PersistenceWrite::PutIntentAndApproval(
-                    IntentAndApproval::Preview(updated),
-                    WriteCondition::ExactRevision(expected_rev),
-                ),
-                PersistenceWrite::PutIdempotency(idem_rec, WriteCondition::MustNotExist),
-            ])
-            .await?;
+        let mut writes = vec![
+            PersistenceWrite::PutIntentAndApproval(
+                IntentAndApproval::Preview(updated),
+                WriteCondition::ExactRevision(expected_rev),
+            ),
+            PersistenceWrite::PutIdempotency(idem_rec, WriteCondition::MustNotExist),
+        ];
+        if let Some(old_apr_id) = &existing.approval_id
+            && let Some(mut old_apr) = self
+                .persistence
+                .get_approval(&ctx.scope, old_apr_id)
+                .await?
+            && old_apr.invalidated_at.is_none()
+        {
+            let prev_apr_rev = old_apr.revision;
+            old_apr.invalidated_at = Some(self.clock.now_iso());
+            old_apr.revision += 1;
+            writes.push(PersistenceWrite::PutIntentAndApproval(
+                IntentAndApproval::Approval(old_apr),
+                WriteCondition::ExactRevision(prev_apr_rev),
+            ));
+        }
+        self.persistence.commit(writes).await?;
         Ok(resp)
     }
 
@@ -3283,12 +3535,22 @@ impl IntegrationService {
         {
             return Ok(cached);
         }
+        self.require_manage_authority(ctx, preview.provider).await?;
         if preview.revision != expected_rev {
             return Err(IntegrationError::conflict(
                 "STALE_REVISION",
                 "If-Match revision mismatch",
                 ctx.request_id.clone(),
                 None,
+            ));
+        }
+        let now = self.clock.now_iso();
+        if preview.expires_at.as_str() <= now.as_str() {
+            return Err(IntegrationError::conflict(
+                "PREVIEW_EXPIRED",
+                "Preview has expired; create a new preview before approving",
+                ctx.request_id.clone(),
+                Some("create_preview".to_string()),
             ));
         }
         if preview.canonical_digest != req.digest.as_str() {
@@ -3339,7 +3601,6 @@ impl IntegrationService {
             ));
         }
 
-        let now = self.clock.now_iso();
         let apr_id = ApprovalId::try_new(format!("apr_{}", self.clock.new_uuid_v4())).expect("apr");
         let bound = BoundApprovalRecord {
             scope: ctx.scope.clone(),
@@ -3419,6 +3680,9 @@ impl IntegrationService {
                 limit.unwrap_or(50),
             )
             .await?;
+        let providers: Vec<TargetProviderSlug> = page.items.iter().map(|o| o.provider).collect();
+        self.require_list_view_authority(ctx, provider, &providers)
+            .await?;
         let mut items = Vec::with_capacity(page.items.len());
         for intent in page.items {
             if let Some(job) = self.persistence.get_job(&ctx.scope, &intent.job_id).await? {
@@ -3447,10 +3711,14 @@ impl IntegrationService {
         &self,
         ctx: &ActorContext,
         idempotency_key: &str,
-        _if_match: Option<&str>,
+        if_match: Option<&str>,
         req: SubmitOperationRequest,
     ) -> ServiceResult<OperationSubmissionResponse> {
         let idem_key = Self::validate_idempotency_key(idempotency_key, &ctx.request_id)?;
+        let expected_rev = match if_match {
+            Some(im) => Some(Self::parse_if_match(im, &ctx.request_id)?),
+            None => None,
+        };
         let route_key = "POST:/operations";
         let digest = Self::request_digest("POST", route_key, ctx, &req, &ctx.request_id)?;
 
@@ -3478,6 +3746,17 @@ impl IntegrationService {
             .await?
         {
             return Ok(cached);
+        }
+
+        if let Some(exp) = expected_rev
+            && preview.revision != exp
+        {
+            return Err(IntegrationError::conflict(
+                "STALE_REVISION",
+                "If-Match preview revision mismatch",
+                ctx.request_id.clone(),
+                None,
+            ));
         }
 
         let now = self.clock.now_iso();
@@ -3593,7 +3872,7 @@ impl IntegrationService {
         if ctx.scope.product_code == ProductCode::Bp
             && let Some(w) = &work
         {
-            evaluate_brightpush_policy(
+            evaluate_bp_brand_safety_policy(
                 w,
                 approval.as_ref(),
                 preview.canonical_digest.as_str(),
@@ -3765,6 +4044,9 @@ impl IntegrationService {
                 limit.unwrap_or(50),
             )
             .await?;
+        let providers: Vec<TargetProviderSlug> = page.items.iter().map(|j| j.provider).collect();
+        self.require_list_view_authority(ctx, provider, &providers)
+            .await?;
         Ok(ServiceResponse {
             status: 200,
             etag: None,
@@ -3787,6 +4069,7 @@ impl IntegrationService {
             .ok_or_else(|| {
                 IntegrationError::not_found("NOT_FOUND", "Job not found", ctx.request_id.clone())
             })?;
+        self.require_view_authority(ctx, job.provider).await?;
         Ok(ServiceResponse {
             status: 200,
             etag: Some(Self::format_etag(job.revision)),
@@ -3825,6 +4108,7 @@ impl IntegrationService {
         {
             return Ok(cached);
         }
+        self.require_manage_authority(ctx, job.provider).await?;
         if job.revision != expected_rev {
             return Err(IntegrationError::conflict(
                 "STALE_REVISION",
@@ -3869,9 +4153,13 @@ impl IntegrationService {
         };
         let detail = job_detail_from_record(&job);
         let resp = ServiceResponse {
-            status: 200,
+            status: 202,
             etag: Some(Self::format_etag(job.revision)),
-            location: None,
+            location: Some(format!(
+                "/v1/creators/{}/integrations/jobs/{}",
+                ctx.creator_id.as_str(),
+                job_id.as_str()
+            )),
             cache_control_no_store: false,
             retry_after_seconds: None,
             body: detail,
@@ -3915,6 +4203,7 @@ impl IntegrationService {
         {
             return Ok(cached);
         }
+        self.require_manage_authority(ctx, job.provider).await?;
         if job.revision != expected_rev {
             return Err(IntegrationError::conflict(
                 "STALE_REVISION",
@@ -3925,23 +4214,26 @@ impl IntegrationService {
         }
 
         let wctx = self.worker_ctx();
-        let detail = reconcile_uncertain_job(&wctx, &ctx.scope, job_id, "api-reconcile").await?;
-        let resp = ServiceResponse {
-            status: 200,
+        let detail = reconcile_uncertain_job_with_idempotency(
+            &wctx,
+            &ctx.scope,
+            job_id,
+            "api-reconcile",
+            Some((ctx, &route_key, idem_key, digest)),
+        )
+        .await?;
+        Ok(ServiceResponse {
+            status: 202,
             etag: Some(Self::format_etag(detail.revision)),
-            location: None,
+            location: Some(format!(
+                "/v1/creators/{}/integrations/jobs/{}",
+                ctx.creator_id.as_str(),
+                job_id.as_str()
+            )),
             cache_control_no_store: false,
             retry_after_seconds: None,
             body: detail,
-        };
-        let idem_rec = self.build_idempotency_record(ctx, &route_key, idem_key, digest, &resp)?;
-        self.persistence
-            .commit(vec![PersistenceWrite::PutIdempotency(
-                idem_rec,
-                WriteCondition::MustNotExist,
-            )])
-            .await?;
-        Ok(resp)
+        })
     }
 
     pub async fn retry_job(
@@ -3980,12 +4272,20 @@ impl IntegrationService {
                 None,
             ));
         }
-        if job.state == JobState::Uncertain {
+        if job.state == JobState::Uncertain || job.has_unreconciled_submission_attempt {
             return Err(IntegrationError::conflict(
                 "UNCERTAIN_REQUIRES_RECONCILE",
-                "Cannot retry an uncertain job; call reconcile first",
+                "Cannot retry a job with an uncertain or unreconciled submission attempt; call reconcile first",
                 ctx.request_id.clone(),
                 Some("reconcile".to_string()),
+            ));
+        }
+        if job.state == JobState::Running {
+            return Err(IntegrationError::conflict(
+                "LEASE_HELD",
+                "Cannot retry an active running job",
+                ctx.request_id.clone(),
+                None,
             ));
         }
 
@@ -4073,6 +4373,7 @@ impl IntegrationService {
                     ctx.request_id.clone(),
                 )
             })?;
+        self.require_view_authority(ctx, rcp.provider).await?;
         Ok(ServiceResponse {
             status: 200,
             etag: Some(Self::format_etag(rcp.revision)),

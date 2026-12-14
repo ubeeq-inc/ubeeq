@@ -79,6 +79,8 @@ pub struct ConsentAttemptRecord {
     pub actor_id: ActorId,
     pub creator_id: CreatorId,
     pub issuer: String,
+    #[serde(default)]
+    pub instance_url: Option<String>,
     pub exact_callback_url: String,
     pub requested_scopes: Vec<String>,
     pub return_path: LocalReturnPath,
@@ -88,6 +90,8 @@ pub struct ConsentAttemptRecord {
     pub target_connection_id: Option<ConnectionId>,
     pub min_revocation_generation: u64,
     pub expires_at: IsoTimestamp,
+    #[serde(default)]
+    pub claim_in_progress: bool,
     pub consumed_at: Option<IsoTimestamp>,
     pub revision: u64,
 }

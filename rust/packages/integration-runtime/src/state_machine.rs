@@ -17,7 +17,7 @@ pub const fn is_legal_transition(from: JobState, to: JobState) -> bool {
         (Queued, Running | Cancelled | RequiresAction | Failed) => true,
         (
             Running,
-            Verifying | Succeeded | HandedOff | Queued | RetryWait | RequiresAction | Uncertain
+            Verifying | Succeeded | HandedOff | RetryWait | RequiresAction | Uncertain
             | CancelRequested | Cancelled | Failed,
         ) => true,
         (Verifying, Succeeded | HandedOff | RetryWait | Uncertain | RequiresAction | Failed) => {
@@ -25,7 +25,9 @@ pub const fn is_legal_transition(from: JobState, to: JobState) -> bool {
         }
         (RetryWait, Running | Queued | Cancelled | RequiresAction | Failed) => true,
         (RequiresAction, Queued | Cancelled | Failed) => true,
-        (CancelRequested, Cancelled | Succeeded | HandedOff | Uncertain | Failed) => true,
+        (CancelRequested, Cancelled | Succeeded | HandedOff | Verifying | Uncertain | Failed) => {
+            true
+        }
         // Uncertain transitions are exclusively performed by `apply_reconcile_outcome`.
         _ => false,
     }
@@ -131,7 +133,14 @@ pub fn apply_step_outcome(
             retry_after_seconds,
             ..
         } => {
-            if job.attempt >= job.max_attempts {
+            if job.cancel_requested || job.state == JobState::CancelRequested {
+                OutcomeTransitionResult {
+                    new_state: JobState::CancelRequested,
+                    new_remote_state: job.remote_state,
+                    next_due_after_seconds: Some(*retry_after_seconds),
+                    clear_unreconciled_attempt: false,
+                }
+            } else if job.attempt >= job.max_attempts {
                 OutcomeTransitionResult {
                     new_state: JobState::Failed,
                     new_remote_state: job.remote_state,
@@ -152,18 +161,23 @@ pub fn apply_step_outcome(
                 }
             }
         }
-        StepOutcome::ReconnectRequired { .. } => OutcomeTransitionResult {
-            new_state: JobState::RequiresAction,
-            new_remote_state: job.remote_state,
-            next_due_after_seconds: None,
-            clear_unreconciled_attempt: true,
-        },
-        StepOutcome::PolicyBlocked { .. } => OutcomeTransitionResult {
-            new_state: JobState::RequiresAction,
-            new_remote_state: job.remote_state,
-            next_due_after_seconds: None,
-            clear_unreconciled_attempt: true,
-        },
+        StepOutcome::ReconnectRequired { .. } | StepOutcome::PolicyBlocked { .. } => {
+            if job.cancel_requested || job.state == JobState::CancelRequested {
+                OutcomeTransitionResult {
+                    new_state: JobState::CancelRequested,
+                    new_remote_state: job.remote_state,
+                    next_due_after_seconds: None,
+                    clear_unreconciled_attempt: false,
+                }
+            } else {
+                OutcomeTransitionResult {
+                    new_state: JobState::RequiresAction,
+                    new_remote_state: job.remote_state,
+                    next_due_after_seconds: None,
+                    clear_unreconciled_attempt: true,
+                }
+            }
+        }
         StepOutcome::UncertainOutcome { .. } => OutcomeTransitionResult {
             new_state: JobState::Uncertain,
             new_remote_state: RemoteState::Unknown,
@@ -192,7 +206,13 @@ pub fn apply_reconcile_outcome(
             // Never hide an already-committed remote effect even if cancel was requested!
             let new_state = match receipt.disposition {
                 ReceiptDisposition::HandedOff => JobState::HandedOff,
-                ReceiptDisposition::Succeeded => JobState::Succeeded,
+                ReceiptDisposition::Succeeded => {
+                    if receipt.observed_remote_state == RemoteState::Processing {
+                        JobState::Verifying
+                    } else {
+                        JobState::Succeeded
+                    }
+                }
             };
             OutcomeTransitionResult {
                 new_state,
@@ -205,18 +225,10 @@ pub fn apply_reconcile_outcome(
             next_due_after_seconds,
             ..
         } => OutcomeTransitionResult {
-            new_state: if was_cancel_requested {
-                JobState::Cancelled
-            } else {
-                JobState::Queued
-            },
+            new_state: JobState::Uncertain,
             new_remote_state: RemoteState::Unknown,
-            next_due_after_seconds: if was_cancel_requested {
-                None
-            } else {
-                *next_due_after_seconds
-            },
-            clear_unreconciled_attempt: true,
+            next_due_after_seconds: *next_due_after_seconds,
+            clear_unreconciled_attempt: false,
         },
         StepOutcome::TerminalFailure {
             observed_remote_state,
@@ -235,22 +247,24 @@ pub fn apply_reconcile_outcome(
             retry_after_seconds,
             ..
         } => OutcomeTransitionResult {
-            new_state: if was_cancel_requested {
-                JobState::Cancelled
-            } else {
-                JobState::RetryWait
-            },
+            new_state: JobState::Uncertain,
             new_remote_state: RemoteState::Unknown,
             next_due_after_seconds: Some(*retry_after_seconds),
             clear_unreconciled_attempt: false,
         },
-        StepOutcome::ReconnectRequired { .. }
-        | StepOutcome::PolicyBlocked { .. }
-        | StepOutcome::UncertainOutcome { .. } => OutcomeTransitionResult {
-            new_state: JobState::RequiresAction,
+        StepOutcome::UncertainOutcome { .. } => OutcomeTransitionResult {
+            new_state: JobState::Uncertain,
             new_remote_state: RemoteState::Unknown,
             next_due_after_seconds: None,
             clear_unreconciled_attempt: false,
         },
+        StepOutcome::ReconnectRequired { .. } | StepOutcome::PolicyBlocked { .. } => {
+            OutcomeTransitionResult {
+                new_state: JobState::RequiresAction,
+                new_remote_state: RemoteState::Unknown,
+                next_due_after_seconds: None,
+                clear_unreconciled_attempt: false,
+            }
+        }
     }
 }

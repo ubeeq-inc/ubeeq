@@ -601,3 +601,71 @@ fn checked_wrappers_and_dyn_traits_validate_inputs() {
     };
     let _ = ctx.callback_url;
 }
+
+#[test]
+fn iso_timestamp_rejects_utf8_boundary_and_canonical_json_errors_map_to_400() {
+    // Non-ASCII UTF-8 strings that previously sliced &value[19..] inside multi-byte 'é' must return Err cleanly
+    for bad in [
+        "2026-12-14T00:00:0é",
+        "2026-12-14T00:00:0é0",
+        " 2026-12-14T00:00:00Z",
+        "2026-12-14T00:00:00Z ",
+        "2026-12-14T00:00:00",
+        "2026-12-14T00:00:00.Z",
+        "2026-12-14T00:00:00+00:xx",
+        "abcd-ef-ghTij:kl:mnZ",
+    ] {
+        assert!(
+            IsoTimestamp::try_new(bad).is_err(),
+            "timestamp '{bad}' must return Err without panicking"
+        );
+    }
+
+    // Serde deserialization of TaggedOperationRequest and SubmitOperationRequest must return Err, not panic
+    let bad_schedule = json!({
+        "schemaVersion": "1",
+        "operation": "schedule",
+        "provider": "tumblr",
+        "connectionId": "con_1",
+        "destinationId": "dst_1",
+        "workId": "w1",
+        "workRevision": "1",
+        "assets": [],
+        "visibility": "private",
+        "notify": false,
+        "subscriberEmail": false,
+        "scheduledAt": "2026-12-14T00:00:0é",
+        "metadata": {}
+    });
+    assert!(serde_json::from_value::<TaggedOperationRequest>(bad_schedule).is_err());
+
+    let bad_submit = json!({
+        "previewId": "prv_1",
+        "digest": "sha256:abc",
+        "intent": "confirm",
+        "scheduledAt": "2026-12-14T00:00:0é0"
+    });
+    assert!(serde_json::from_value::<SubmitOperationRequest>(bad_submit).is_err());
+
+    // Valid RFC3339 timestamps
+    for ok in [
+        "2026-12-14T00:00:00Z",
+        "2026-12-14t00:00:00z",
+        "2026-12-14T00:00:00.123456Z",
+        "2026-12-14T00:00:00+00:00",
+        "2026-12-14T00:00:00.5-05:00",
+    ] {
+        assert!(IsoTimestamp::try_new(ok).is_ok(), "'{ok}' must succeed");
+    }
+
+    // CANONICAL_JSON_* error codes map to HTTP 400
+    for code in [
+        "CANONICAL_JSON_NON_FINITE",
+        "CANONICAL_JSON_NUMBER",
+        "CANONICAL_JSON_STRING",
+        "CANONICAL_JSON_KEY",
+    ] {
+        let err = IntegrationError::bad_request(code, "Canonical JSON error", req_id());
+        assert_eq!(err.http_status(), 400, "{code} must map to 400");
+    }
+}

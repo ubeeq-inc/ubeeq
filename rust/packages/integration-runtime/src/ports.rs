@@ -81,13 +81,13 @@ pub struct WorkAuthoritySnapshot {
     pub rights_attested: bool,
     pub adult_attested: bool,
     pub consent_attested: bool,
-    // Nightframe / product B eligibility signals
+    // Product B (NF) eligibility signals
     pub violence_or_exploitation_signal: bool,
     pub nudity_signal: Option<String>,
     pub adult_subject_assurance_confirmed: Option<bool>,
     pub detected_min_age_estimate: Option<f64>,
     pub age_detection_confidence: Option<f64>,
-    // Brightpush / product C brand-safety & org approval context
+    // Product C (BP) brand-safety & org approval context
     pub trademark_or_deceptive_claim_signal: bool,
     pub text_safety_flags: Vec<String>,
     pub is_organization_publication: Option<bool>,
@@ -400,6 +400,7 @@ pub trait HostPersistencePort: Send + Sync {
 
     fn get_inbox_event<'a>(
         &'a self,
+        scope: &'a ScopeKey,
         provider: TargetProviderSlug,
         installation_id: &'a str,
         test_mode: bool,

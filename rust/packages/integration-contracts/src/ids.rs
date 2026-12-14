@@ -305,26 +305,57 @@ pub struct IsoTimestamp(String);
 impl IsoTimestamp {
     pub fn try_new(value: impl Into<String>) -> Result<Self, ContractValidationError> {
         let value = value.into();
-        let trimmed = value.trim();
-        let bytes = value.as_bytes();
-        let looks_rfc3339 = !trimmed.is_empty()
-            && bytes.len() >= 20
-            && bytes[4] == b'-'
-            && bytes[7] == b'-'
-            && (bytes[10] == b'T' || bytes[10] == b't')
-            && bytes[13] == b':'
-            && bytes[16] == b':'
-            && (value.ends_with('Z')
-                || value.ends_with('z')
-                || value.contains('+')
-                || value[19..].contains('-'));
-        if !looks_rfc3339 {
+        if !Self::is_valid_rfc3339(&value) {
             return Err(ContractValidationError::new(
                 "timestamp",
                 "must be an RFC3339 date-time string",
             ));
         }
         Ok(Self(value))
+    }
+
+    fn is_valid_rfc3339(value: &str) -> bool {
+        if !value.is_ascii() || value.trim() != value {
+            return false;
+        }
+        let bytes = value.as_bytes();
+        if bytes.len() < 20 {
+            return false;
+        }
+        let date_time_ok = bytes[0..4].iter().all(u8::is_ascii_digit)
+            && bytes[4] == b'-'
+            && bytes[5..7].iter().all(u8::is_ascii_digit)
+            && bytes[7] == b'-'
+            && bytes[8..10].iter().all(u8::is_ascii_digit)
+            && (bytes[10] == b'T' || bytes[10] == b't')
+            && bytes[11..13].iter().all(u8::is_ascii_digit)
+            && bytes[13] == b':'
+            && bytes[14..16].iter().all(u8::is_ascii_digit)
+            && bytes[16] == b':'
+            && bytes[17..19].iter().all(u8::is_ascii_digit);
+        if !date_time_ok {
+            return false;
+        }
+
+        let mut rest = &bytes[19..];
+        if rest.starts_with(b".") {
+            let frac_digits = rest[1..].iter().take_while(|b| b.is_ascii_digit()).count();
+            if frac_digits == 0 {
+                return false;
+            }
+            rest = &rest[1 + frac_digits..];
+        }
+
+        match rest {
+            [b'Z'] | [b'z'] => true,
+            [b'+' | b'-', h1, h2, b':', m1, m2] => {
+                h1.is_ascii_digit()
+                    && h2.is_ascii_digit()
+                    && m1.is_ascii_digit()
+                    && m2.is_ascii_digit()
+            }
+            _ => false,
+        }
     }
 
     pub fn as_str(&self) -> &str {

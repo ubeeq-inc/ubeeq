@@ -26,7 +26,7 @@ const visit = (directory) => {
     const path = relative(root, file);
     if (path === self) continue;
     if (statSync(file).isDirectory()) visit(file);
-    else if (/\.(?:ts|tsx|js|mjs|json|md|ya?ml|css|html)$/i.test(file)) {
+    else if (/\.(?:ts|tsx|js|mjs|json|md|ya?ml|css|html|rs|toml)$/i.test(file)) {
       const rawContents = readFileSync(file, "utf8");
       const contents = rawContents.toLowerCase();
       if (!protectedNameDocumentationExceptions.has(path)) {
