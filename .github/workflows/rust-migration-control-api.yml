@@ -28,6 +28,9 @@ on:
       - packages/processing/src/**
       - packages/storage/src/**
       - packages/jobs/src/**
+      - adapters/aws/scripts/reference-api-fixture.mjs
+      - scripts/verify-reference-api-rust-parity.mjs
+      - migration/reference-api-parity.json
       - migration/backend-parity.json
       - package-lock.json
   push:
@@ -57,6 +60,9 @@ on:
       - packages/processing/src/**
       - packages/storage/src/**
       - packages/jobs/src/**
+      - adapters/aws/scripts/reference-api-fixture.mjs
+      - scripts/verify-reference-api-rust-parity.mjs
+      - migration/reference-api-parity.json
       - migration/backend-parity.json
       - package-lock.json
 
@@ -91,7 +97,8 @@ jobs:
       - run: node scripts/verify-migration-worker-rust-parity.mjs
       - run: node scripts/verify-migration-cell-rust-parity.mjs
       - run: node scripts/verify-reference-worker-rust-parity.mjs
-      - run: node scripts/backend-parity.mjs
+      - run: node scripts/verify-reference-api-rust-parity.mjs
+      - run: node scripts/backend-parity.mjs --require-parity
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 30

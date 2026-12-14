@@ -1,0 +1,589 @@
+{
+  "node": {
+    "source": "apps/reference-api/src/lambda.ts",
+    "export": "handler"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/migration-control-rust/src/reference_api.rs"
+  },
+  "cases": [
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "status": 200
+    },
+    {
+      "id": "ready",
+      "method": "GET",
+      "path": "/ready",
+      "status": 200
+    },
+    {
+      "id": "diagnostics",
+      "method": "GET",
+      "path": "/diagnostics",
+      "status": 200
+    },
+    {
+      "id": "discovery",
+      "method": "GET",
+      "path": "/.well-known/ubeeq",
+      "status": 200
+    },
+    {
+      "id": "missing",
+      "method": "GET",
+      "path": "/v1/unknown",
+      "status": 404
+    },
+    {
+      "id": "public",
+      "method": "GET",
+      "path": "/v1/public/works/absent",
+      "status": 404
+    },
+    {
+      "id": "delivery",
+      "method": "GET",
+      "path": "/v1/delivery/missing",
+      "status": 404
+    },
+    {
+      "id": "website",
+      "method": "GET",
+      "path": "/v1/websites/catalogue",
+      "status": 404
+    },
+    {
+      "id": "disabled",
+      "method": "POST",
+      "path": "/v1/organizations",
+      "status": 403
+    },
+    {
+      "id": "route",
+      "method": "GET",
+      "path": "/v1/routing/creators/unknown",
+      "status": 503
+    },
+    {
+      "id": "operations",
+      "method": "GET",
+      "path": "/v1/operations/jobs",
+      "status": 404
+    },
+    {
+      "id": "sign-in-owner",
+      "method": "POST",
+      "path": "/v1/auth/sign-in",
+      "body": {
+        "email": "owner@example.test",
+        "password": "fixture-only"
+      },
+      "status": 200
+    },
+    {
+      "id": "sign-in-invalid",
+      "method": "POST",
+      "path": "/v1/auth/sign-in",
+      "body": {
+        "email": "invalid@example.test",
+        "password": "fixture-only"
+      },
+      "status": 401
+    },
+    {
+      "id": "sign-in-challenge",
+      "method": "POST",
+      "path": "/v1/auth/sign-in",
+      "body": {
+        "email": "challenge@example.test",
+        "password": "fixture-only"
+      },
+      "status": 409
+    },
+    {
+      "id": "sign-in-outage",
+      "method": "POST",
+      "path": "/v1/auth/sign-in",
+      "body": {
+        "email": "outage@example.test",
+        "password": "fixture-only"
+      },
+      "status": 503
+    },
+    {
+      "id": "anonymous",
+      "method": "GET",
+      "path": "/v1/creators/me",
+      "status": 401
+    },
+    {
+      "id": "bad",
+      "method": "GET",
+      "path": "/v1/works",
+      "user": "bad",
+      "status": 401
+    },
+    {
+      "id": "customer",
+      "method": "GET",
+      "path": "/v1/creators",
+      "user": "customer",
+      "status": 403
+    },
+    {
+      "id": "caps",
+      "method": "GET",
+      "path": "/v1/host-capabilities",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "empty",
+      "method": "GET",
+      "path": "/v1/creators",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "invalid",
+      "method": "POST",
+      "path": "/v1/creators",
+      "user": "owner",
+      "body": {},
+      "status": 400
+    },
+    {
+      "id": "create",
+      "method": "POST",
+      "path": "/v1/creators",
+      "user": "owner",
+      "body": {
+        "handle": "writer",
+        "displayName": "Writer",
+        "idempotencyKey": "creator_1"
+      },
+      "status": 201
+    },
+    {
+      "id": "replay",
+      "method": "POST",
+      "path": "/v1/creators",
+      "user": "owner",
+      "body": {
+        "handle": "writer",
+        "displayName": "Writer",
+        "idempotencyKey": "creator_1"
+      },
+      "status": 201
+    },
+    {
+      "id": "second",
+      "method": "POST",
+      "path": "/v1/creators",
+      "user": "other",
+      "body": {
+        "handle": "other",
+        "displayName": "Writer",
+        "idempotencyKey": "creator_2"
+      },
+      "status": 403
+    },
+    {
+      "id": "me",
+      "method": "GET",
+      "path": "/v1/creators/me",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "works",
+      "method": "GET",
+      "path": "/v1/works",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "work",
+      "method": "POST",
+      "path": "/v1/works",
+      "user": "owner",
+      "body": {
+        "title": "First",
+        "idempotencyKey": "work_1"
+      },
+      "status": 201
+    },
+    {
+      "id": "work-replay",
+      "method": "POST",
+      "path": "/v1/works",
+      "user": "owner",
+      "body": {
+        "title": "First",
+        "idempotencyKey": "work_1"
+      },
+      "status": 201
+    },
+    {
+      "id": "conflict",
+      "method": "POST",
+      "path": "/v1/works",
+      "user": "owner",
+      "body": {
+        "title": "Another",
+        "idempotencyKey": "work_1"
+      },
+      "status": 409
+    },
+    {
+      "id": "detail",
+      "method": "GET",
+      "path": "/v1/works/$work",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "foreign",
+      "method": "GET",
+      "path": "/v1/works/$work",
+      "user": "other",
+      "status": 403
+    },
+    {
+      "id": "patch",
+      "method": "PATCH",
+      "path": "/v1/works/$work",
+      "user": "owner",
+      "body": {
+        "revision": 1,
+        "title": "Changed"
+      },
+      "status": 200
+    },
+    {
+      "id": "stale",
+      "method": "PATCH",
+      "path": "/v1/works/$work",
+      "user": "owner",
+      "body": {
+        "revision": 1,
+        "title": "Conflict"
+      },
+      "status": 409
+    },
+    {
+      "id": "collections",
+      "method": "GET",
+      "path": "/v1/collections",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "collection",
+      "method": "POST",
+      "path": "/v1/collections",
+      "user": "owner",
+      "body": {
+        "title": "Library",
+        "idempotencyKey": "collection_1"
+      },
+      "status": 201
+    },
+    {
+      "id": "collection-detail",
+      "method": "GET",
+      "path": "/v1/collections/$collection",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "invalid-import",
+      "method": "POST",
+      "path": "/v1/imports/validate",
+      "user": "owner",
+      "body": {},
+      "status": 400
+    },
+    {
+      "id": "activity",
+      "method": "POST",
+      "path": "/v1/activity/command",
+      "user": "owner",
+      "body": {},
+      "status": 404
+    },
+    {
+      "id": "collection-rename",
+      "method": "PATCH",
+      "path": "/v1/collections/$collection",
+      "user": "owner",
+      "body": {
+        "title": "New library",
+        "revision": 1
+      },
+      "status": 200
+    },
+    {
+      "id": "membership",
+      "method": "PUT",
+      "path": "/v1/collections/$collection/works",
+      "user": "owner",
+      "body": {
+        "workIds": [
+          "$work"
+        ],
+        "expectedWorkIds": [],
+        "revision": 2
+      },
+      "status": 200
+    },
+    {
+      "id": "list",
+      "method": "GET",
+      "path": "/v1/collections",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "invalid-order",
+      "method": "PUT",
+      "path": "/v1/collections/$collection/works",
+      "user": "owner",
+      "body": {
+        "workIds": [
+          "$work",
+          "$work"
+        ],
+        "expectedWorkIds": [],
+        "revision": 3
+      },
+      "status": 400
+    },
+    {
+      "id": "migration",
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "user": "owner",
+      "status": 503
+    },
+    {
+      "id": "export",
+      "method": "GET",
+      "path": "/v1/exports/me",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "validate",
+      "method": "POST",
+      "path": "/v1/imports/validate",
+      "user": "owner",
+      "body": {
+        "manifest": "$manifest"
+      },
+      "status": 200
+    },
+    {
+      "id": "publish",
+      "method": "POST",
+      "path": "/v1/works/$work/publications",
+      "user": "owner",
+      "body": {
+        "destination": "native"
+      },
+      "status": 409
+    },
+    {
+      "id": "withdraw",
+      "method": "PUT",
+      "path": "/v1/works/$work/publications/native",
+      "user": "owner",
+      "body": {
+        "published": false
+      },
+      "status": 200
+    },
+    {
+      "id": "upload-invalid",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "abc"
+      },
+      "status": 400
+    },
+    {
+      "id": "upload",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "upload_1",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 201
+    },
+    {
+      "id": "upload-replay",
+      "method": "POST",
+      "path": "/v1/uploads",
+      "user": "owner",
+      "body": {
+        "workId": "$work",
+        "idempotencyKey": "upload_1",
+        "mimeType": "image/png",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 201
+    },
+    {
+      "id": "queue-lost",
+      "user": "owner",
+      "method": "POST",
+      "path": "/v1/uploads/$upload/complete",
+      "body": {
+        "workId": "$work",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 202
+    },
+    {
+      "id": "complete",
+      "user": "owner",
+      "method": "POST",
+      "path": "/v1/uploads/$upload/complete",
+      "body": {
+        "workId": "$work",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 202
+    },
+    {
+      "id": "complete-replay",
+      "user": "owner",
+      "method": "POST",
+      "path": "/v1/uploads/$upload/complete",
+      "body": {
+        "workId": "$work",
+        "byteLength": 3,
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "status": 202
+    },
+    {
+      "id": "delete",
+      "method": "DELETE",
+      "path": "/v1/works/$work",
+      "user": "owner",
+      "body": {
+        "revision": 2
+      },
+      "status": 200
+    },
+    {
+      "id": "after-delete",
+      "method": "GET",
+      "path": "/v1/works",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "dry",
+      "method": "POST",
+      "path": "/v1/imports",
+      "user": "owner",
+      "body": {
+        "importId": "transfer",
+        "manifest": "$fresh",
+        "dryRun": true
+      },
+      "status": 200
+    },
+    {
+      "id": "import",
+      "method": "POST",
+      "path": "/v1/imports",
+      "user": "owner",
+      "body": {
+        "importId": "transfer",
+        "manifest": "$fresh",
+        "dryRun": false
+      },
+      "status": 201
+    },
+    {
+      "id": "import-replay",
+      "method": "POST",
+      "path": "/v1/imports",
+      "user": "owner",
+      "body": {
+        "importId": "transfer",
+        "manifest": "$fresh",
+        "dryRun": false
+      },
+      "status": 200
+    },
+    {
+      "id": "manifest-conflict",
+      "method": "POST",
+      "path": "/v1/imports",
+      "user": "owner",
+      "body": {
+        "importId": "transfer",
+        "manifest": "$manifest",
+        "dryRun": false
+      },
+      "status": 409
+    },
+    {
+      "id": "imported",
+      "path": "/v1/works/imported-work",
+      "method": "GET",
+      "user": "owner",
+      "status": 200
+    },
+    {
+      "id": "sign-out",
+      "method": "POST",
+      "path": "/v1/auth/sign-out",
+      "user": "owner",
+      "status": 204
+    },
+    {
+      "id": "claim-no-operations",
+      "method": "POST",
+      "path": "/v1/operations/holds",
+      "user": "owner",
+      "body": {
+        "subjectType": "creator",
+        "subjectId": "owner"
+      },
+      "status": 404
+    },
+    {
+      "id": "regional",
+      "method": "GET",
+      "path": "/v1/operations/regional/routes",
+      "user": "owner",
+      "status": 404
+    }
+  ],
+  "helpers": {
+    "migration-fixture.mjs": "d2eeea8117e58c96df3973ed748986f3bf9df51379544c9ca24682d5cbd3ffac",
+    "reference-api-fixture.mjs": "fccf8cde0d3d6583d487410971b8d099ea1ff15fd0f9069fd3a9f20abe2f1117"
+  }
+}
