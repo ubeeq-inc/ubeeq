@@ -459,3 +459,11 @@ mod creation_tests {
         assert_eq!(tx.list("audit").unwrap().len(), 1);
     }
 }
+
+#[cfg(feature = "management")]
+impl Records<'_> {
+    pub fn creator_history(&self, manager: &ubeeq_commerce::management::Manager<'_>) -> Result<V> {
+        let state = self.state.borrow();
+        manager.with_connections(self, &state["connections"], &state["audits"])
+    }
+}
