@@ -16,12 +16,12 @@ mod history;
 #[cfg(feature = "access")]
 pub use history::history;
 pub mod capture;
-pub mod webhook;
 mod delivery;
 pub mod mail;
 pub mod member;
 #[cfg(feature = "access")]
 pub mod refresh;
+pub mod webhook;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -61,6 +61,14 @@ pub trait Transaction {
     fn list(&self, kind: &str) -> Result<Vec<V>>;
     fn insert(&self, kind: &str, row: &V, unique: Option<&str>) -> Result<()>;
     fn update(&self, kind: &str, row: &V) -> Result<()>;
+    /// Read the exact stored connection within the checkout transaction.
+    fn checkout_connection(&self, _id: &str) -> Result<Option<V>> {
+        Err(Error::Storage)
+    }
+    /// Reserve both the customer request and the provider reference atomically.
+    fn insert_checkout(&self, _row: &V, _request: &str, _reference: &str) -> Result<()> {
+        Err(Error::Storage)
+    }
     /// Record merchant verification from a payment in this transaction.
     /// Stores that cannot participate must fail closed.
     fn record_verified_payment(&self, _payment: &V) -> Result<()> {
@@ -253,8 +261,8 @@ fn active(grant: &V, now: &str) -> Result<bool> {
 #[cfg(feature = "access")]
 pub mod settlement;
 
+pub mod creation;
 #[cfg(feature = "access")]
 pub mod mapping;
 #[cfg(feature = "access")]
 pub mod reconciliation;
-pub mod creation;

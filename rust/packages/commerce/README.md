@@ -432,3 +432,19 @@ Fence publication against both the lease and connection revision. A retry
 more than five hours after creation moves the order to review. Only verified
 settlement can grant access. The first provider-confirmed merchant may bind
 an unbound connection. A merchant already specified by the offer must match.
+
+### Checkout submission
+
+Use `member::session::checkout::submission::execute` with the authenticated
+actor and a trusted policy callback. The callback validates the creator and
+offer and returns the included child collection IDs eligible for ownership
+discounts. Never use client-supplied ownership information. Permanent gallery
+access to one child saves 20 percent, and two or more save 25 percent.
+Billing and external offers are excluded.
+
+The host maps a quote to HTTP 200 and submission to HTTP 202. Implement
+`Transaction::checkout_connection` and `Transaction::insert_checkout` to
+accept orders. Both default to a storage error. The checkout and both unique
+reservations must commit with the creation job. A changed expected price
+rolls back gift claims. A repeated key returns the original order even if
+the offer has since changed. A key reused for another version conflicts.

@@ -124,6 +124,23 @@ impl Transaction for Records<'_> {
         state["records"][kind][id] = row.clone();
         Ok(())
     }
+    fn checkout_connection(&self, id: &str) -> Result<Option<V>> {
+        let state = self.state.borrow();
+        let Some(app) = state["connections"].get(id) else {
+            return Ok(None);
+        };
+        self.validate(app, id)?;
+        Ok(Some(app.clone()))
+    }
+    fn insert_checkout(&self, row: &V, request: &str, reference: &str) -> Result<()> {
+        let key = format!("checkout:{reference}");
+        if self.state.borrow()["uniques"].get(&key).is_some() {
+            return Err(Error::StaleRevision);
+        }
+        self.insert("checkout", row, Some(request))?;
+        self.state.borrow_mut()["uniques"][key] = row["id"].clone();
+        Ok(())
+    }
     fn record_verified_payment(&self, payment: &V) -> Result<()> {
         let connection = payment["connectionId"]
             .as_str()
