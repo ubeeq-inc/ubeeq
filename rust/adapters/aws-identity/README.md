@@ -52,3 +52,22 @@ The trusted qualification runner can set `CURRENT_ACCOUNT_RUST_MANIFEST` and
 Node checkout. Receipts identify the executed library, manifest/lock and Node
 source hashes separately from the public comparison tool. Consumer receipts
 belong in the consumer's repository; these options do not affect the adapter.
+
+## Customer sessions
+
+`Accounts::current_customer(application, subject)` first checks the pool
+schema, claims trigger version, and write permissions of every app client.
+The application ID comes from trusted host configuration. The lookup then
+reads the provider user, live account, and current authorization subject.
+It reports whether initial password setup or standard sign-in is required.
+Treat missing or failed evidence as denial. Never return the internal
+identity object directly to a caller.
+
+The method reads provider evidence only. A host must still bind the live
+Commerce session and revalidate profile, role, and membership at acceptance.
+Password authentication and provider mutations require separate operations.
+
+Run the SDK comparison from the repository root with
+`node adapters/aws/scripts/verify-current-account-rust-parity.mjs --customers`.
+Omitting the flag keeps the original account and subject comparison usable
+with consumers pinned to earlier drivers.

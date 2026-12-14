@@ -566,6 +566,54 @@ add(
   { operation: "subject", attempts: 2 },
 );
 
+// Older consumers can still run their original account-only driver.
+const customers = process.argv.includes("--customers");
+if (customers) {
+  const configuration = {
+    operation: "DescribeUserPool",
+    input: { UserPoolId: pool },
+    body: { UserPool: {
+      SchemaAttributes: [{Name:"custom:account_scope",AttributeDataType:"String"}],
+      LambdaConfig: {PreTokenGenerationConfig:{LambdaVersion:"V2_0",LambdaArn:"fixture"}},
+    }},
+  };
+  const clients = (id, token, next) => ({
+    operation:"ListUserPoolClients",
+    input:{UserPoolId:pool,MaxResults:60,...(token?{NextToken:token}:{})},
+    body:{UserPoolClients:[{ClientId:id}],...(next?{NextToken:next}:{})},
+  });
+  const describe = (id, writes) => ({
+    operation:"DescribeUserPoolClient",
+    input:{UserPoolId:pool,ClientId:id},
+    body:{UserPoolClient:writes?{WriteAttributes:writes}:{}},
+  });
+  const first=[configuration,clients("client",null,"page"),describe("client",["email"])];
+  const all=[...first,clients("other","page"),describe("other",["name"])];
+  const customer=(name,steps,extra={})=>add("customer-"+name,steps,{operation:"customer",...extra});
+  customer("missing-trigger",[{...configuration,body:{UserPool:{SchemaAttributes:configuration.body.UserPool.SchemaAttributes}}}]);
+  customer("missing-write-proof",[...first,clients("other","page"),describe("other")]);
+  customer("writable-scope",[...first,clients("other","page"),describe("other",["custom:account_scope"])]);
+  customer("repeated-client",[...first,clients("client","page")]);
+  customer("repeated-page",[...first,clients("other","page","page"),describe("other",[])]);
+  customer("absent-client",[configuration,clients("other"),describe("other",["email"])]);
+  customer("absent-user",[...all,get(null,missing),listing({Users:[]})]);
+  const attrs=[attribute("sub","actor"),attribute("email","Reader@example.test"),attribute("email_verified","true"),attribute("custom:account_scope","customer_account")];
+  customer("ambiguous-email",[...all,get(user({UserAttributes:[...attrs,attrs[1]]}))]);
+  for(const [name,fields,roles] of [
+    ["confirmed",{},[]],
+    ["initial",{UserStatus:"FORCE_CHANGE_PASSWORD"},[]],
+    ["disabled",{Enabled:false},[]],
+    ["mfa",{UserMFASettingList:["SOFTWARE_TOKEN_MFA"]},[]],
+    ["privileged",{},["Artists"]],
+    ["legacy",{},[]],
+    ["unverified",{UserAttributes:attrs.map(a=>a.Name==="email_verified"?attribute(a.Name,"false"):a)},[]],
+  ]){
+    const read=get(user({UserAttributes:attrs,...fields}));
+    customer(name,[...all,read,read,read,...(fields.Enabled===false?[]:[groups({Groups:roles.map(GroupName=>({GroupName}))})])],
+      name==="legacy"?{mode:"legacy_username"}:{});
+  }
+}
+
 let index = -1,
   language,
   position = 0,
@@ -645,7 +693,11 @@ try {
       const identity = new CognitoIdentity(client, pool, "client", {
         subjectIdMode: c.mode,
       });
-      const value = await identity[
+      let value;
+      if(c.operation==="customer"){
+        await identity.customerAccounts.verifyConfiguration();
+        value=await identity.customerAccounts.current(c.subjectId);
+      } else value = await identity[
         c.operation === "subject" ? "getAuthorizationSubject" : "getAccount"
       ](c.subjectId);
       expected.push({
@@ -740,7 +792,7 @@ try {
       lockSha256: hash(readFileSync(join(dirname(rustManifest), "Cargo.lock"))),
       librarySource: library.source,
       libraryFiles: Object.fromEntries(
-        ["Cargo.toml", "src/lib.rs", "src/native.rs"].map((path) => [
+        ["Cargo.toml", "src/lib.rs", "src/native.rs", ...(customers?["src/customer.rs"]:[])].map((path) => [
           path,
           hash(readFileSync(join(dirname(library.manifest_path), path))),
         ]),
@@ -766,6 +818,7 @@ try {
         "rust/adapters/aws-identity/Cargo.lock",
         "rust/adapters/aws-identity/src/lib.rs",
         "rust/adapters/aws-identity/src/native.rs",
+        ...(customers?["rust/adapters/aws-identity/src/customer.rs"]:[]),
         "rust/adapters/aws-identity/src/bin/current-account-parity.rs",
       ].map((path) => [path, hash(readFileSync(path))]),
     ),

@@ -52,7 +52,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .build();
             let reader = Accounts::new(Client::from_conf(config), "us-east-2_fixture".into(), mode);
             let id = c["subjectId"].as_str().unwrap();
-            if c["operation"] == "subject" {
+            if c["operation"] == "customer" {
+                reader.current_customer("client", id).await
+            } else if c["operation"] == "subject" {
                 reader.get_authorization_subject(id).await
             } else {
                 reader.get_account(id).await
