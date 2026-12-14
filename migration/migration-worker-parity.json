@@ -1,0 +1,318 @@
+{
+  "node": {
+    "source": "apps/reference-api/src/lambda.ts",
+    "export": "migrationControlWorker"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/migration-control-rust/src/worker.rs"
+  },
+  "cases": [
+    {
+      "id": "mixed",
+      "reset": true,
+      "badRecords": true,
+      "fail": "import",
+      "state": "transferred",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export",
+        "import"
+      ],
+      "retry": true,
+      "writes": 1
+    },
+    {
+      "id": "recover-import",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "import",
+        "enable"
+      ]
+    },
+    {
+      "id": "replay",
+      "state": "cutover",
+      "revision": 2,
+      "calls": []
+    },
+    {
+      "id": "early-retire",
+      "operation": "retire",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "release-failed",
+      "operation": "rollback",
+      "fail": "source_release",
+      "state": "cutover",
+      "revision": 3,
+      "calls": [
+        "rollback",
+        "source_release"
+      ],
+      "retry": true
+    },
+    {
+      "id": "release-retry",
+      "operation": "rollback",
+      "state": "rolled_back",
+      "revision": 3,
+      "calls": [
+        "source_release"
+      ]
+    },
+    {
+      "id": "rollback-replay",
+      "operation": "rollback",
+      "state": "rolled_back",
+      "revision": 3,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "resume-all",
+      "reset": true,
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "source_hold",
+        "export",
+        "import",
+        "enable"
+      ],
+      "writes": 1
+    },
+    {
+      "id": "retire",
+      "expire": true,
+      "operation": "retire",
+      "state": "retired",
+      "revision": 2,
+      "calls": [
+        "retire"
+      ]
+    },
+    {
+      "id": "retired-replay",
+      "state": "retired",
+      "revision": 2,
+      "calls": []
+    },
+    {
+      "id": "inactive-cell",
+      "reset": true,
+      "state": "requested",
+      "revision": 1,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "corrupt-source",
+      "reset": true,
+      "state": "exported",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export"
+      ],
+      "retry": true
+    },
+    {
+      "id": "retry-transfer",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "import",
+        "enable"
+      ],
+      "writes": 1
+    },
+    {
+      "id": "wrong-prefix",
+      "reset": true,
+      "state": "exported",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export"
+      ],
+      "retry": true
+    },
+    {
+      "id": "lost-cell-reply",
+      "reset": true,
+      "state": "source_hold",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export"
+      ],
+      "retry": true
+    },
+    {
+      "id": "resume-export",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "export",
+        "import",
+        "enable"
+      ],
+      "writes": 1
+    },
+    {
+      "id": "checkpoint-race",
+      "reset": true,
+      "state": "requested",
+      "revision": 1,
+      "calls": [
+        "source_hold"
+      ],
+      "retry": true
+    },
+    {
+      "id": "recover-race",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "source_hold",
+        "export",
+        "import",
+        "enable"
+      ],
+      "writes": 1
+    }
+  ],
+  "rustGuards": [
+    {
+      "id": "changed-cell",
+      "reset": true,
+      "state": "requested",
+      "revision": 1,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "wrong-bucket",
+      "reset": true,
+      "state": "exported",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export"
+      ],
+      "retry": true
+    },
+    {
+      "id": "lost-put",
+      "reset": true,
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "source_hold",
+        "export",
+        "import",
+        "enable"
+      ],
+      "writes": 1
+    },
+    {
+      "id": "stale-route",
+      "expire": true,
+      "operation": "retire",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "existing-foreign",
+      "reset": true,
+      "state": "exported",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export"
+      ],
+      "retry": true
+    },
+    {
+      "id": "corrupt-destination",
+      "reset": true,
+      "state": "transferred",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export",
+        "import"
+      ],
+      "retry": true,
+      "writes": 1
+    },
+    {
+      "id": "bad-count",
+      "state": "transferred",
+      "revision": 1,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "broken-record",
+      "reset": true,
+      "badRecords": true,
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "source_hold",
+        "export",
+        "import",
+        "enable"
+      ],
+      "writes": 1
+    },
+    {
+      "id": "enable-failed",
+      "reset": true,
+      "fail": "enable",
+      "state": "verified",
+      "revision": 1,
+      "calls": [
+        "source_hold",
+        "export",
+        "import",
+        "enable"
+      ],
+      "retry": true,
+      "writes": 1
+    },
+    {
+      "id": "bad-verification",
+      "state": "verified",
+      "revision": 1,
+      "calls": [],
+      "retry": true
+    },
+    {
+      "id": "retry-verified",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [
+        "enable"
+      ]
+    },
+    {
+      "id": "wrong-rollback-route",
+      "operation": "rollback",
+      "state": "cutover",
+      "revision": 2,
+      "calls": [],
+      "retry": true
+    }
+  ]
+}

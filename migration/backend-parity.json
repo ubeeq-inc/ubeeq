@@ -277,7 +277,7 @@
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/store.rs",
-            "sha256": "c1c56946cd32755c397c73a61c9d184909fdcc98f76449700148f1e52eac3cb1"
+            "sha256": "375307a38e7e015ec9e1f89b274ba085aa9ac4d3ce1d8ed7f70a8682e2774816"
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
@@ -348,11 +348,98 @@
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/worker.rs"
       },
-      "status": "blocked",
-      "blockers": [
-        "A Rust target or unit-test count alone does not establish behavioral parity.",
-        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
-      ]
+      "status": "local-parity",
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
+        "command": "node scripts/verify-migration-worker-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-migration-worker-rust-parity.mjs",
+          "sha256": "3b53bceea303c3358d846694c82580303e4778dc7ce0b39ed4126ef921e4d028"
+        },
+        "fixtures": [
+          {
+            "path": "migration/migration-worker-parity.json",
+            "sha256": "43f1ac5df31a565f5de16ce1e1857c28215b226838541779b49f09879ae067fa"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/worker.rs",
+            "sha256": "ac3801eab004a7258937ea9b31374be3a2cfa9a655f17a49162f2625bd6b42cf"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/worker/transfer.rs",
+            "sha256": "75c9a8bfd61bd9df32eb2d76f0e84f2c0b805777c1a11d0d44558763299be26d"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/lifecycle.rs",
+            "sha256": "ad4aa5f027d90be81ceab9d07b858dc43c3544cd959d38cea7d01940a8ed9bb0"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/lib.rs",
+            "sha256": "2509168840471618e2036945a18b12169406316d35a1262c7012a4618201f7cc"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/store.rs",
+            "sha256": "375307a38e7e015ec9e1f89b274ba085aa9ac4d3ce1d8ed7f70a8682e2774816"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+            "sha256": "eeb5c8df30ad195b240e52eb0bb311b9fcb0e2826e48ecf8683c13da7b18528e"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/Cargo.lock",
+            "sha256": "91a8074dfdd3d4d9af46cda2925ce20a5eeb1ef450d346cee5496f1d94e9ec7a"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "resume-all",
+              "retire",
+              "recover-import"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "mixed",
+              "wrong-prefix",
+              "corrupt-source"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "inactive-cell",
+              "early-retire",
+              "wrong-prefix"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "replay",
+              "retired-replay",
+              "rollback-replay",
+              "release-retry"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "mixed",
+              "release-failed",
+              "checkpoint-race",
+              "recover-race",
+              "retry-transfer"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "lost-cell-reply",
+              "resume-export"
+            ]
+          }
+        }
+      }
     },
     {
       "id": "apps/reference-api/src/lambda.ts#web",

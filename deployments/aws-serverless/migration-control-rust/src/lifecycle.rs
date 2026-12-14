@@ -110,6 +110,18 @@ fn inventory(value: &Value) -> Result<&Vec<Value>> {
     Ok(objects)
 }
 
+fn exported_count(checkpoint: &Value) -> Result<usize> {
+    let count = inventory(checkpoint)?.len();
+    let checksum = string(checkpoint, "manifestChecksum")?;
+    if checkpoint["objectCount"] != count
+        || checksum.len() != 64
+        || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("Invalid migration export evidence.".into());
+    }
+    Ok(count)
+}
+
 struct Orchestrator<'a, B, C> {
     backend: &'a mut B,
     clock: C,
@@ -169,12 +181,12 @@ impl<B: MigrationBackend, C: FnMut() -> OffsetDateTime> Orchestrator<'_, B, C> {
                     })).await?;
                 }
                 "exported" => {
-                    inventory(checkpoint)?;
+                    exported_count(checkpoint)?;
                     self.backend.transfer(checkpoint).await?;
                     self.advance(checkpoint, "transferred", Value::Null).await?;
                 }
                 "transferred" => {
-                    let count = inventory(checkpoint)?.len();
+                    let count = exported_count(checkpoint)?;
                     self.backend.cell(CellCommand::Import, checkpoint).await?;
                     self.backend.verify(checkpoint).await?;
                     self.advance(
@@ -185,6 +197,9 @@ impl<B: MigrationBackend, C: FnMut() -> OffsetDateTime> Orchestrator<'_, B, C> {
                     .await?;
                 }
                 "verified" => {
+                    if checkpoint["verifiedObjectCount"] != exported_count(checkpoint)? {
+                        return Err("Migration verification evidence is incomplete.".into());
+                    }
                     self.cutover(checkpoint, rollback_seconds).await?;
                 }
                 "cutover" | "rolled_back" | "retired" | "failed" => return Ok(()),
@@ -204,11 +219,13 @@ impl<B: MigrationBackend, C: FnMut() -> OffsetDateTime> Orchestrator<'_, B, C> {
             .ok_or("Routing revision cannot advance.")?;
         let route = self.backend.route(creator).await?;
         let current = revision(&route)?;
-        let already_cut_over =
-            current == next_revision && location_matches(&route, destination, "cellId", "region");
+        let already_cut_over = current == next_revision
+            && route["state"] == "rollback_available"
+            && location_matches(&route, destination, "cellId", "region");
         if route["creatorId"].as_str() != Some(creator)
             || (!already_cut_over
-                && (current != original || route["homeCellId"] != source["homeCellId"]))
+                && (current != original
+                    || !location_matches(&route, source, "homeCellId", "homeRegion")))
         {
             return Err("Migration is not verified for this current route.".into());
         }
@@ -256,7 +273,8 @@ impl<B: MigrationBackend, C: FnMut() -> OffsetDateTime> Orchestrator<'_, B, C> {
         if !restored {
             let deadline = instant(string(checkpoint, "rollbackUntil")?)?;
             if current != original + 1
-                || route["homeCellId"] != checkpoint["destination"]["cellId"]
+                || route["state"] != "rollback_available"
+                || !location_matches(&route, &checkpoint["destination"], "cellId", "region")
                 || deadline < (self.clock)()
             {
                 return Err("Migration is not eligible for rollback.".into());
@@ -282,6 +300,15 @@ impl<B: MigrationBackend, C: FnMut() -> OffsetDateTime> Orchestrator<'_, B, C> {
         let deadline = instant(string(checkpoint, "rollbackUntil")?)?;
         if deadline > (self.clock)() {
             return Err("The rollback retention window has not expired.".into());
+        }
+        let creator = string(checkpoint, "creatorId")?;
+        let route = self.backend.route(creator).await?;
+        if route["creatorId"] != creator
+            || route["state"] != "rollback_available"
+            || revision(&route)? != revision(&checkpoint["source"])? + 1
+            || !location_matches(&route, &checkpoint["destination"], "cellId", "region")
+        {
+            return Err("Migration is no longer eligible for retirement.".into());
         }
         self.backend.cell(CellCommand::Retire, checkpoint).await?;
         self.advance(checkpoint, "retired", Value::Null).await
