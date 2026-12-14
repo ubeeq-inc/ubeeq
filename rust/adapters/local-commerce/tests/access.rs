@@ -569,3 +569,42 @@ fn history_rejects_a_subscription_for_another_customer() {
     );
     assert_eq!(records(&db), before);
 }
+
+#[test]
+fn reviewed_snapshot_rejects_reordered_members_before_and_after_puts() {
+    let f = Fixture::scenario("images");
+    let scope = json!({"deploymentId":"tenant","ownerId":"creator","environment":"sandbox"});
+    let reviewed = json!({"collectionId":"collection","revision":2,"workIds":["a","b"]});
+    for change in ["none", "before", "during"] {
+        let mut images = Images {
+            data: f.expected["catalogue"].clone(),
+            writes: vec![],
+            change: None,
+        };
+        images.data["roots"][0]["creatorId"] = json!("creator");
+        if change == "before" {
+            images.data["members"]["collection"][0]["position"] = json!(0);
+        }
+        let result = contents::prepare_reviewed(
+            &mut images,
+            &scope,
+            std::slice::from_ref(&reviewed),
+            |store, asset| {
+                use contents::Catalogue;
+                store.put_private(asset.object(), asset.bytes())?;
+                if change == "during" {
+                    store.data["members"]["collection"][0]["position"] = json!(0);
+                }
+                Ok(
+                    json!({"deploymentId":"tenant","ownerId":"creator","environment":"sandbox","id":asset.object()["checksum"],"state":"available","publicPreview":false}),
+                )
+            },
+        );
+        if change == "none" {
+            assert_eq!(result.unwrap()["files"].as_array().unwrap().len(), 3);
+        } else {
+            assert_eq!(result, Err(Error::StaleCollection));
+        }
+        assert_eq!(images.writes.len(), if change == "before" { 0 } else { 3 });
+    }
+}

@@ -480,3 +480,15 @@ impl Records<'_> {
         manager.publish(self, &connections, command, now)
     }
 }
+
+#[cfg(feature = "management")]
+impl Records<'_> {
+    pub fn publication_connection(
+        &self,
+        manager: &ubeeq_commerce::management::Manager<'_>,
+        command: &V,
+    ) -> Result<ubeeq_commerce::management::publication::Response> {
+        let state = self.state.borrow();
+        manager.payment_connection(self, &state["connections"], command)
+    }
+}
