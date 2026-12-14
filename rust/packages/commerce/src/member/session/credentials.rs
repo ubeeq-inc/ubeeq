@@ -51,6 +51,31 @@ fn limit(
     subject: &str,
     clock: &impl Fn() -> OffsetDateTime,
 ) -> Result<()> {
+    rate_limit(repo, action, subject, 5, time::Duration::minutes(15), clock)
+}
+
+/// Apply a deployment-scoped limit before the cost of password verification.
+/// Source must come from trusted transport metadata.
+pub fn login_source_limit(
+    repo: &mut impl Repository,
+    action: &str,
+    source: &str,
+    clock: &impl Fn() -> OffsetDateTime,
+) -> Result<()> {
+    if source.is_empty() {
+        return Err(Error::AccountUnavailable);
+    }
+    rate_limit(repo, action, source, 30, time::Duration::minutes(1), clock)
+}
+
+fn rate_limit(
+    repo: &mut impl Repository,
+    action: &str,
+    subject: &str,
+    maximum: u64,
+    duration: time::Duration,
+    clock: &impl Fn() -> OffsetDateTime,
+) -> Result<()> {
     if action.is_empty() {
         return Err(Error::AccountUnavailable);
     }
@@ -72,7 +97,7 @@ fn limit(
             let start = string(&row["windowAt"])?;
             let opened =
                 OffsetDateTime::parse(start, &Rfc3339).map_err(|_| Error::InvalidRecord)?;
-            if at - opened < time::Duration::minutes(15) {
+            if at - opened < duration {
                 window = start.to_owned();
                 count = row["count"]
                     .as_u64()
@@ -90,7 +115,7 @@ fn limit(
         } else {
             tx.insert("rate", &row, None)?
         }
-        Ok(count <= 5)
+        Ok(count <= maximum)
     })?;
     if !allowed {
         return Err(Error::RateLimited);
@@ -101,11 +126,16 @@ fn limit(
 fn account(authority: &mut impl SessionAuthority, config: &Config<'_>, member: &V) -> Result<V> {
     verified(authority, config, member)?;
     let profile = check_profile(authority, string(&member["userId"])?)?;
+    account_dto(member, &profile)
+}
+
+pub(super) fn account_dto(member: &V, profile: &V) -> Result<V> {
     let name = if profile["displayName"].is_null() {
         &profile["username"]
     } else {
         &profile["displayName"]
     };
+    let name = name.as_str().ok_or(Error::AccountUnavailable)?;
     Ok(
         json!({"userId":member["userId"],"username":profile["username"],"displayName":name,
         "email":member["email"],"passwordSetupRequired":member["passwordSetupRequired"]}),

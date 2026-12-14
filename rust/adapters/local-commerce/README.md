@@ -82,3 +82,9 @@ notices and private object descriptors. Race and rollback tests check
 that a concurrent publisher wins and that retries after a failed audit
 use the same private object identities. The test storage is a recording
 fixture. Live object storage and provider delivery are outside this test.
+
+For an HTTP binding, pass a typed `AccountRequest` to
+`PasswordAccounts::handle` inside the host's operation guard. Use trusted
+connection metadata for the source. Keep the same rate action key across
+workers and versions. Keep credentials, passwords and successful sign-in
+responses out of logs and shared caches.

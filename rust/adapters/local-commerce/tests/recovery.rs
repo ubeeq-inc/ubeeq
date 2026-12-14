@@ -341,3 +341,102 @@ fn password_receipt_failure_rolls_back_sdk_and_permits_a_new_operation() {
     assert!(f.update(None, NEW).is_ok());
     f.verify_node(NEW);
 }
+
+#[test]
+fn account_requests_reject_missing_current_and_return_only_customer_fields() {
+    use ubeeq_commerce::member::session::AccountRequest::*;
+    let f = Fixture::new("fresh");
+    let credential = f.data["token"].as_str().unwrap();
+    let call = |request| {
+        f.passwords(|api| api.handle(request, "login_transport", OffsetDateTime::now_utc))
+    };
+    assert_eq!(
+        call(ChangePassword {
+            credential,
+            current: None,
+            next: Some(NEW)
+        }),
+        Err(Error::PasswordRequirements)
+    );
+    assert_eq!(
+        call(ChangePassword {
+            credential: "",
+            current: None,
+            next: Some(NEW)
+        }),
+        Err(Error::AuthenticationRequired)
+    );
+    let mut expected = json!({"userId":f.data["profile"]["userId"],"username":"reader","displayName":"reader","email":EMAIL,"passwordSetupRequired":true});
+    assert_eq!(call(Read { credential }).unwrap(), expected);
+    expected["passwordSetupRequired"] = json!(false);
+    assert_eq!(
+        call(SetPassword {
+            credential,
+            password: Some(NEW)
+        })
+        .unwrap(),
+        expected
+    );
+    let login = call(SignIn {
+        source: "192.0.2.1",
+        email: Some(EMAIL),
+        password: Some(NEW),
+    })
+    .unwrap();
+    assert_eq!(login["account"], expected);
+    let changed = "second synthetic password";
+    assert_eq!(
+        call(ChangePassword {
+            credential,
+            current: Some(NEW),
+            next: Some(changed)
+        })
+        .unwrap(),
+        json!({"changed":true})
+    );
+    assert_eq!(
+        call(Read {
+            credential: login["token"].as_str().unwrap()
+        }),
+        Err(Error::AuthenticationRequired)
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            call(SignOut { credential }).unwrap(),
+            json!({"signedOut":true})
+        );
+    }
+    assert_eq!(
+        call(Read { credential }),
+        Err(Error::AuthenticationRequired)
+    );
+}
+
+#[test]
+fn source_rate_is_durable_even_when_no_email_was_supplied() {
+    use ubeeq_commerce::member::session::AccountRequest::SignIn;
+    let f = Fixture::new("fresh");
+    let now = OffsetDateTime::now_utc();
+    let call = |source, at| {
+        f.passwords(|api| {
+            api.handle(
+                SignIn {
+                    source,
+                    email: None,
+                    password: None,
+                },
+                "login_transport",
+                || at,
+            )
+        })
+    };
+    for _ in 0..30 {
+        assert_eq!(call("192.0.2.1", now), Err(Error::InvalidCredentials));
+    }
+    assert_eq!(call("192.0.2.1", now), Err(Error::RateLimited));
+    assert_eq!(call("192.0.2.2", now), Err(Error::InvalidCredentials));
+    assert_eq!(
+        call("192.0.2.1", now + time::Duration::minutes(1)),
+        Err(Error::InvalidCredentials)
+    );
+}

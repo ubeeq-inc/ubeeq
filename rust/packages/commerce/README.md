@@ -141,3 +141,14 @@ write. Association preparation precedes the guard and can persist on failure.
 The adapter signs each session with the configured Commerce token key and
 persists only the secret hash. The caller must keep returned tokens private.
 A legacy local password hash requires explicit migration.
+
+### Account requests
+
+`member::session::AccountRequest` defines the five account operations for
+hosts. Pass a bearer credential for reads, sign-out, initial password setup
+and password changes. Missing or non-string fields become `None`. Never
+select setup when a change request is missing its current password.
+`account_for_session` exposes only the user ID, username, display name,
+email and password setup flag. Sign-in also requires a trusted transport
+source. The additional source limit is 30 attempts per minute and includes
+requests with missing credentials. Hosts supply a stable rate action key.
