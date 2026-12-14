@@ -79,3 +79,34 @@ Use `Records::complete_creation` with the connection snapshot used by the
 provider request. It publishes the first merchant binding, connection audit,
 pending checkout and job completion in one transaction. Discard a stale
 result and retry under the original checkout reference.
+
+## Member access with collection refresh
+
+Enable the existing `management` feature to use `Store::access_with_refresh`.
+Run it on a blocking worker with a Tokio handle and a Commerce subject resolved
+by the authenticated member service. Never use a caller-selected subject.
+This feature enables insertion-ordered JSON for Commerce identifiers. Verify
+the feature graph of consumers that also hash serialized records.
+
+Implement `CollectionPreparation` with trusted eligibility checks and current
+collection reads scoped to the offer's deployment, owner and environment.
+The adapter pairs its repository with a renewable storage lease for each
+candidate and checks the latest version before publishing. Preparation can
+write private objects outside the transaction. Retain receipts for those
+writes even when a later check fails. A failed refresh records a diagnostic
+before resolving access against committed contents. A failed diagnostic
+write aborts access. Pending gift claims and the access result share the
+final encrypted snapshot transaction. Reauthenticate before retrying a
+conflict.
+
+After building the Node workspaces and fetching locked dependencies, run
+the comparison from the repository root with DynamoDB Local on loopback.
+
+```sh
+TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:18769 node adapters/aws/scripts/verify-commerce-access.mjs
+```
+
+The comparison uses synthetic prepared contents, tests lock contention,
+and checks two access responses and persisted records against the local
+service for refresh, restoration and invalid preparation. It does not
+exercise real object storage or an HTTP authentication boundary.

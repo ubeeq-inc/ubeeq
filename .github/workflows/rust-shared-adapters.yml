@@ -8,6 +8,9 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/commerce/**
+      - packages/commerce-runtime/**
+      - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
@@ -25,6 +28,9 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/commerce/**
+      - packages/commerce-runtime/**
+      - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
@@ -164,6 +170,12 @@ jobs:
   storage-parity:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      dynamodb:
+        # Official DynamoDB Local 3.3.2 multi-platform manifest, pinned by digest.
+        image: amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
+        ports:
+          - 127.0.0.1:8000:8000
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -199,6 +211,13 @@ jobs:
           cargo +1.100.0 fmt --check
           cargo +1.100.0 test --locked --offline
           cargo +1.100.0 clippy --locked --offline --all-targets -- -D warnings
+      - name: Compare encrypted member access and gift replay on DynamoDB Local
+        env:
+          TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
+          RUSTUP_TOOLCHAIN: "1.100.0"
+        run: |
+          node adapters/aws/scripts/wait-for-dynamodb-local.mjs
+          node adapters/aws/scripts/verify-commerce-access.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:
