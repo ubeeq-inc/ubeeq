@@ -412,3 +412,6 @@ mod subscription;
 
 #[cfg(all(test,feature="access"))]
 mod submission;
+
+#[cfg(all(test,feature="access"))]
+mod storefront;

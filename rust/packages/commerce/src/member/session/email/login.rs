@@ -109,25 +109,9 @@ pub fn context(
     if !eligible(owner, environment) {
         return Err(LoginError::Ineligible);
     }
-    let offers = repo.transaction(|tx| {
-        let mut latest = std::collections::BTreeMap::<String, (u64, V)>::new();
-        for offer in tx.list("offer")? {
-            if offer["deploymentId"] != tx.deployment()
-                || offer["ownerId"] != owner
-                || offer["environment"] != environment
-            {
-                continue;
-            }
-            let key = string(&offer["offerId"])?.to_owned();
-            let version = offer["version"].as_u64().ok_or(Error::InvalidRecord)?;
-            if latest.get(&key).is_none_or(|(v, _)| *v < version) {
-                latest.insert(key, (version, offer));
-            }
-        }
-        Ok(latest)
-    })?;
-    for (_, offer) in offers.values() {
-        if offer["published"] == true && offer["slug"] == slug && visible(offer) {
+    let offers = repo.transaction(|tx| crate::storefront::published(tx, owner, environment))?;
+    for offer in &offers {
+        if offer["slug"] == slug && visible(offer) {
             let title = string(&offer["title"])?;
             repo.transaction(|tx| {
                 if proof(tx, id, token, clock())? != login {
