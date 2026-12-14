@@ -159,3 +159,25 @@ select setup when a change request is missing its current password.
 email and password setup flag. Sign-in also requires a trusted transport
 source. The additional source limit is 30 attempts per minute and includes
 requests with missing credentials. Hosts supply a stable rate action key.
+
+### Managed customer passwords
+
+For Cognito use `Passwords::update_managed` with a
+`ManagedPasswordAuthority`. The host must authenticate the provider user
+and call the supplied acceptance callback before sending a password write.
+The callback rechecks the exact Commerce session, current account and
+profile, persists a prepared operation and rechecks after publication.
+Other password writers must observe this operation before proceeding.
+
+Return `ProviderOutcome::Applied` with the original effect, including the
+operation ID and provider request ID when supplied. Use `Rejected` only
+when the provider explicitly refused the mutation. Ambiguous transport
+failures require `Unknown`. Recovery can complete an acknowledged effect
+without sending another provider request. An unacknowledged prepared or
+unknown operation requires reconciliation. No local receipt or rollback
+can be inferred for a remote provider.
+
+A completed change revokes sibling Commerce sessions. Setup retains them
+and requires a session issued within the previous fifteen minutes. Direct
+password sign-in remains local-only. Managed customers use their existing
+provider sign-in flow.

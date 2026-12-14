@@ -326,3 +326,6 @@ impl Repository for Blocking<'_> {
         self.runtime.block_on(self.store.transaction(operation))
     }
 }
+
+#[cfg(test)]
+mod password_tests;

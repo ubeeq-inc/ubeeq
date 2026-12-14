@@ -71,3 +71,22 @@ Run the SDK comparison from the repository root with
 `node adapters/aws/scripts/verify-current-account-rust-parity.mjs --customers`.
 Omitting the flag keeps the original account and subject comparison usable
 with consumers pinned to earlier drivers.
+
+## Password setup and changes
+
+Use `Accounts::prepare_password` with a verifier bound to the trusted
+pool and application. For changes the verifier must authenticate the access
+token signature, issuer, use, application, subject, time claims and customer
+scope. The adapter checks GetUser against the expected user and scope.
+A challenge returns a requirement to complete standard sign-in.
+
+Consume the single-use permit only after the host revalidates the session
+and current authorization and durably accepts the operation. A write uses
+one SDK attempt. Preserve the successful receipt, including the provider
+request ID when available. An uncertain response requires reconciliation.
+Never persist the permit or expose credentials in diagnostic output.
+
+The loopback SDK suite adds setup and change cases with
+`node adapters/aws/scripts/verify-current-account-rust-parity.mjs --customers --passwords`.
+It substitutes synthetic token verification and compares the remaining
+SDK requests and outcomes with the reference implementation.

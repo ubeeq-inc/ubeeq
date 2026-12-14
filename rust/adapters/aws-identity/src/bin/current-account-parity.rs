@@ -47,12 +47,65 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .endpoint_url(endpoint)
                 .retry_config(
                     aws_sdk_cognitoidentityprovider::config::retry::RetryConfig::standard()
-                        .with_max_attempts(c["attempts"].as_u64().unwrap_or(1) as u32),
+                        .with_max_attempts(if c["operation"] == "password" {
+                            3
+                        } else {
+                            c["attempts"].as_u64().unwrap_or(1) as u32
+                        }),
                 )
                 .build();
             let reader = Accounts::new(Client::from_conf(config), "us-east-2_fixture".into(), mode);
             let id = c["subjectId"].as_str().unwrap();
-            if c["operation"] == "customer" {
+            if c["operation"] == "password" {
+                use ubeeq_aws_identity::passwords::Failure;
+                let invalid = c["invalidToken"] == true;
+                let previous = (c["initial"] != true).then_some("Synthetic password 1!");
+                let permit = reader
+                    .prepare_password(
+                        "client",
+                        id,
+                        "operation",
+                        previous,
+                        "Synthetic password 2!",
+                        async |token, subject, username| {
+                            !invalid
+                                && token == "fixture"
+                                && subject == "actor"
+                                && username == "actor"
+                        },
+                    )
+                    .await;
+                let outcome = match permit {
+                    Ok(p) => p.send().await,
+                    Err(e) => Err(e),
+                };
+                Ok(Some(match outcome {
+                    Ok(mut effect) => {
+                        assert!(
+                            time::OffsetDateTime::parse(
+                                effect["appliedAt"].as_str().unwrap(),
+                                &time::format_description::well_known::Rfc3339
+                            )
+                            .is_ok()
+                        );
+                        effect.as_object_mut().unwrap().remove("appliedAt");
+                        effect
+                    }
+                    Err(e) => {
+                        if c["id"].as_str().unwrap().starts_with("password-uncertain") {
+                            assert_eq!(e, Failure::Unknown);
+                        }
+                        let failure = match e {
+                            Failure::Unknown | Failure::Unavailable => "unavailable",
+                            Failure::Requirements => "invalid_password",
+                            Failure::AlreadySet => "password_already_set",
+                            Failure::InvalidCredentials => "invalid_credentials",
+                            Failure::StandardSignInRequired => "standard_sign_in_required",
+                        };
+                        json!({"failure":failure})
+                    }
+                }))
+            } else if c["operation"] == "customer" {
                 reader.current_customer("client", id).await
             } else if c["operation"] == "subject" {
                 reader.get_authorization_subject(id).await

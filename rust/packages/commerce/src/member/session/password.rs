@@ -6,7 +6,11 @@ pub(super) fn settled(mutation: &V) -> bool {
         || (mutation["phase"] == "not_applied" && mutation.get("effect").is_none())
 }
 
-fn evidence(authority: &mut impl SessionAuthority, member: &V, mutation: &V) -> Result<V> {
+pub(super) fn evidence(
+    authority: &mut impl SessionAuthority,
+    member: &V,
+    mutation: &V,
+) -> Result<V> {
     let user = string(&member["userId"])?;
     let operation = string(&mutation["id"])?;
     let stored = mutation.get("effect");
