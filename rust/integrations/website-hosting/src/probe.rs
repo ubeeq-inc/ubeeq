@@ -42,7 +42,7 @@ pub(crate) fn safe_path(s: &str) -> bool {
         && s.split('/').all(|v| !matches!(v, "" | "." | ".."))
 }
 
-fn mime(path: &str) -> &'static str {
+pub(crate) fn mime(path: &str) -> &'static str {
     if path.ends_with('/') || path.is_empty() {
         return "text/html";
     }

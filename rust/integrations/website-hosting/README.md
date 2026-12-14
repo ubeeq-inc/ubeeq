@@ -1,11 +1,11 @@
 # Website hosting for Rust workers
 
-This unpublished crate implements Netlify draft preparation, promotion and
-read-only reconciliation for a root HTTPS site. It also checks the public
+This unpublished crate implements Netlify draft promotion and Cloudflare Pages
+Direct Upload with read-only recovery for root HTTPS sites. It also checks the public
 release marker, a sample of generated paths and the missing-page response.
 It does not provision sites, manage domains or disable serving.
 
-## Worker contract
+## Netlify worker contract
 
 1. Authorize the tenant, creator, cell and target. Supply a connected OAuth
    credential for that target to `netlify::Api`. Bind the journal to the
@@ -30,9 +30,26 @@ It does not provision sites, manage domains or disable serving.
    Keep pending verification separate from confirmed public serving. Commit
    the result under the same scope and generation checks.
 
+## Cloudflare Pages worker contract
+
+Bind a restricted API token and a durable `pages::Journal` to the approved
+account, project, tenant, creator, cell, generation and execution lease. Use
+`pages::publish` with the immutable artifact and its 64-character hexadecimal
+marker. Validate the connection before each request. Asset transfers use a
+temporary JWT. Only the deployment form carries `_headers` and `_redirects`.
+
+Implement `arm` as a conditional transition recording the attempt ID, marker
+and manifest before sending the deployment. Persist the returned ID in
+`save`. If a worker loses the response or fails to save the ID, use
+`pages::reconcile` with the original attempt. Never repeat an armed POST.
+Without a saved ID, recovery requires one matching production deployment
+among the last 100. Keep ownership if the outcome remains unknown or pending.
+Recheck the public marker and paths through `probe::verify` before committing
+the live pointer. Rollback uses a new attempt with a retained artifact.
+
 ## Local validation
 
 Run `cargo test --locked` in this directory. From the repository root after
 `npm ci` and `npm run build`, run `node scripts/verify-website-hosting-rust.mjs`.
-The latter runs the ignored wire comparison against the TypeScript adapter.
+The latter runs the ignored wire comparisons against the TypeScript adapter.
 Both use synthetic responses and require no credentials.
