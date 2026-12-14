@@ -95,3 +95,7 @@ For an HTTP binding, pass a typed `AccountRequest` to
 connection metadata for the source. Keep the same rate action key across
 workers and versions. Keep credentials, passwords and successful sign-in
 responses out of logs and shared caches.
+
+The `customer_profile` entry point accepts a trusted member actor and the
+existing database encryption key. Ephemeral records and their secondary
+keys are removed together inside the selected deployment transaction.

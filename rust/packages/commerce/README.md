@@ -238,3 +238,17 @@ prior claims for the purchase. Redemption verifies the buyer address and
 purchase scope, then transfers the purchase and grants, consumes the proof
 and appends audit evidence in one transaction. A conflicting grant rolls
 back the transfer. The existing delivery worker handles the queued proofs.
+
+### Customer profiles
+
+Use `member::session::customer_profile::execute` with the same authenticated
+actor as recovery. The read returns the bound Commerce customer. Discord
+retries are charged per subject and queued once per eligible scope. Apply
+`http_limit` at the transport boundary using the gateway source address.
+
+Erasure requires an explicit customer request and a transaction implementing
+`Erasure`. An unsettled subscription returns `CancelSubscriptions`. Otherwise
+the transaction invalidates sessions and proofs, revokes grants, redacts
+contact fields and records per-scope audit evidence. It retains purchases,
+payments, member associations and customer uniqueness. This operation does
+not delete the identity provider account.
