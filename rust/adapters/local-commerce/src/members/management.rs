@@ -285,13 +285,42 @@ fn asset_parity() {
             .unwrap(),
         pending
     );
+    for version in ["", "null", " v1", "v1\n2"] {
+        assert!(
+            repo.transaction(|tx| m.confirm_upload_version(tx, &upload, version, now))
+                .is_err()
+        );
+    }
+    assert_eq!(
+        repo.transaction(|tx| m.reserve_upload(tx, &upload, 11, now))
+            .unwrap()
+            .unwrap(),
+        pending
+    );
     let saved = repo
-        .transaction(|tx| m.confirm_upload(tx, &upload, now))
+        .transaction(|tx| m.confirm_upload_version(tx, &upload, "v1+/=", now))
         .unwrap();
     assert_eq!(saved["state"], "available");
     assert!(saved.get("uploadPending").is_none());
-    assert_eq!(
+    let mut expected = upload.object().clone();
+    expected["versionId"] = json!("v1+/=");
+    assert_eq!(saved["objectId"], expected.to_string());
+    assert!(
+        repo.transaction(|tx| m.confirm_upload_version(tx, &upload, "v2", now))
+            .is_err()
+    );
+    assert!(
         repo.transaction(|tx| m.confirm_upload(tx, &upload, now))
+            .is_err()
+    );
+    assert_eq!(
+        repo.transaction(|tx| m.reserve_upload(tx, &upload, 11, now))
+            .unwrap()
+            .unwrap(),
+        saved
+    );
+    assert_eq!(
+        repo.transaction(|tx| m.confirm_upload_version(tx, &upload, "v1+/=", now))
             .unwrap(),
         saved
     );

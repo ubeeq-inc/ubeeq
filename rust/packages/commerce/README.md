@@ -567,3 +567,12 @@ receipt's public status. Complete against the original receipt so late replies
 cannot overwrite newer configuration. Retry retired credential deletion before
 acknowledging removal. Maintenance rechecks migration deadlines and unresolved
 subscriptions under the same lease.
+
+### Immutable upload confirmations
+
+For versioned storage, call `Manager::confirm_upload_version` with the
+provider version verified for the reserved key, checksum, MIME type and byte
+length. This applies to direct uploads and initial reviewed collections.
+An uncertain write leaves the reservation pending until verified. A retry
+returns the original receipt and cannot switch the asset to another version.
+Content-addressed stores can continue using `Manager::confirm_upload`.
