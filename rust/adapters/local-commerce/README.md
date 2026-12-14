@@ -1,5 +1,12 @@
 # Local Commerce access
 
+The default `access` feature preserves JSON insertion order for collection
+revisions and gift identities. Account-only hosts that require sorted JSON
+maps for other persisted hashes should set `default-features = false` on
+both Commerce crates. Cargo unifies features across the dependency graph.
+Do not enable `access` elsewhere in a host that depends on sorted maps.
+
+
 Use an existing database initialized by the local Commerce adapter. Each
 operation takes a mutable SQLite connection and opens an immediate transaction.
 The clock is sampled after the write lock is acquired. The adapter uses the

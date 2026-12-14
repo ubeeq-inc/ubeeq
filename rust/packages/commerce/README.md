@@ -1,5 +1,12 @@
 # Commerce access transactions
 
+The default `access` feature preserves JSON insertion order for collection
+revisions and gift identities. Account-only hosts that require sorted JSON
+maps for other persisted hashes should set `default-features = false` on
+both Commerce crates. Cargo unifies features across the dependency graph.
+Do not enable `access` elsewhere in a host that depends on sorted maps.
+
+
 This crate implements the database transaction in `CommerceService.myAccess`
 and the customer update in `attachAccountCustomer`. See the
 [local adapter](../../adapters/local-commerce) for a SQLite implementation.
