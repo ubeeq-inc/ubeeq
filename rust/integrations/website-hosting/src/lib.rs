@@ -2,6 +2,7 @@
 //! The caller owns tenant scope, durable checkpoints, and access revocation.
 pub mod netlify;
 pub mod probe;
+pub mod sftp;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -73,6 +74,7 @@ async fn response_json(req: reqwest::RequestBuilder) -> Result<serde_json::Value
 fn validate_artifact(
     files: &std::collections::BTreeMap<String, Vec<u8>>,
     marker: &str,
+    max_file_bytes: usize,
 ) -> Result<(), Error> {
     use serde_json::Value;
     if !files.contains_key("index.html")
@@ -89,7 +91,7 @@ fn validate_artifact(
     let mut size = 0u64;
     for (name, bytes) in files {
         size += bytes.len() as u64;
-        if bytes.len() > 25 * 1024 * 1024
+        if bytes.len() > max_file_bytes
             || size > 512 * 1024 * 1024
             || !crate::probe::safe_path(name)
         {

@@ -209,6 +209,9 @@ impl<A: AuthorizeAddress> PublicHttp<A> {
 impl<A: AuthorizeAddress> PublicReader for PublicHttp<A> {
     async fn marker(&self, url: &Url) -> Result<(u16, Vec<u8>), Error> {
         let mut r = self.request(url, reqwest::Method::GET).await?;
+        if r.status().as_u16() != 200 {
+            return Ok((r.status().as_u16(), Vec::new()));
+        }
         let mut bytes = Vec::new();
         while let Some(chunk) = r.chunk().await.map_err(|_| Error::Unknown)? {
             if bytes.len() + chunk.len() > 1024 {
@@ -229,4 +232,25 @@ impl<A: AuthorizeAddress> PublicReader for PublicHttp<A> {
                 .into(),
         ))
     }
+}
+
+/// Verify removal independently of the provider's control-plane response.
+pub async fn verify_removed(
+    reader: &impl PublicReader,
+    public_url: &str,
+) -> Result<Evidence, Error> {
+    let url = base(public_url)?
+        .join("ubeeq-release.json")
+        .map_err(|_| Error::InvalidTarget)?;
+    let mut evidence = Evidence::default();
+    match reader.marker(&url).await {
+        Ok((status, _)) => {
+            evidence.locations.push(url.to_string());
+            if !matches!(status, 404 | 410) {
+                evidence.reasons.push("serving_still_enabled");
+            }
+        }
+        Err(_) => evidence.reasons.push("public_probe_pending"),
+    }
+    Ok(evidence)
 }
