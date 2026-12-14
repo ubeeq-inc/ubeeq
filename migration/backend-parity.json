@@ -33,7 +33,7 @@
     "package.json",
     "package-lock.json"
   ],
-  "dependencyFingerprint": "eea50e710b7e642e5dc403ab9019771e339c62af8f536729b0284bc688febacf",
+  "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
   "nodeRemovalAuthorized": false,
   "entries": [
     {
@@ -48,7 +48,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "eea50e710b7e642e5dc403ab9019771e339c62af8f536729b0284bc688febacf",
+        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
         "command": "node scripts/verify-customer-scope-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-rust-parity.mjs",
@@ -136,7 +136,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "eea50e710b7e642e5dc403ab9019771e339c62af8f536729b0284bc688febacf",
+        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
         "command": "node scripts/verify-customer-scope-lambda-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-lambda-parity.mjs",
@@ -281,11 +281,83 @@
         "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
         "source": "deployments/aws-serverless/reference-web-rust/src/main.rs"
       },
-      "status": "blocked",
-      "blockers": [
-        "A Rust target or unit-test count alone does not establish behavioral parity.",
-        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
-      ]
+      "status": "local-parity",
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "command": "node scripts/verify-reference-web-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-reference-web-rust-parity.mjs",
+          "sha256": "ee94d2b3af25151424d822ad0180cefd7a8a0db53fdaaf5a8186bcdd5d1db597"
+        },
+        "fixtures": [
+          {
+            "path": "migration/reference-web-lambda.json",
+            "sha256": "f4488f0aa96bb0328f3e6d363cf06b99c6d0d3e65e6934345663ab8b67d7ea48"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/src/main.rs",
+            "sha256": "3626866b14a5eafcbde16ec576a153a5b1d4ff1a9213b6817d5f1acaa094723c"
+          },
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
+            "sha256": "319367e58ab360aa9794cecb52fdddef4d888e87dfce822acb0ca55a0f700841"
+          },
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/Cargo.lock",
+            "sha256": "7de3c6d027293a525458cf4cceccf42b1b3dae81cd2e0d84d9cd3e9eb9077282"
+          },
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/package-assets.mjs",
+            "sha256": "5b7ddd23ddad60bf162cf05efda2211bc24b5b2ade22eb0d0280190bb56b7a67"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "health",
+              "workspace",
+              "websites",
+              "website-editor.js",
+              "encoded",
+              "write",
+              "retain-connections-paypal"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "bad-get",
+              "too-large",
+              "unknown"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "denied",
+              "redirect",
+              "encoded"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "write",
+              "replay"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "truncated"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "lost-response"
+            ]
+          }
+        }
+      }
     },
     {
       "id": "apps/reference-api/src/lambda.ts#worker",
@@ -306,16 +378,88 @@
       "id": "apps/web-reference/src/server.mjs#createReferenceHandler",
       "nodePath": "apps/web-reference/src/server.mjs",
       "nodeExport": "createReferenceHandler",
-      "nodeSha256": "f3512821514b9dcaa547f8c30d22e00b577fd042b4b95fc0cc5ad74322df43f5",
+      "nodeSha256": "ad4c115d7482f7cc4f0a28ca0bbbae3f9fbf76bb99666d49ecbbf9922a24cee0",
       "rust": {
         "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
         "source": "deployments/aws-serverless/reference-web-rust/src/main.rs"
       },
-      "status": "blocked",
-      "blockers": [
-        "A Rust target or unit-test count alone does not establish behavioral parity.",
-        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
-      ]
+      "status": "local-parity",
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
+        "command": "node scripts/verify-reference-web-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-reference-web-rust-parity.mjs",
+          "sha256": "ee94d2b3af25151424d822ad0180cefd7a8a0db53fdaaf5a8186bcdd5d1db597"
+        },
+        "fixtures": [
+          {
+            "path": "migration/reference-web-handler.json",
+            "sha256": "96badf0ce0ef018b4a3c8c69f992a7bde20ab72df4b6d177ddd39a2fcab52af1"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/src/main.rs",
+            "sha256": "3626866b14a5eafcbde16ec576a153a5b1d4ff1a9213b6817d5f1acaa094723c"
+          },
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
+            "sha256": "319367e58ab360aa9794cecb52fdddef4d888e87dfce822acb0ca55a0f700841"
+          },
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/Cargo.lock",
+            "sha256": "7de3c6d027293a525458cf4cceccf42b1b3dae81cd2e0d84d9cd3e9eb9077282"
+          },
+          {
+            "path": "deployments/aws-serverless/reference-web-rust/package-assets.mjs",
+            "sha256": "5b7ddd23ddad60bf162cf05efda2211bc24b5b2ade22eb0d0280190bb56b7a67"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "health",
+              "workspace",
+              "websites",
+              "website-editor.js",
+              "encoded",
+              "write",
+              "retain-connections-paypal"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "bad-get",
+              "too-large",
+              "unknown"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "denied",
+              "redirect",
+              "encoded"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "write",
+              "replay"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "truncated"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "lost-response"
+            ]
+          }
+        }
+      }
     },
     {
       "id": "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs#handler",
@@ -329,7 +473,7 @@
       "status": "local-parity",
       "blockers": [],
       "proof": {
-        "dependencyFingerprint": "eea50e710b7e642e5dc403ab9019771e339c62af8f536729b0284bc688febacf",
+        "dependencyFingerprint": "a6918be9706b2f88741ca90e11b03f87110d96b36b1297cdb93148b48871b137",
         "command": "node scripts/verify-customer-scope-lambda-parity.mjs",
         "driver": {
           "path": "scripts/verify-customer-scope-lambda-parity.mjs",
