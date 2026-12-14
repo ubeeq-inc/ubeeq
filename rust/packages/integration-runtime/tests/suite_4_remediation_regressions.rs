@@ -3432,6 +3432,95 @@ fn reg_14_redaction_quoted_tokens_case_insensitive_keys_utf8_and_no_false_positi
         assert_eq!(redact_sensitive_text(&out), out, "not idempotent: {out}");
     }
 
+    // Escaped quotes inside JSON strings vs nested escaped-JSON strings & backslash parity (probe_1d)
+    for (input, expected, is_json, leaked) in [
+        (
+            r#"{"Authorization": "Bearer SECRET_1\"SECRET_2"}"#,
+            r#"{"Authorization": "[REDACTED]"}"#,
+            true,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"access_token": "Bearer SECRET_1\"SECRET_2"}"#,
+            r#"{"access_token": "[REDACTED]"}"#,
+            true,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"msg": "Bearer SECRET_1\"SECRET_2"}"#,
+            r#"{"msg": "Bearer [REDACTED]"}"#,
+            true,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"Authorization: "Bearer SECRET_1\"SECRET_2""#,
+            r#"Authorization: "[REDACTED]""#,
+            false,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"token": "v1.aaaa.bbbb.cccc\"SECRET_2"}"#,
+            r#"{"token": "[REDACTED]"}"#,
+            true,
+            &["aaaa", "bbbb", "cccc", "SECRET_2"][..],
+        ),
+        (
+            r#"{"msg": "v1.aaaa.bbbb.cccc\"SECRET_2"}"#,
+            r#"{"msg": "v1.[REDACTED]"}"#,
+            true,
+            &["aaaa", "bbbb", "cccc", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"Authorization\":\"Bearer SECRET_1\""}"#,
+            r#"{"log": "\"Authorization\":\"[REDACTED]\""}"#,
+            true,
+            &["SECRET_1"][..],
+        ),
+        (
+            r#"{"log": "\"msg\":\"Bearer SECRET_1\""}"#,
+            r#"{"log": "\"msg\":\"Bearer [REDACTED]\""}"#,
+            true,
+            &["SECRET_1"][..],
+        ),
+        (
+            r#"{"log": "\"msg\":\"v1.aaaa.bbbb.cccc\""}"#,
+            r#"{"log": "\"msg\":\"v1.[REDACTED]\""}"#,
+            true,
+            &["aaaa", "bbbb", "cccc"][..],
+        ),
+        (
+            r#"Bearer SECRET_1\\""#,
+            r#"Bearer [REDACTED]""#,
+            false,
+            &["SECRET_1"][..],
+        ),
+        (
+            r#"{"msg": "Bearer SECRET_1\\"}"#,
+            r#"{"msg": "Bearer [REDACTED]"}"#,
+            true,
+            &["SECRET_1"][..],
+        ),
+        (
+            r#"{"Authorization": "Bearer SECRET_1\\\"SECRET_2"}"#,
+            r#"{"Authorization": "[REDACTED]"}"#,
+            true,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(out, expected, "input={input}");
+        if is_json {
+            assert!(
+                serde_json::from_str::<serde_json::Value>(&out).is_ok(),
+                "invalid JSON output: {out}"
+            );
+        }
+        for secret in leaked {
+            assert!(!out.contains(secret), "{secret} leaked in {out}");
+        }
+        assert_eq!(redact_sensitive_text(&out), out, "not idempotent: {out}");
+    }
+
     // Benign strings preserved verbatim (zero false positives) and idempotent
     for benign in [
         r#"token_count=5 fence_token=42 Bearer "" access_token="" {"msg": "missing Bearer ", "code": "400"} invalid access_token: must not be empty"#,

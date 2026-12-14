@@ -284,6 +284,124 @@ fn next_char_boundary(s: &str, idx: usize) -> usize {
         .unwrap_or(s.len())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnclosingQuote {
+    None,
+    Double,
+    EscapedDouble,
+    Single,
+    EscapedSingle,
+}
+
+fn enclosing_quote_at(s: &str, pos: usize) -> EnclosingQuote {
+    let line_start = s[..pos].rfind(['\n', '\r']).map(|i| i + 1).unwrap_or(0);
+    let mut in_double = false;
+    let mut in_escaped_double = false;
+    let mut in_single = false;
+    let mut in_escaped_single = false;
+    let mut backslashes = 0usize;
+
+    for ch in s[line_start..pos].chars() {
+        if ch == '\\' {
+            backslashes += 1;
+            continue;
+        }
+        let even_bs = backslashes.is_multiple_of(2);
+        backslashes = 0;
+
+        if ch == '"' {
+            if even_bs {
+                if in_double {
+                    in_double = false;
+                    in_escaped_double = false;
+                } else if !in_escaped_double && !in_escaped_single {
+                    in_double = true;
+                }
+            } else if !in_escaped_single {
+                in_escaped_double = !in_escaped_double;
+            }
+        } else if ch == '\'' && !in_double && !in_escaped_double {
+            if even_bs {
+                if in_single {
+                    in_single = false;
+                    in_escaped_single = false;
+                } else if !in_escaped_single {
+                    in_single = true;
+                }
+            } else {
+                in_escaped_single = !in_escaped_single;
+            }
+        }
+    }
+
+    if in_escaped_double {
+        EnclosingQuote::EscapedDouble
+    } else if in_double {
+        EnclosingQuote::Double
+    } else if in_escaped_single {
+        EnclosingQuote::EscapedSingle
+    } else if in_single {
+        EnclosingQuote::Single
+    } else {
+        EnclosingQuote::None
+    }
+}
+
+fn find_unquoted_token_end<F>(
+    s: &str,
+    start: usize,
+    quote_ctx: EnclosingQuote,
+    is_other_stop: F,
+) -> usize
+where
+    F: Fn(char) -> bool,
+{
+    let mut cursor = start;
+    let mut backslashes = 0usize;
+    while cursor < s.len() {
+        if s[cursor..].starts_with("[REDACTED]") {
+            cursor += "[REDACTED]".len();
+            backslashes = 0;
+            continue;
+        }
+        let ch = s[cursor..].chars().next().unwrap();
+        if ch == '\\' {
+            backslashes += 1;
+            cursor += 1;
+            continue;
+        }
+        let even_bs = backslashes.is_multiple_of(2);
+        if ch == '"' {
+            if even_bs {
+                return cursor;
+            }
+            if quote_ctx == EnclosingQuote::Double {
+                backslashes = 0;
+                cursor += 1;
+                continue;
+            }
+            return cursor - 1;
+        }
+        if ch == '\'' {
+            if even_bs {
+                return cursor;
+            }
+            if quote_ctx == EnclosingQuote::Single {
+                backslashes = 0;
+                cursor += 1;
+                continue;
+            }
+            return cursor - 1;
+        }
+        if is_other_stop(ch) {
+            return cursor;
+        }
+        backslashes = 0;
+        cursor += ch.len_utf8();
+    }
+    s.len()
+}
+
 fn find_truncation_end_skipping_redacted<F>(s: &str, start: usize, is_stop: F) -> usize
 where
     F: Fn(char) -> bool,
@@ -439,17 +557,10 @@ fn redact_token_at(out: &mut String, tok_start: usize, quoted_kv_delims: bool) -
     }
 
     // Case 3: Unquoted token
-    let is_stop =
-        |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']');
-    if out[tok_start..].starts_with("[REDACTED]")
-        && out[tok_start + "[REDACTED]".len()..]
-            .chars()
-            .next()
-            .is_none_or(is_stop)
-    {
-        return tok_start + "[REDACTED]".len();
-    }
-    let tok_end = find_truncation_end_skipping_redacted(out, tok_start, is_stop);
+    let quote_ctx = enclosing_quote_at(out, tok_start);
+    let tok_end = find_unquoted_token_end(out, tok_start, quote_ctx, |c| {
+        c.is_whitespace() || matches!(c, ',' | ';' | '&' | '}' | ']')
+    });
     if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
         out.replace_range(tok_start..tok_end, "[REDACTED]");
         tok_start + "[REDACTED]".len()
@@ -570,10 +681,10 @@ pub fn redact_sensitive_text(input: &str) -> String {
     search_from = 0;
     while let Some(rel) = out[search_from..].find("v1.") {
         let start = search_from + rel;
-        let end = out[start..]
-            .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == '}')
-            .map(|r| start + r)
-            .unwrap_or(out.len());
+        let quote_ctx = enclosing_quote_at(&out, start);
+        let end = find_unquoted_token_end(&out, start, quote_ctx, |c| {
+            c.is_whitespace() || matches!(c, ',' | '}')
+        });
         let candidate = &out[start..end];
         if candidate.split('.').count() == 4 {
             out.replace_range(start..end, "v1.[REDACTED]");
