@@ -445,3 +445,6 @@ pub enum AccountRequest<'a> {
         next: Option<&'a str>,
     },
 }
+
+#[cfg(feature = "access")]
+pub mod checkout;

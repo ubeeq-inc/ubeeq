@@ -193,3 +193,6 @@ fn feature_profile_preserves_expected_json_order() {
 
 #[cfg(all(test, feature = "access"))]
 mod downloads;
+
+#[cfg(all(test, feature = "access"))]
+mod checkout;
