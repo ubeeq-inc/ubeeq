@@ -1,6 +1,7 @@
 //! Current Cognito account and authorization-subject reads. The trusted host
 //! owns the client, pool and subject-ID mode. Returned facts are not a session,
 //! current repository role, accepting transaction or complete host readiness.
+mod customer;
 mod native;
 pub use aws_sdk_cognitoidentityprovider::Client;
 use serde_json::{Value, json};

@@ -99,6 +99,7 @@ fn user_shape(value: Value, attributes: &str) -> Value {
             "UserLastModifiedDate",
             "Enabled",
             "UserStatus",
+            "UserMFASettingList",
         ],
     );
     if let Some(attributes) = value.get_mut(attributes).and_then(Value::as_array_mut) {
@@ -171,4 +172,45 @@ pub(crate) async fn groups(
         }
     }
     Ok(value)
+}
+
+pub(crate) async fn pool_configuration(client: &Client, pool: &str) -> Result<Value, Failure> {
+    let capture = Capture::default();
+    let result = client
+        .describe_user_pool()
+        .user_pool_id(pool)
+        .customize()
+        .interceptor(capture.clone())
+        .send()
+        .await;
+    response(result, capture)
+}
+pub(crate) async fn clients(
+    client: &Client,
+    pool: &str,
+    token: Option<String>,
+) -> Result<Value, Failure> {
+    let capture = Capture::default();
+    let result = client
+        .list_user_pool_clients()
+        .user_pool_id(pool)
+        .max_results(60)
+        .set_next_token(token)
+        .customize()
+        .interceptor(capture.clone())
+        .send()
+        .await;
+    response(result, capture)
+}
+pub(crate) async fn application(client: &Client, pool: &str, id: &str) -> Result<Value, Failure> {
+    let capture = Capture::default();
+    let result = client
+        .describe_user_pool_client()
+        .user_pool_id(pool)
+        .client_id(id)
+        .customize()
+        .interceptor(capture.clone())
+        .send()
+        .await;
+    response(result, capture)
 }
