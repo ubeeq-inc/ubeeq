@@ -23,3 +23,15 @@ original ordered detail bytes to SQS first, then the event bus; errors propagate
 without compensating the already-durable job. SDK retry settings and credentials
 come from the trusted shared configuration. Loopback tests exercise real clients
 and the same request ordering, not live queues or personal credentials.
+
+## Cross-language dispatch test
+
+After the workspace build and a locked Cargo fetch, set
+`TEST_DYNAMODB_ENDPOINT` to a disposable DynamoDB Local listener on
+`http://127.0.0.1:PORT`. Run `node adapters/aws/test/worker-dispatch.rust.mjs`
+from the repository root. The script creates and removes a unique local
+table, enqueues records with the Node adapter, invokes the Rust dispatcher
+and reads the results back through Node. It checks the current lease
+condition against DynamoDB, retry identity, request correlation, build
+completion, replay and foreign-cell isolation. Website execution and
+notifications use fixtures. No hosting provider is called.

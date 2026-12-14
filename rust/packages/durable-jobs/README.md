@@ -23,3 +23,24 @@ The adapter must enlist it in the same accepting transaction as host effects,
 propagate failures to that transaction and reject a foreign store. It is not
 Creator/actor/source authority or a complete Native-authoring accepting scope.
 The configured host must independently qualify those checks and lifetime rules.
+
+## Core worker dispatch
+
+Create one `worker::Dispatcher` per configured cell with the enabled
+`Consumers`. Call `run` with the durable queue, that cell's `Host` and
+the trusted worker identity. The dispatcher alternates content preparation
+and Core polling. It preserves the first error if neither poll finds work.
+Only the polling order is local to the process.
+
+The host owns upload and output repair, terminal usage recovery and draining,
+commerce, policy scans, deployment outbox recovery, preparation and asset
+processing. A consumer should return `None` for an idle queue. Supply
+the current cell's durable audit writer for deferred operations.
+
+Website deployment precedes building. Both use a 120-second lease. The host
+must verify the workspace, policy, intent and target against authoritative
+records and enlist the observed lease when accepting writes. Resume the same
+attempt across retries. Busy, unknown and verifying attempts wait 30 seconds
+for reconciliation. Execution failures use the queue's retry budget, with
+a 30-second delay for deployment and one second for builds. Completion of a
+queue item alone provides no evidence that a website is serving.
