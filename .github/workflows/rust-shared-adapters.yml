@@ -6,6 +6,7 @@ on:
       - rust/**
       - packages/integrations/src/website-hosting-*.ts
       - scripts/verify-website-hosting-rust.mjs
+      - scripts/website-sftp-loopback.mjs
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
       - adapters/aws/**
@@ -25,6 +26,7 @@ on:
       - rust/**
       - packages/integrations/src/website-hosting-*.ts
       - scripts/verify-website-hosting-rust.mjs
+      - scripts/website-sftp-loopback.mjs
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
       - adapters/aws/**

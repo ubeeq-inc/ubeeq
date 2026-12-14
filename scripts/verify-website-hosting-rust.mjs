@@ -137,3 +137,6 @@ execFileSync("cargo",["test","--locked","--manifest-path","rust/integrations/web
   "--test","sftp","node_sftp_contract","--","--ignored","--exact"],{
   stdio:"inherit",env:{...process.env,SFTP_WIRE:JSON.stringify(trees)}
 });
+
+const {verifySftpTransport}=await import("./website-sftp-loopback.mjs");
+await verifySftpTransport();
