@@ -1,4 +1,37 @@
 use super::*;
+
+// DynamoDB maps have no defined iteration order. Keep the exact field set
+// even when another dependency enables serde_json's preserve_order feature.
+fn complete_amounts(amounts: &Value) -> bool {
+    amounts.as_object().is_some_and(|fields| {
+        fields.len() == 3
+            && ["credits", "delivery", "storage"]
+                .iter()
+                .all(|k| fields.contains_key(*k))
+    })
+}
+
+#[test]
+fn amounts_require_exact_fields_in_any_order() {
+    let reversed = json!({"storage":4,"delivery":2,"credits":1});
+    assert_eq!(
+        reversed.as_object().unwrap().keys().next().unwrap(),
+        "storage"
+    );
+    assert!(complete_amounts(&reversed));
+    assert!(complete_amounts(
+        &json!({"credits":1,"delivery":2,"storage":4})
+    ));
+    assert!(!complete_amounts(&json!({"credits":1,"storage":4})));
+    assert!(!complete_amounts(
+        &json!({"credits":1,"storage":4,"other":0})
+    ));
+    assert!(!complete_amounts(
+        &json!({"credits":1,"storage":4,"delivery":2,"other":0})
+    ));
+    assert!(!complete_amounts(&Value::Null));
+}
+
 pub(super) fn removal_identity(v: &Value) -> bool {
     if !v.is_object() || !v["home"].is_object() {
         return false;
@@ -162,14 +195,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             {
                 return Err(Error::invalid("Invalid managed quota receipt"));
             }
-            if v["amounts"]
-                .as_object()
-                .unwrap()
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                != ["credits", "delivery", "storage"]
-            {
+            if !complete_amounts(&v["amounts"]) {
                 return Err(Error::invalid("Invalid managed quota amounts"));
             }
             for n in v["amounts"].as_object().unwrap().values() {
@@ -302,10 +328,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             || !same(&v["scope"], scope)
             || !a.is_object()
             || (storage && (a["credits"] != 0 || a["delivery"] != 0))
-            || a.as_object().is_none_or(|o| {
-                o.keys().map(String::as_str).collect::<Vec<_>>()
-                    != ["credits", "delivery", "storage"]
-            })
+            || !complete_amounts(a)
             || v["requestHash"] != request_hash(creator, key, &v["operation"], a)
             || !identifier(&v["closure"]["proofId"])
             || !instant(&v["closure"]["observedAt"])

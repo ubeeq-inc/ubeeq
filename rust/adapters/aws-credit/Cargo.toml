@@ -14,3 +14,6 @@ regex = "1"
 time = { version = "0.3", features = ["large-dates"] }
 
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
