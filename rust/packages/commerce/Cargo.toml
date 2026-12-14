@@ -7,9 +7,11 @@ license-file = "LICENSE"
 
 [features]
 default = ["access"]
-access = ["serde_json/preserve_order"]
+access = ["serde_json/preserve_order","dep:base64","dep:ring"]
 
 [dependencies]
+ring = { version = "0.17", optional = true }
+base64 = { version = "0.22", optional = true }
 url = "2"
 serde_json = "1"
 sha2 = "0.11.3"
