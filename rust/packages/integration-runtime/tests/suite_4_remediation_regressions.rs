@@ -4639,3 +4639,319 @@ async fn reg_18_oauth_callback_claim_in_progress_pre_exchange_vs_remote_failure(
     assert_eq!(replay_err.next_action.as_deref(), Some("restart_connect"));
     assert_eq!(h.mock_provider.exchange_calls(), 2);
 }
+
+#[test]
+fn reg_19_redaction_nested_escaped_json_v1_delimiters_and_quote_isolation() {
+    use serde_json::Value;
+    use ubeeq_integration_runtime::crypto::redact_sensitive_text;
+
+    // NEW-01..NEW-14: probe_1e defects (depth-2 `\\\"`, `v1.` delimiters, `'` inside `"..."`)
+    for (input, expected, is_json, inner_json_key, leaked) in [
+        (
+            r#"{"log": "\"Authorization\":\"Bearer SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "\"Authorization\":\"[REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"msg\":\"Bearer SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "\"msg\":\"Bearer [REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"msg\":\"v1.aaaa.bbbb.cccc\\\"SECRET_2\""}"#,
+            r#"{"log": "\"msg\":\"v1.[REDACTED]\""}"#,
+            true,
+            None,
+            &["aaaa", "bbbb", "cccc", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "X-API-Key: \"SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "X-API-Key: \"[REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"token\":\"SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "\"token\":\"[REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"Authorization: Bearer SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "\"Authorization: Bearer [REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"X-API-Key: SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "\"X-API-Key: [REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"msg\":\"token=SECRET_1\\\"SECRET_2\""}"#,
+            r#"{"log": "\"msg\":\"token=[REDACTED]\""}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            "Failed to decrypt v1.aaaa.bbbb.cccc.",
+            "Failed to decrypt v1.[REDACTED].",
+            false,
+            None,
+            &["aaaa", "bbbb", "cccc"][..],
+        ),
+        (
+            "env=v1.aaaa.bbbb.cccc&host=api.example.com",
+            "env=v1.[REDACTED]&host=api.example.com",
+            false,
+            None,
+            &["aaaa", "bbbb", "cccc"][..],
+        ),
+        (
+            "v1.aaaa.bbbb.cccc;next=1.2",
+            "v1.[REDACTED];next=1.2",
+            false,
+            None,
+            &["aaaa", "bbbb", "cccc"][..],
+        ),
+        (
+            "envelope=[v1.aaaa.bbbb.cccc]",
+            "envelope=[v1.[REDACTED]]",
+            false,
+            None,
+            &["aaaa", "bbbb", "cccc"][..],
+        ),
+        (
+            r#"{"msg": "Bearer SECRET_1'SECRET_2"}"#,
+            r#"{"msg": "Bearer [REDACTED]"}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"msg": "Bearer SECRET_1\"SECRET_2'SECRET_3"}"#,
+            r#"{"msg": "Bearer [REDACTED]"}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2", "SECRET_3"][..],
+        ),
+        // NEW-15..NEW-16: full depth-2 JSON objects inside `"log"`
+        (
+            r#"{"log": "{\"Authorization\":\"Bearer SECRET_1\\\"SECRET_2\"}"}"#,
+            r#"{"log": "{\"Authorization\":\"[REDACTED]\"}"}"#,
+            true,
+            Some("log"),
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "{\"Authorization\":\"Bearer SECRET_1\\\\\"}"}"#,
+            r#"{"log": "{\"Authorization\":\"[REDACTED]\"}"}"#,
+            true,
+            Some("log"),
+            &["SECRET_1"][..],
+        ),
+        // NEW-20..NEW-29, NEW-32..NEW-33
+        (
+            r#"err=\"unclosed, {"Authorization": "Bearer SECRET_1\"SECRET_2"}"#,
+            r#"err=\"unclosed, {"Authorization": "[REDACTED]"}"#,
+            false,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"err=\"unclosed, {"msg": "Bearer SECRET_1\"SECRET_2"}"#,
+            r#"err=\"unclosed, {"msg": "Bearer [REDACTED]"}"#,
+            false,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"err=\"unclosed, {"msg": "v1.aaaa.bbbb.cccc\"SECRET_2"}"#,
+            r#"err=\"unclosed, {"msg": "v1.[REDACTED]"}"#,
+            false,
+            None,
+            &["aaaa", "bbbb", "cccc", "SECRET_2"][..],
+        ),
+        (
+            r#"Bearer 'SECRET_1"SECRET_2'"#,
+            r#"Bearer '[REDACTED]'"#,
+            false,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{'msg': 'Bearer S1\"S2'}"#,
+            r#"{'msg': 'Bearer [REDACTED]'}"#,
+            false,
+            None,
+            &["S1", "S2"][..],
+        ),
+        (
+            r#"{'msg': 'Bearer S1\'S2'}"#,
+            r#"{'msg': 'Bearer [REDACTED]'}"#,
+            false,
+            None,
+            &["S1", "S2"][..],
+        ),
+        (
+            r#"Bearer TOKEN_A\\"#,
+            "Bearer [REDACTED]",
+            false,
+            None,
+            &["TOKEN_A"][..],
+        ),
+        (
+            r#"{"msg": "Bearer S_TRAIL\"}"#,
+            r#"{"msg": "Bearer [REDACTED]}"#,
+            false,
+            None,
+            &["S_TRAIL"][..],
+        ),
+        (
+            r#"{"msg": "é€🚀Bearer SECRET_1\"SECRET_2中"}"#,
+            r#"{"msg": "é€🚀Bearer [REDACTED]"}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            "line1=\"unclosed\rBearer SECRET_CR",
+            "line1=\"unclosed\rBearer [REDACTED]",
+            false,
+            None,
+            &["SECRET_CR"][..],
+        ),
+        (
+            r#"{"a": "foo\"", "Authorization": "Bearer SECRET_1\"SECRET_2"}"#,
+            r#"{"a": "foo\"", "Authorization": "[REDACTED]"}"#,
+            true,
+            None,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"msg": "Authorization: 'SECRET\"MORE"}"#,
+            r#"{"msg": "Authorization: '[REDACTED]"}"#,
+            true,
+            None,
+            &["SECRET", "MORE"][..],
+        ),
+        (
+            r#"{"outer": "{\"token\": \"[REDACTED] INNER_LEAK\"}"}"#,
+            r#"{"outer": "{\"token\": \"[REDACTED]\"}"}"#,
+            true,
+            Some("outer"),
+            &["INNER_LEAK"][..],
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(out, expected, "input={input}");
+        for secret in leaked {
+            assert!(!out.contains(secret), "{secret} leaked in {out}");
+        }
+        if is_json {
+            let parsed: Value =
+                serde_json::from_str(&out).unwrap_or_else(|e| panic!("invalid JSON {out}: {e}"));
+            if let Some(key) = inner_json_key {
+                let inner = parsed[key].as_str().expect("inner string");
+                assert!(
+                    serde_json::from_str::<Value>(inner).is_ok(),
+                    "invalid inner JSON at {key}: {inner}"
+                );
+            }
+        }
+        assert_eq!(redact_sensitive_text(&out), out, "not idempotent: {out}");
+    }
+
+    // NEW-17..NEW-19: Depth-3 nested escaped JSON (`\\\\\\\"` = 7 backslashes), all 3 JSON levels valid
+    for (input, expected, leaked) in [
+        (
+            r#"{"l2":"{\"l1\":\"{\\\"Authorization\\\":\\\"Bearer S1\\\\\\\"S2\\\"}\"}"}"#,
+            r#"{"l2":"{\"l1\":\"{\\\"Authorization\\\":\\\"[REDACTED]\\\"}\"}"}"#,
+            &["S1", "S2"][..],
+        ),
+        (
+            r#"{"l2":"{\"l1\":\"{\\\"msg\\\":\\\"Bearer S1\\\\\\\"S2\\\"}\"}"}"#,
+            r#"{"l2":"{\"l1\":\"{\\\"msg\\\":\\\"Bearer [REDACTED]\\\"}\"}"}"#,
+            &["S1", "S2"][..],
+        ),
+        (
+            r#"{"l2":"{\"l1\":\"{\\\"msg\\\":\\\"v1.aaaa.bbbb.cccc\\\\\\\"S2\\\"}\"}"}"#,
+            r#"{"l2":"{\"l1\":\"{\\\"msg\\\":\\\"v1.[REDACTED]\\\"}\"}"}"#,
+            &["aaaa", "bbbb", "cccc", "S2"][..],
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(out, expected, "depth-3 input={input}");
+        for secret in leaked {
+            assert!(!out.contains(secret), "{secret} leaked in {out}");
+        }
+        let v0: Value = serde_json::from_str(&out).expect("level-0 JSON");
+        let v1: Value = serde_json::from_str(v0["l2"].as_str().unwrap()).expect("level-1 JSON");
+        let v2: Value = serde_json::from_str(v1["l1"].as_str().unwrap()).expect("level-2 JSON");
+        assert!(v2.is_object(), "level-2 must be JSON object");
+        assert_eq!(redact_sensitive_text(&out), out, "not idempotent: {out}");
+    }
+
+    // Truncated outer & inner escaped JSON
+    for (input, expected, leaked) in [
+        (
+            r#"{"Authorization": "Bearer SECRET_1\"SECRET_2"#,
+            r#"{"Authorization": "[REDACTED]"#,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"{"log": "\"token\":\"SECRET_1"#,
+            r#"{"log": "\"token\":\"[REDACTED]"#,
+            &["SECRET_1"][..],
+        ),
+    ] {
+        let out = redact_sensitive_text(input);
+        assert_eq!(out, expected);
+        for secret in leaked {
+            assert!(!out.contains(secret), "{secret} leaked in {out}");
+        }
+        assert_eq!(redact_sensitive_text(&out), out);
+    }
+
+    // NEW-30..NEW-31 & BEN-01..BEN-10: benign strings & pre-redacted sentinels preserved verbatim
+    for benign in [
+        r#"{"log": "\"msg\":\"Bearer [REDACTED]\""}"#,
+        r#"{"log": "\"msg\":\"v1.[REDACTED]\""}"#,
+        "[REDACTED]",
+        "v1.[REDACTED]",
+        "v1.2.3",
+        "v1.2.3.4",
+        "v1.2.3.4.5",
+        "https://api.example.com/v1.0/status?page=1",
+        "upgraded from v1.2 to v1.3.0",
+        r#"{"msg": "it's working, token_count=5", "empty_sq": "''", "empty_dq": ""}"#,
+        r#"'' "" Bearer '' Bearer "" access_token='' access_token="""#,
+        "my-api-key: NOT_SENSITIVE",
+        "my-api-key=NOT_SENSITIVE",
+        r#"{"msg": "user's Bearer ", "code": 200}"#,
+        "é€🚀 café don't redact this",
+    ] {
+        let out = redact_sensitive_text(benign);
+        assert_eq!(out, benign, "benign modified: {benign}");
+        assert_eq!(redact_sensitive_text(&out), out);
+    }
+
+    // Depth-limit DoS bound: 20-deep nested escaped JSON completes cleanly without stack overflow
+    let mut nested = serde_json::json!({"token": "DEPTH20_SECRET"}).to_string();
+    for depth in 1..=20 {
+        nested = serde_json::json!({ format!("d{depth}"): nested }).to_string();
+    }
+    let out_deep = redact_sensitive_text(&nested);
+    assert!(serde_json::from_str::<Value>(&out_deep).is_ok());
+    assert_eq!(redact_sensitive_text(&out_deep), out_deep);
+}
