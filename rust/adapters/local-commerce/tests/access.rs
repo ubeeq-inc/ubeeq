@@ -457,3 +457,115 @@ fn implicit_gallery_and_explicit_roots_have_distinct_missing_behavior() {
     assert_eq!(contents::prepare(&mut images, &offer), Ok(None));
     assert!(images.writes.is_empty());
 }
+
+#[test]
+fn history_matches_node_before_and_after_gift_claim() {
+    let f = Fixture::scenario("history");
+    let mut db = f.open();
+    let read = |db: &mut Connection| ubeeq_local_commerce::history(db, "tenant", "member", now);
+    let first = read(&mut db).unwrap();
+    assert_eq!(first, f.expected["history"]);
+    assert_eq!(
+        first["purchases"][0]["discordInvites"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        first["purchases"][0]["files"],
+        json!([{"id":"file","label":"File"}])
+    );
+    assert_eq!(first["gifts"].as_array().unwrap().len(), 1);
+    let before = records(&db);
+    let again = read(&mut db).unwrap();
+    assert_eq!(again["gifts"], first["gifts"]);
+    assert_eq!(records(&db), before);
+    assert_eq!(
+        ubeeq_local_commerce::history(&mut db, "tenant", "stranger", now).unwrap(),
+        json!({"purchases":[],"gifts":[]})
+    );
+}
+
+#[test]
+fn foreign_assets_are_never_disclosed_and_gift_claim_rolls_back() {
+    let f = Fixture::new();
+    let mut db = f.open();
+    assert_eq!(db.execute("UPDATE commerce_records SET owner='other',payload=json_set(payload,'$.ownerId','other') WHERE kind='asset' AND id='file'",[]).unwrap(),1);
+    let before = records(&db);
+    assert_eq!(
+        ubeeq_local_commerce::history(&mut db, "tenant", "member", now),
+        Err(Error::ForeignScope)
+    );
+    assert_eq!(records(&db), before);
+    let access = my_access(&mut db, "tenant", "member", now).unwrap();
+    assert!(
+        !access["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "file")
+    );
+}
+
+#[test]
+fn member_library_rechecks_customer_after_external_preparation() {
+    use ubeeq_commerce::member::{
+        Config,
+        session::{library::View, recovery::Actor},
+    };
+    struct Erase(Connection);
+    impl CollectionSource for Erase {
+        type Guard = ();
+        fn lock(&mut self, _: &Value) -> ubeeq_commerce::Result<()> {
+            Ok(())
+        }
+        fn assert_eligible(&mut self, _: &Value) -> ubeeq_commerce::Result<()> {
+            Ok(())
+        }
+        fn prepare(&mut self, _: &Value) -> ubeeq_commerce::Result<Option<Value>> {
+            self.0.execute("UPDATE commerce_records SET payload=json_set(payload,'$.erasedAt','2024-01-31T12:34:56.789Z') WHERE kind='customer'",[]).unwrap();
+            Ok(None)
+        }
+    }
+    for view in [View::History, View::Access] {
+        let f = Fixture::new();
+        let mut db = f.open();
+        let result = ubeeq_local_commerce::customer_library(
+            &mut db,
+            "tenant",
+            &"x".repeat(32),
+            &Config::default(),
+            Actor::Standard {
+                user: "member",
+                subject: "member",
+            },
+            view,
+            &mut Erase(f.open()),
+            now,
+        );
+        assert_eq!(result, Err(Error::CustomerErased));
+        assert!(
+            records(&db)
+                .iter()
+                .any(|r| r[0] == "gift" && r[1]["id"] == "gift" && r[1]["state"] == "pending")
+        );
+    }
+}
+
+#[test]
+fn history_rejects_a_subscription_for_another_customer() {
+    let f = Fixture::scenario("history");
+    let mut db = f.open();
+    let changed = db.execute(
+        "UPDATE commerce_records SET payload=json_set(payload,'$.customerId','other') WHERE kind='checkout' AND id='order'",
+        [],
+    ).unwrap();
+    assert_eq!(changed, 1);
+    let before = records(&db);
+    assert_eq!(
+        ubeeq_local_commerce::history(&mut db, "tenant", "member", now),
+        Err(Error::ForeignScope)
+    );
+    assert_eq!(records(&db), before);
+}

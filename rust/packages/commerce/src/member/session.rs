@@ -4,6 +4,8 @@ pub mod binding;
 pub mod credentials;
 pub mod customer_profile;
 pub mod email;
+#[cfg(feature = "access")]
+pub mod library;
 mod password;
 pub mod recovery;
 /// Unsupported is only for providers without a receipt lookup.

@@ -101,6 +101,19 @@ pub fn my_access(
     })
 }
 
+/// Read customer history after refreshing dynamic collections.
+#[cfg(feature = "access")]
+pub fn history(
+    db: &mut Connection,
+    deployment: &str,
+    subject: &str,
+    clock: impl FnOnce() -> OffsetDateTime,
+) -> Result<Value> {
+    atomic(db, deployment, |tx| {
+        ubeeq_commerce::history(tx, subject, clock())
+    })
+}
+
 /// Accept only current, verified member service associations.
 pub fn attach_account_customer(
     db: &mut Connection,
@@ -134,15 +147,10 @@ fn atomic<T>(
     Ok(result)
 }
 
-/// Storage and policy callbacks must use the supplied deployment, owner and
-/// environment. The guard is held until the prepared version commits or fails.
 #[cfg(feature = "access")]
-pub trait CollectionSource {
-    type Guard;
-    fn lock(&mut self, scope: &Value) -> Result<Self::Guard>;
-    fn assert_eligible(&mut self, current: &Value) -> Result<()>;
-    fn prepare(&mut self, current: &Value) -> Result<Option<Value>>;
-}
+pub use members::customer_library;
+#[cfg(feature = "access")]
+pub use ubeeq_commerce::refresh::CollectionSource;
 
 /// Match CommerceService.myAccess when a collection source is configured.
 /// Preparation runs outside SQLite. A failed refresh is reported in its own
@@ -155,33 +163,18 @@ pub fn access_with_refresh(
     clock: impl Fn() -> OffsetDateTime,
     source: &mut impl CollectionSource,
 ) -> Result<Value> {
+    struct Reader<'a>(&'a mut Connection, &'a str);
+    impl ubeeq_commerce::member::Repository for Reader<'_> {
+        type Tx<'a> = Local<'a>;
+        fn transaction<T>(&mut self, operation: impl FnOnce(&Local<'_>) -> Result<T>) -> Result<T> {
+            atomic(self.0, self.1, operation)
+        }
+    }
     use ubeeq_commerce::refresh;
     let offers = atomic(db, deployment, |tx| {
         refresh::candidates(tx, subject, clock())
     })?;
-    for offer in offers {
-        let mut refresh_one = || -> Result<()> {
-            let _guard = source.lock(offer.row())?;
-            let Some(current) = atomic(db, deployment, |tx| refresh::latest(tx, &offer))? else {
-                return Ok(());
-            };
-            source.assert_eligible(current.row())?;
-            let Some(prepared) = source.prepare(current.row())? else {
-                return Ok(());
-            };
-            if prepared["revision"].is_string()
-                && prepared["revision"] == current.row()["contentSourceRevision"]
-            {
-                return Ok(());
-            }
-            atomic(db, deployment, |tx| {
-                refresh::apply(tx, &current, &prepared, clock())
-            })
-        };
-        if refresh_one().is_err() {
-            atomic(db, deployment, |tx| refresh::failed(tx, &offer, clock()))?;
-        }
-    }
+    refresh::run(&mut Reader(db, deployment), offers, source, &clock)?;
     my_access(db, deployment, subject, clock)
 }
 pub mod identity;

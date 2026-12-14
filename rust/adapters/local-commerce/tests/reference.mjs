@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 const mode = process.argv[2] ?? "static";
-const dynamic = mode !== "static";
+const dynamic = mode !== "static" && mode !== "history";
 const asset = {
   objectId: "new-object",
   label: "Archive photo",
@@ -181,6 +181,22 @@ async function seed(file, run) {
       },
     ])
       tx.insert("offer", row);
+    if (mode === "history") {
+      const customerId = member.id;
+      tx.insert("purchase", {...scope,id:"paid",customerId,paymentId:"pay",offerVersionId:"original",
+        contentOfferVersionId:"current",state:"active",buyerEmail:"hidden@example.invalid"});
+      tx.insert("payment",{...scope,id:"pay",checkoutId:"order",state:"complete"});
+      tx.insert("checkout",{...scope,id:"order",customerId,billing:"month",subscriptionState:"ACTIVE"});
+      tx.insert("package",{...scope,id:"archive",offerVersionId:"current",assetId:"file",state:"ready"});
+      tx.insert("discordRole",{...scope,id:"assigned",customerId,guildId:"guild",roleId:"role"});
+      tx.insert("job",{...scope,id:"retry",kind:"discord",referenceId:customerId,state:"failed",lastError:"timeout",leaseId:"hidden"});
+      for (const guildId of ["guild","expired-guild"]) {
+        tx.insert("guild",{...scope,id:guildId,guildId,inviteUrl:"https://example.invalid/"+guildId,roleIds:["role"]});
+        tx.insert("entitlement",{...scope,id:"grant-"+guildId,purchaseId:"paid",customerId,
+          benefit:{...role,guildId},assetIds:["file"],state:"active",startsAt:now,
+          ...(guildId==="guild"?{}:{endsAt:now})});
+      }
+    }
     if (dynamic) {
       for (const id of ["paid", "expired-paid", "cancelled"]) {
         tx.insert("purchase", {
@@ -249,6 +265,14 @@ async function seed(file, run) {
   if (!run) {
     store.close();
     return;
+  }
+  if (mode === "history") {
+    const decorate = async row => ({...row,files:await store.transaction(tx =>
+      (row.contentOffer ?? row.offer)?.files.map(id => ({id,label:tx.get("asset",id)?.label ?? "Unavailable file"})) ?? [])});
+    const purchases = await Promise.all((await service.purchases("member")).map(decorate));
+    const gifts = await Promise.all((await service.gifts("member")).map(decorate));
+    store.close();
+    return {history:{purchases,gifts}};
   }
   const access = await service.myAccess("member");
   if (mode === "restore") next = restored;
