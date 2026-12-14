@@ -364,8 +364,7 @@ One-time payments with multiple capture IDs go to review. Erased members
 cannot receive new grants. Use `settlement::package_size` to check the
 portable ZIP limit before charging.
 
-External purchases without a checkout and recurring provider discovery
-require separate handlers. The local fixture compares payment, refund,
+The local fixture compares payment, refund,
 grant, package, delivery and audit rows with the Node implementation.
 
 ### Verified webhook inbox
@@ -389,6 +388,24 @@ and use `retry` in a separate transaction. A stale lease cannot commit.
 
 Approval schedules one capture. An approval reversal fails an unsettled
 order. Payment events settle against the checkout under the same tenant,
-creator, environment and connection. Events for purchases without a known
-checkout remain retryable until external mapping is available. An expired
+creator, environment and connection. An expired
 payload requires a separate recheck. Unknown event types grant no access.
+
+### External purchases
+
+Use `Claim::complete_with_claims` to settle payments without a checkout.
+Supply the same HMAC-SHA256 signer as member recovery and mail delivery,
+returning unpadded base64url. A signing failure rolls back the purchase,
+grants and payment. Hosts using `complete` still require a known checkout.
+
+A prior payment pins its offer version. Otherwise the merchant's stored
+mapping takes precedence over an unambiguous, previously validated offer.
+Withdrawal does not invalidate a proven mapping. Missing or ambiguous
+mappings, unsupported configurations, amount mismatches and absent buyer
+emails require review. No checkout or customer is fabricated.
+
+An eligible purchase creates unassigned grants, one 24-hour claim and a
+mail job. Only the token hash is stored. Redemption requires the buyer's
+verified email. Full refunds and reversals revoke grants even after
+redemption. The local fixture compares settlement with the Node service
+and exercises redemption using a claim issued by Rust.

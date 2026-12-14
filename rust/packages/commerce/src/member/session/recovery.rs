@@ -98,13 +98,41 @@ fn proof(
     Ok(row)
 }
 
+pub(crate) fn issue_claim(
+    tx: &impl Transaction,
+    purchase: &V,
+    at: OffsetDateTime,
+    sign: &dyn Fn(&[u8]) -> String,
+) -> Result<()> {
+    if purchase["deploymentId"] != tx.deployment()
+        || !purchase["customerId"].is_null()
+        || purchase["state"] != "active"
+    {
+        return Err(Error::ForeignScope);
+    }
+    let now = stamp(at)?;
+    let address = string(&purchase["buyerEmail"])?;
+    validate_email(address)?;
+    for mut old in tx.list("claim")? {
+        if old["purchaseId"] == purchase["id"] && old["consumedAt"].is_null() {
+            if !same(&old, purchase) {
+                return Err(Error::ForeignScope);
+            }
+            old["consumedAt"] = json!(now);
+            tx.update("claim", &old)?;
+        }
+    }
+    issue(tx, Some(purchase), purchase, address, at, sign)?;
+    Ok(())
+}
+
 fn issue(
     tx: &impl Transaction,
     purchase: Option<&V>,
     customer: &V,
     email: &str,
     at: OffsetDateTime,
-    sign: &impl Fn(&[u8]) -> String,
+    sign: &dyn Fn(&[u8]) -> String,
 ) -> Result<()> {
     let scope = purchase.unwrap_or(customer);
     let claim = purchase.is_some();
@@ -216,18 +244,7 @@ pub fn execute(
                     if purchase["deploymentId"] != tx.deployment() {
                         return Err(Error::ForeignScope);
                     }
-                    let address = string(&purchase["buyerEmail"])?;
-                    validate_email(address)?;
-                    for mut old in tx.list("claim")? {
-                        if old["purchaseId"] == purchase["id"] && old["consumedAt"].is_null() {
-                            if !same(&old, &purchase) {
-                                return Err(Error::ForeignScope);
-                            }
-                            old["consumedAt"] = json!(now);
-                            tx.update("claim", &old)?;
-                        }
-                    }
-                    issue(tx, Some(&purchase), &customer, address, at, &sign)?;
+                    issue_claim(tx, &purchase, at, &sign)?;
                     audit(tx, &purchase, &subject, "claim.customer_recovery", &now)?;
                 }
                 Ok(json!({"queued":true}))

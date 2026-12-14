@@ -107,6 +107,27 @@ impl Claim {
     /// Supply only independent provider evidence from this event's connection.
     /// The host must fence credential changes and roll back the entire transaction on error.
     pub fn complete(&self, tx: &impl Transaction, rows: &[V], now: OffsetDateTime) -> Result<()> {
+        self.settle(tx, rows, now, None)
+    }
+
+    /// Enable external purchases with the same scoped proof signer as member recovery.
+    pub fn complete_with_claims(
+        &self,
+        tx: &impl Transaction,
+        rows: &[V],
+        now: OffsetDateTime,
+        sign: impl Fn(&[u8]) -> String,
+    ) -> Result<()> {
+        self.settle(tx, rows, now, Some(&sign))
+    }
+
+    fn settle(
+        &self,
+        tx: &impl Transaction,
+        rows: &[V],
+        now: OffsetDateTime,
+        sign: Option<&dyn Fn(&[u8]) -> String>,
+    ) -> Result<()> {
         self.current(tx, now)?;
         if self.event["state"] == "processed" {
             return delivery::finish(tx, &self.job, now, None);
@@ -141,7 +162,20 @@ impl Claim {
                 {
                     return Err(Error::ForeignScope);
                 }
-                let order = self.order(tx, provider)?.ok_or(Error::WorkUnavailable)?;
+                let Some(order) = self.order(tx, provider)? else {
+                    let (payment, verified) = settlement::external(
+                        tx,
+                        &self.event,
+                        evidence,
+                        now,
+                        sign.ok_or(Error::WorkUnavailable)?,
+                    )?;
+                    if verified {
+                        tx.record_verified_payment(&payment)?;
+                    }
+                    review |= payment["state"] == "needs_review";
+                    continue;
+                };
                 if recurring == order["billing"].is_null() {
                     return Err(Error::ForeignScope);
                 }
