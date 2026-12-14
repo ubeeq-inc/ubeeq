@@ -206,3 +206,145 @@ fn policy_changes_before_and_after_acceptance() {
     assert_eq!(mutation(&db.data)["phase"], "complete");
     assert_eq!(user.attempts, 1);
 }
+
+use ubeeq_commerce::member::session::email::{Registration, redeem};
+impl Registration for Provider {
+    fn provision_verified_email(&mut self, _: &str) -> Result<Value> {
+        self.attempts += 1;
+        self.current_identity("actor")?
+            .ok_or(Error::AccountUnavailable)
+    }
+    fn may_register(&mut self, _: &str) -> Result<()> {
+        if self.deny {
+            Err(Error::StandardSignInRequired)
+        } else {
+            Ok(())
+        }
+    }
+    fn initialize_profile(&mut self, profile: &Value) -> Result<()> {
+        assert_eq!(profile["visibility"], "private");
+        assert_eq!(profile["userId"], "actor");
+        if self.mode == "interrupt" {
+            return Err(Error::Storage);
+        }
+        Ok(())
+    }
+}
+fn email_fixture() -> (Repo, Provider) {
+    let (mut repo, provider) = fixture(true);
+    repo.data = json!({"uniques":{},"records":{"login":{"login":{
+        "id":"login","deploymentId":"tenant","ownerId":"customer-auth","environment":"live",
+        "email":"reader@example.test","subjectId":"buyer","tokenHash":checksum("proof"),
+        "expiresAt":"2025-01-02T00:00:00Z","createdAt":"2025-01-01T00:00:00Z",
+        "returnPath":"/commerce/purchases?gift=g-1"
+    }}}});
+    (repo, provider)
+}
+fn login(repo: &mut Repo, provider: &mut Provider) -> Result<Value> {
+    redeem(
+        repo,
+        provider,
+        &Config {
+            provider: "cognito",
+            ..Default::default()
+        },
+        "login",
+        "proof",
+        clock,
+        |_| "x".repeat(43),
+    )
+}
+#[test]
+fn verifies_before_provision_and_consumes_once() {
+    let (mut repo, mut provider) = email_fixture();
+    let result = login(&mut repo, &mut provider).unwrap();
+    assert_eq!(result["account"]["userId"], "actor");
+    assert_eq!(result["returnPath"], "/commerce/purchases?gift=g-1");
+    let records = &repo.data["records"];
+    let session = records["session"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(session["assurance"], "email");
+    assert_eq!(session["accountUserId"], "actor");
+    assert_eq!(session["tokenHash"], checksum(&"x".repeat(43)));
+    assert_eq!(
+        login(&mut repo, &mut provider),
+        Err(Error::InvalidCredentials)
+    );
+    assert_eq!(provider.attempts, 1);
+    assert_eq!(
+        repo.data["records"]["session"].as_object().unwrap().len(),
+        1
+    );
+}
+#[test]
+fn refuses_invalid_evidence_before_external_work() {
+    for (field, value) in [
+        ("tokenHash", "bad"),
+        ("environment", "sandbox"),
+        ("ownerId", "other"),
+        ("expiresAt", "2020-01-01T00:00:00Z"),
+        ("returnPath", "//evil.invalid"),
+        ("returnPath", "/commerce?owner=x&owner=y"),
+        ("returnPath", "/commerce/purchases?purchase=a&gift=b"),
+        ("returnPath", "/studio"),
+    ] {
+        let (mut repo, mut provider) = email_fixture();
+        repo.data["records"]["login"]["login"][field] = json!(value);
+        let original = repo.data.clone();
+        assert!(login(&mut repo, &mut provider).is_err(), "{field}");
+        assert_eq!(provider.attempts, 0);
+        assert_eq!(repo.data, original);
+    }
+}
+#[test]
+fn pending_registration_resumes_without_repeating_provider_create() {
+    let (mut repo, mut provider) = email_fixture();
+    provider.mode = "interrupt";
+    assert_eq!(login(&mut repo, &mut provider), Err(Error::Storage));
+    let id = checksum("ubeeq-customer:reader@example.test");
+    let birth =
+        &repo.data["records"]["memberAccount"][&id]["customerAccountLifecycle"]["profileBirth"];
+    assert_eq!(birth["phase"], "pending");
+    let intent = birth["id"].clone();
+    assert!(repo.data["records"]["login"]["login"]["consumedAt"].is_null());
+    provider.mode = "ok";
+    login(&mut repo, &mut provider).unwrap();
+    let birth =
+        &repo.data["records"]["memberAccount"][&id]["customerAccountLifecycle"]["profileBirth"];
+    assert_eq!(birth["id"], intent);
+    assert_eq!(birth["phase"], "committed");
+    assert_eq!(provider.attempts, 1);
+}
+
+#[test]
+fn expiry_during_registration_prevents_session_issue() {
+    let (mut repo, mut provider) = email_fixture();
+    let reads = std::cell::Cell::new(0);
+    let result = redeem(
+        &mut repo,
+        &mut provider,
+        &Config {
+            provider: "cognito",
+            ..Default::default()
+        },
+        "login",
+        "proof",
+        || {
+            reads.set(reads.get() + 1);
+            if reads.get() > 4 {
+                clock() + time::Duration::days(1)
+            } else {
+                clock()
+            }
+        },
+        |_| panic!("expired proof reached signer"),
+    );
+    assert_eq!(result, Err(Error::InvalidCredentials));
+    assert_eq!(provider.attempts, 1);
+    assert!(repo.data["records"]["session"].is_null());
+    assert!(repo.data["records"]["login"]["login"]["consumedAt"].is_null());
+}

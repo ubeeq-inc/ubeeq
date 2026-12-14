@@ -2,6 +2,7 @@
 use super::*;
 pub mod binding;
 pub mod credentials;
+pub mod email;
 mod password;
 /// Unsupported is only for providers without a receipt lookup.
 pub enum Receipt {
@@ -290,6 +291,17 @@ fn create_session(
     at: OffsetDateTime,
     sign: impl FnOnce(&[u8]) -> String,
 ) -> Result<V> {
+    issue_session(tx,subject,user,at,sign,"password")
+}
+
+fn issue_session(
+    tx: &impl Transaction,
+    subject: &str,
+    user: &str,
+    at: OffsetDateTime,
+    sign: impl FnOnce(&[u8]) -> String,
+    assurance: &str,
+) -> Result<V> {
     let customer_id = key(json!(["customer", subject]));
     let customer = tx
         .get("customer", &customer_id)?
@@ -326,7 +338,7 @@ fn create_session(
         json!({
             "customerId": customer_id,
             "accountUserId": user,
-            "assurance": "password",
+            "assurance": assurance,
             "expiresAt": expires,
             "tokenHash": digest(secret.as_bytes())
         }),

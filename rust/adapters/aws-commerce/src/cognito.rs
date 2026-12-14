@@ -139,3 +139,30 @@ mod tests {
         );
     }
 }
+
+/// Optional registration policy for hosts supporting verified-email links.
+pub trait RegistrationHost: CustomerHost {
+    /// Check roles and membership even if the user has no profile yet.
+    fn may_register(&self, user: &str) -> impl Future<Output = Result<()>>;
+    /// Conditional insert only. Preserve existing profiles and reservations.
+    fn initialize_profile(&self, profile: &Value) -> impl Future<Output = Result<()>>;
+}
+
+impl<H: RegistrationHost> ubeeq_commerce::member::session::email::Registration
+    for CognitoAuthority<'_, H>
+{
+    fn provision_verified_email(&mut self, address: &str) -> Result<Value> {
+        self.runtime
+            .block_on(
+                self.accounts
+                    .provision_verified_email(self.application, address),
+            )
+            .map_err(|_| Error::AccountUnavailable)
+    }
+    fn may_register(&mut self, user: &str) -> Result<()> {
+        self.runtime.block_on(self.host.may_register(user))
+    }
+    fn initialize_profile(&mut self, profile: &Value) -> Result<()> {
+        self.runtime.block_on(self.host.initialize_profile(profile))
+    }
+}

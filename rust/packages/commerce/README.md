@@ -191,3 +191,12 @@ link, owner, provider and member identity. Unresolved password mutations
 block the read. The host must verify current profile and authorization
 policy and recheck the binding after external reads. Use the full account
 authority for password changes and provider-backed authorization.
+
+### Verified email sessions
+
+`member::session::email::redeem` accepts a login ID and secret. The stored login
+determines the address and subject. Implement `Registration` with current
+account checks and conditional private profile creation. A pending profile
+intent survives retries. The final transaction consumes the link, binds the
+customer and issues a session together. Supply a trusted clock and a deployment
+HMAC-SHA256 signer returning unpadded base64url.
