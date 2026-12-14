@@ -3273,6 +3273,156 @@ fn reg_14_redaction_quoted_tokens_case_insensitive_keys_utf8_and_no_false_positi
             r#"{"X-API-Key": "[REDACTED]"#,
             &["TRUNCATED_UTF8"][..],
         ),
+        (
+            r#"{"Authorization": "Bearer TRUNCATED_BEARER_JSON"#,
+            r#"{"Authorization": "[REDACTED]"#,
+            &["TRUNCATED_BEARER_JSON"][..],
+        ),
+        (
+            r#"{"Authorization": "Bearer TRUNC_1 TRUNC_2"#,
+            r#"{"Authorization": "[REDACTED]"#,
+            &["TRUNC_1", "TRUNC_2"][..],
+        ),
+        (
+            r#"\"Authorization\":\"Bearer TRUNCATED_BEARER_ESC"#,
+            r#"\"Authorization\":\"[REDACTED]"#,
+            &["TRUNCATED_BEARER_ESC"][..],
+        ),
+        (
+            r#"\"Authorization\":\"Bearer TRUNC_1 TRUNC_2"#,
+            r#"\"Authorization\":\"[REDACTED]"#,
+            &["TRUNC_1", "TRUNC_2"][..],
+        ),
+        (
+            r#"{"token": "v1.aaaa.bbbb.cccc"#,
+            r#"{"token": "[REDACTED]"#,
+            &["aaaa", "bbbb", "cccc"][..],
+        ),
+        (
+            r#"{"token": "access_token=KV_INNER_TRUNC"#,
+            r#"{"token": "[REDACTED]"#,
+            &["KV_INNER_TRUNC"][..],
+        ),
+        (
+            r#"{"token": "[REDACTED] LEAK_SUFFIX"#,
+            r#"{"token": "[REDACTED]"#,
+            &["LEAK_SUFFIX"][..],
+        ),
+        (
+            r#"\"token\":\"[REDACTED] LEAK_SUFFIX"#,
+            r#"\"token\":\"[REDACTED]"#,
+            &["LEAK_SUFFIX"][..],
+        ),
+        (
+            r#"{"token": "[REDACTED]TRAILING_SECRET"#,
+            r#"{"token": "[REDACTED]"#,
+            &["TRAILING_SECRET"][..],
+        ),
+        (
+            r#"\"token\":\"[REDACTED]TRAILING_SECRET"#,
+            r#"\"token\":\"[REDACTED]"#,
+            &["TRAILING_SECRET"][..],
+        ),
+        (
+            r#"access_token="[REDACTED]TRAILING_KV"#,
+            r#"access_token="[REDACTED]"#,
+            &["TRAILING_KV"][..],
+        ),
+        (
+            r#"{"token": "arr[0]SECRET_AFTER_BRACKET"#,
+            r#"{"token": "[REDACTED]"#,
+            &["SECRET_AFTER_BRACKET"][..],
+        ),
+        (
+            r#"{"Authorization": "Basic secret1,secret2"#,
+            r#"{"Authorization": "[REDACTED]"#,
+            &["secret1", "secret2"][..],
+        ),
+        (
+            r#"{"token": "secret1;secret2"#,
+            r#"{"token": "[REDACTED]"#,
+            &["secret1", "secret2"][..],
+        ),
+        (
+            r#"{"token": "secret1&secret2"#,
+            r#"{"token": "[REDACTED]"#,
+            &["secret1", "secret2"][..],
+        ),
+        (
+            r#"{"token": "secret1'secret2"#,
+            r#"{"token": "[REDACTED]"#,
+            &["secret1", "secret2"][..],
+        ),
+        (
+            r#"[{"token": "SECRET"}"#,
+            r#"[{"token": "[REDACTED]"}"#,
+            &["SECRET"][..],
+        ),
+        (
+            r#"Authorization: "Basic TRUNCATED_NO_CLOSE"#,
+            r#"Authorization: "[REDACTED]"#,
+            &["TRUNCATED_NO_CLOSE"][..],
+        ),
+        (
+            r#"Authorization: "Token TRUNCATED_NO_CLOSE"#,
+            r#"Authorization: "[REDACTED]"#,
+            &["TRUNCATED_NO_CLOSE"][..],
+        ),
+        (
+            r#"Authorization: Basic "SECRET_1 SECRET_2"#,
+            r#"Authorization: Basic "[REDACTED]"#,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"X-API-Key: "SECRET_1 SECRET_2"#,
+            r#"X-API-Key: "[REDACTED]"#,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"Authorization: "Bearer TRUNC_1 TRUNC_2"#,
+            r#"Authorization: "[REDACTED]"#,
+            &["TRUNC_1", "TRUNC_2"][..],
+        ),
+        (
+            r#"Authorization: "Basic SECRET""#,
+            r#"Authorization: "[REDACTED]""#,
+            &["SECRET"][..],
+        ),
+        (
+            r#"Bearer "SECRET""#,
+            r#"Bearer "[REDACTED]""#,
+            &["SECRET"][..],
+        ),
+        (
+            r#"access_token="SECRET_KV&other=ok"#,
+            r#"access_token="[REDACTED]&other=ok"#,
+            &["SECRET_KV"][..],
+        ),
+        (
+            r#"Authorization: "Basic TRUNC_1\"TRUNC_2"#,
+            r#"Authorization: "[REDACTED]"#,
+            &["TRUNC_1", "TRUNC_2"][..],
+        ),
+        (
+            r#"Authorization: "Basic secret1,secret2"#,
+            r#"Authorization: "[REDACTED]"#,
+            &["secret1", "secret2"][..],
+        ),
+        (
+            r#"X-API-Key: "secret1;secret2"#,
+            r#"X-API-Key: "[REDACTED]"#,
+            &["secret1", "secret2"][..],
+        ),
+        (
+            r#"{"msg": "X-API-Key: \"SECRET_1 SECRET_2"}"#,
+            r#"{"msg": "X-API-Key: \"[REDACTED]"}"#,
+            &["SECRET_1", "SECRET_2"][..],
+        ),
+        (
+            r#"Bearer [REDACTED]TRAILING_BEARER"#,
+            r#"Bearer [REDACTED]"#,
+            &["TRAILING_BEARER"][..],
+        ),
     ] {
         let out = redact_sensitive_text(input);
         assert_eq!(out, expected, "input={input}");
@@ -3289,6 +3439,9 @@ fn reg_14_redaction_quoted_tokens_case_insensitive_keys_utf8_and_no_false_positi
         r#"{"access_token": ""}"#,
         r#"{"access_token": ""#,
         r#"\"token\":\""#,
+        r#"{"my-api-key": "NOT_SENSITIVE_CUSTOM"}"#,
+        r#"{"token": "[REDACTED]"}"#,
+        r#"{"token": "[REDACTED]}"#,
     ] {
         let out = redact_sensitive_text(benign);
         assert_eq!(out, benign);

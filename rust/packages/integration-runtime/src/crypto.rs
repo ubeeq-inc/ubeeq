@@ -284,11 +284,30 @@ fn next_char_boundary(s: &str, idx: usize) -> usize {
         .unwrap_or(s.len())
 }
 
+fn find_truncation_end_skipping_redacted<F>(s: &str, start: usize, is_stop: F) -> usize
+where
+    F: Fn(char) -> bool,
+{
+    let mut cursor = start;
+    while cursor < s.len() {
+        if s[cursor..].starts_with("[REDACTED]") {
+            cursor += "[REDACTED]".len();
+            continue;
+        }
+        let ch = s[cursor..].chars().next().unwrap();
+        if is_stop(ch) {
+            return cursor;
+        }
+        cursor += ch.len_utf8();
+    }
+    s.len()
+}
+
 /// Redacts a single token starting at `tok_start` (must be a char boundary).
 /// Handles `"SECRET"`, `'SECRET'`, `\"SECRET\"`, `\'SECRET\'`, and unquoted tokens.
 /// Preserves empty quotes (`""`, `''`), closing quotes of enclosing strings (`"missing Bearer ", ...`),
 /// and existing `[REDACTED]` markers. Returns the next byte index to continue scanning from.
-fn redact_token_at(out: &mut String, tok_start: usize, unquoted_stop_colon: bool) -> usize {
+fn redact_token_at(out: &mut String, tok_start: usize, quoted_kv_delims: bool) -> usize {
     if tok_start >= out.len() {
         return out.len();
     }
@@ -331,23 +350,20 @@ fn redact_token_at(out: &mut String, tok_start: usize, unquoted_stop_colon: bool
                     return inner_end + 2;
                 }
                 // Truncated escaped-quoted token without closing quote
+                let is_stop = |c: char| {
+                    matches!(c, '\n' | '\r' | '}')
+                        || c == qchar
+                        || (quoted_kv_delims && matches!(c, ',' | ';' | '&'))
+                };
                 if out[inner_start..].starts_with("[REDACTED]")
                     && out[inner_start + "[REDACTED]".len()..]
                         .chars()
                         .next()
-                        .is_none_or(|c| {
-                            c.is_whitespace()
-                                || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                        })
+                        .is_none_or(is_stop)
                 {
                     return inner_start + "[REDACTED]".len();
                 }
-                let end = out[inner_start..]
-                    .find(|c: char| {
-                        c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                    })
-                    .map(|r| inner_start + r)
-                    .unwrap_or(out.len());
+                let end = find_truncation_end_skipping_redacted(out, inner_start, is_stop);
                 if end > inner_start && &out[inner_start..end] != "[REDACTED]" {
                     out.replace_range(inner_start..end, "[REDACTED]");
                     return inner_start + "[REDACTED]".len();
@@ -401,26 +417,20 @@ fn redact_token_at(out: &mut String, tok_start: usize, unquoted_stop_colon: bool
             return inner_end + 1;
         }
         // Truncated quoted token without closing quote
+        let is_stop = |c: char| {
+            matches!(c, '\n' | '\r' | '}')
+                || (q == b'\'' && c == '"')
+                || (quoted_kv_delims && matches!(c, ',' | ';' | '&'))
+        };
         if out[inner_start..].starts_with("[REDACTED]")
             && out[inner_start + "[REDACTED]".len()..]
                 .chars()
                 .next()
-                .is_none_or(|c| {
-                    c.is_whitespace()
-                        || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                        || (unquoted_stop_colon && c == ':')
-                })
+                .is_none_or(is_stop)
         {
             return inner_start + "[REDACTED]".len();
         }
-        let end = out[inner_start..]
-            .find(|c: char| {
-                c.is_whitespace()
-                    || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                    || (unquoted_stop_colon && c == ':')
-            })
-            .map(|r| inner_start + r)
-            .unwrap_or(out.len());
+        let end = find_truncation_end_skipping_redacted(out, inner_start, is_stop);
         if end > inner_start && &out[inner_start..end] != "[REDACTED]" {
             out.replace_range(inner_start..end, "[REDACTED]");
             return inner_start + "[REDACTED]".len();
@@ -429,26 +439,17 @@ fn redact_token_at(out: &mut String, tok_start: usize, unquoted_stop_colon: bool
     }
 
     // Case 3: Unquoted token
+    let is_stop =
+        |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']');
     if out[tok_start..].starts_with("[REDACTED]")
         && out[tok_start + "[REDACTED]".len()..]
             .chars()
             .next()
-            .is_none_or(|c| {
-                c.is_whitespace()
-                    || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                    || (unquoted_stop_colon && c == ':')
-            })
+            .is_none_or(is_stop)
     {
         return tok_start + "[REDACTED]".len();
     }
-    let tok_end = out[tok_start..]
-        .find(|c: char| {
-            c.is_whitespace()
-                || matches!(c, '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                || (unquoted_stop_colon && c == ':')
-        })
-        .map(|rel| tok_start + rel)
-        .unwrap_or(out.len());
+    let tok_end = find_truncation_end_skipping_redacted(out, tok_start, is_stop);
     if tok_end > tok_start && &out[tok_start..tok_end] != "[REDACTED]" {
         out.replace_range(tok_start..tok_end, "[REDACTED]");
         tok_start + "[REDACTED]".len()
@@ -622,7 +623,7 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
     let mut idx = 0usize;
     while let Some(pos) = find_ascii_ci_kv_key(&result, idx, &eq_pat) {
         let val_start = pos + eq_pat.len();
-        idx = redact_token_at(&mut result, val_start, false);
+        idx = redact_token_at(&mut result, val_start, true);
     }
 
     // Form 2: "field":"value", "field": "value", \"field\":\"value\" (case-insensitive on field)
@@ -700,25 +701,24 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
                     } else {
                         idx = end + 2;
                     }
-                } else if result[val_start..].starts_with("[REDACTED]")
-                    && result[val_start + "[REDACTED]".len()..]
-                        .chars()
-                        .next()
-                        .is_none_or(|c| {
-                            matches!(c, '\n' | '\r' | '"' | '\'' | ',' | ';' | '&' | '}' | ']')
-                        })
-                {
-                    idx = val_start + "[REDACTED]".len();
                 } else {
-                    let end = result[val_start..]
-                        .find(['\n', '\r', '"', '\'', ',', ';', '&', '}', ']'])
-                        .map(|r| val_start + r)
-                        .unwrap_or(result.len());
-                    if end > val_start && &result[val_start..end] != "[REDACTED]" {
-                        result.replace_range(val_start..end, "[REDACTED]");
+                    let is_stop = |c: char| matches!(c, '\n' | '\r' | '"' | '}');
+                    if result[val_start..].starts_with("[REDACTED]")
+                        && result[val_start + "[REDACTED]".len()..]
+                            .chars()
+                            .next()
+                            .is_none_or(is_stop)
+                    {
                         idx = val_start + "[REDACTED]".len();
                     } else {
-                        idx = end.max(next_char_boundary(&result, val_start));
+                        let end =
+                            find_truncation_end_skipping_redacted(&result, val_start, is_stop);
+                        if end > val_start && &result[val_start..end] != "[REDACTED]" {
+                            result.replace_range(val_start..end, "[REDACTED]");
+                            idx = val_start + "[REDACTED]".len();
+                        } else {
+                            idx = end.max(next_char_boundary(&result, val_start));
+                        }
                     }
                 }
             } else {
@@ -749,23 +749,23 @@ fn redact_field_occurrences(input: &str, field: &str) -> String {
                 } else {
                     idx = end + 1;
                 }
-            } else if result[val_start..].starts_with("[REDACTED]")
-                && result[val_start + "[REDACTED]".len()..]
-                    .chars()
-                    .next()
-                    .is_none_or(|c| matches!(c, '\n' | '\r' | '\'' | ',' | ';' | '&' | '}' | ']'))
-            {
-                idx = val_start + "[REDACTED]".len();
             } else {
-                let end = result[val_start..]
-                    .find(['\n', '\r', '\'', ',', ';', '&', '}', ']'])
-                    .map(|r| val_start + r)
-                    .unwrap_or(result.len());
-                if end > val_start && &result[val_start..end] != "[REDACTED]" {
-                    result.replace_range(val_start..end, "[REDACTED]");
+                let is_stop = |c: char| matches!(c, '\n' | '\r' | '}');
+                if result[val_start..].starts_with("[REDACTED]")
+                    && result[val_start + "[REDACTED]".len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(is_stop)
+                {
                     idx = val_start + "[REDACTED]".len();
                 } else {
-                    idx = end.max(next_char_boundary(&result, val_start));
+                    let end = find_truncation_end_skipping_redacted(&result, val_start, is_stop);
+                    if end > val_start && &result[val_start..end] != "[REDACTED]" {
+                        result.replace_range(val_start..end, "[REDACTED]");
+                        idx = val_start + "[REDACTED]".len();
+                    } else {
+                        idx = end.max(next_char_boundary(&result, val_start));
+                    }
                 }
             }
         } else {
