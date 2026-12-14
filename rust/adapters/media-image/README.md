@@ -152,3 +152,9 @@ source, pixel, dimension and encoded-byte rejection without partial output.
 These component proofs do not qualify a product renderer, worker, runtime
 lifetime or packaged deployment. Consumers must explicitly pin the reviewed
 source and complete those bindings themselves.
+
+`vips::preparation::prepare_webp` accepts owned image bytes, width and
+height bounds, quality from 1 through 100, and explicit resource limits.
+It applies orientation, preserves alpha and fits the image without enlargement.
+Run `node rust/adapters/media-image/test/verify-preparation.mjs` from the
+repository root to compare encoded bytes with the locked Sharp build.

@@ -34,12 +34,15 @@ async function add(id, source, options) {
     pipeline = pipeline.flatten({ background: { r, g, b } });
   }
   const png = metadata.hasAlpha && !c.background;
-  pipeline = png
-    ? pipeline.png()
-    : pipeline.jpeg({
-        quality: c.quality,
-        chromaSubsampling: c.subsample ? "4:2:0" : "4:4:4",
-      });
+  pipeline =
+    c.format === "webp"
+      ? pipeline.webp({ quality: c.quality })
+      : png
+        ? pipeline.png()
+        : pipeline.jpeg({
+            quality: c.quality,
+            chromaSubsampling: c.subsample ? "4:2:0" : "4:4:4",
+          });
   const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
   expected.push({
     id,
@@ -48,8 +51,10 @@ async function add(id, source, options) {
     sha256: hash(data),
     width: info.width,
     height: info.height,
-    mimeType: png ? "image/png" : "image/jpeg",
+    mimeType:
+      c.format === "webp" ? "image/webp" : png ? "image/png" : "image/jpeg",
   });
+  return data;
 }
 const inside = {
   width: 91,
@@ -78,6 +83,11 @@ for (const [width, height, channels] of [
     pixels[i] = (i * 17 + Math.floor(i / (width * channels)) * 29) % 256;
   for (const format of ["png", "jpeg", "webp", "gif", "avif"]) {
     const source = await sharp(pixels, { raw })[format]().toBuffer();
+    await add([width, height, format, "webp"].join("-"), source, {
+      ...inside,
+      format: "webp",
+      quality: 85,
+    });
     for (const options of [inside, cover])
       await add(
         [width, height, format, options.fit].join("-"),
@@ -91,6 +101,11 @@ for (const [width, height, channels] of [
         .withMetadata({ orientation })
         .jpeg()
         .toBuffer();
+      await add("orientation-webp-" + orientation, source, {
+        ...inside,
+        format: "webp",
+        quality: 75,
+      });
       for (const options of [inside, cover])
         await add(
           "orientation-" + orientation + "-" + options.fit,
@@ -106,8 +121,34 @@ const odd = await sharp({
   .toBuffer();
 for (const options of [inside, cover])
   await add("odd-jpeg-" + options.fit, odd, options);
+const wide = await sharp({
+  create: { width: 2561, height: 997, channels: 4, background: "#2468ac80" },
+})
+  .png()
+  .toBuffer();
+const display = await add("large-webp", wide, {
+  ...inside,
+  width: 2048,
+  height: 2048,
+  format: "webp",
+  quality: 85,
+});
+await add("derived-webp", display, {
+  ...inside,
+  width: 320,
+  height: 320,
+  format: "webp",
+  quality: 75,
+});
 const narrow = cases.find((c) => c.id === "1-19-png-cover");
 const count = cases.length;
+for (const change of [
+  { quality: 0 },
+  { quality: 101 },
+  { maxOutputBytes: 1 },
+  { maxInputPixels: 1 },
+])
+  cases.push({ ...cases[0], ...change, id: "webp-rejection-" + cases.length });
 cases.push({
   ...narrow,
   id: "oversized-intermediate",

@@ -282,6 +282,10 @@ impl Vips {
     pub fn version(&self) -> &str {
         &self.0.version
     }
+    /// Digest verified during loading, for versioning derived image cache entries.
+    pub fn library_sha256(&self) -> [u8; 32] {
+        self.0.build.sha256
+    }
     pub fn rsvg_version(&self) -> [u32; 3] {
         self.0.build.rsvg_version
     }
