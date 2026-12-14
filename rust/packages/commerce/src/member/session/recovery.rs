@@ -19,7 +19,27 @@ pub enum Command {
 }
 
 impl Actor<'_> {
-    fn subject(
+    pub(super) fn customer(
+        &self,
+        tx: &impl Transaction,
+        config: &Config<'_>,
+        at: OffsetDateTime,
+        expected: Option<&str>,
+    ) -> Result<V> {
+        let subject = self.subject(tx, config, at)?;
+        if expected.is_some_and(|s| s != subject) {
+            return Err(Error::IdentityConflict);
+        }
+        let row = customer(tx, &subject, &stamp(at)?)?;
+        let user = match self {
+            Self::Member { user, .. } | Self::Standard { user, .. } => *user,
+        };
+        if !row["accountUserId"].is_null() && row["accountUserId"] != user {
+            return Err(Error::IdentityConflict);
+        }
+        Ok(row)
+    }
+    pub(super) fn subject(
         &self,
         tx: &impl Transaction,
         config: &Config<'_>,
@@ -156,17 +176,8 @@ pub fn execute(
     credentials::scoped_limit(repo, action, &subject, limit, Duration::hours(1), &clock)?;
     repo.transaction(|tx| {
         let at = clock();
-        if actor.subject(tx, config, at)? != subject {
-            return Err(Error::IdentityConflict);
-        }
         let now = stamp(at)?;
-        let mut customer = customer(tx, &subject, &now)?;
-        let user = match actor {
-            Actor::Member { user, .. } | Actor::Standard { user, .. } => user,
-        };
-        if !customer["accountUserId"].is_null() && customer["accountUserId"] != user {
-            return Err(Error::IdentityConflict);
-        }
+        let mut customer = actor.customer(tx, config, at, Some(&subject))?;
         let id = string(&customer["id"])?;
         match command {
             Command::Begin(address) => {

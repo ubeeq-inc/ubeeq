@@ -135,20 +135,28 @@ impl Transaction for Records<'_> {
         Ok(())
     }
 }
+use ubeeq_commerce::member::session::customer_profile::{Ephemeral, Erasure};
 impl Revocation for Records<'_> {
     fn remove_session(&self, id: &str) -> Result<()> {
-        if self.get("session", id)?.is_none() {
+        self.remove_ephemeral(Ephemeral::Session, id)
+    }
+}
+impl Erasure for Records<'_> {
+    fn remove_ephemeral(&self, record: Ephemeral, id: &str) -> Result<()> {
+        let kind = record.kind();
+        let prefix = format!("{kind}:");
+        if self.get(kind, id)?.is_none() {
             return Ok(());
         }
         let mut state = self.state.borrow_mut();
-        state["records"]["session"]
+        state["records"][kind]
             .as_object_mut()
             .ok_or(Error::Storage)?
             .remove(id);
         state["uniques"]
             .as_object_mut()
             .ok_or(Error::Storage)?
-            .retain(|k, v| !(k.starts_with("session:") && v == id));
+            .retain(|k, v| !(k.starts_with(&prefix) && v == id));
         Ok(())
     }
 }

@@ -2,9 +2,10 @@
 use super::*;
 pub mod binding;
 pub mod credentials;
+pub mod customer_profile;
 pub mod email;
-pub mod recovery;
 mod password;
+pub mod recovery;
 /// Unsupported is only for providers without a receipt lookup.
 pub enum Receipt {
     Unsupported,
@@ -292,7 +293,7 @@ fn create_session(
     at: OffsetDateTime,
     sign: impl FnOnce(&[u8]) -> String,
 ) -> Result<V> {
-    issue_session(tx,subject,user,at,sign,"password")
+    issue_session(tx, subject, user, at, sign, "password")
 }
 
 fn issue_session(

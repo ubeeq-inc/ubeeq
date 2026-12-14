@@ -125,6 +125,28 @@ pub fn resolve_member(
 
 use member::session::{self, SessionAuthority};
 
+impl session::customer_profile::Erasure for Local<'_> {
+    fn remove_ephemeral(
+        &self,
+        record: session::customer_profile::Ephemeral,
+        id: &str,
+    ) -> Result<()> {
+        let kind = record.kind();
+        self.db
+            .execute(
+                "DELETE FROM commerce_records WHERE deployment=? AND kind=? AND id=?",
+                params![self.deployment, kind, id],
+            )
+            .map_err(storage)?;
+        self.db
+            .execute(
+                "DELETE FROM commerce_uniques WHERE deployment=? AND kind=? AND record_id=?",
+                params![self.deployment, kind, id],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+}
 impl session::Revocation for Local<'_> {
     fn remove_session(&self, id: &str) -> Result<()> {
         self.db.execute("DELETE FROM commerce_records WHERE deployment=? AND kind='session' AND id=? AND environment='live'",params![self.deployment,id]).map_err(storage)?;
@@ -338,4 +360,22 @@ impl<A: PasswordAuthority> PasswordAccounts<'_, A> {
             }
         }
     }
+}
+
+/// Supply the authenticated actor from the local host and the database encryption key.
+pub fn customer_profile(
+    db: &mut Connection,
+    deployment: &str,
+    secret: &str,
+    config: &Config<'_>,
+    actor: session::recovery::Actor<'_>,
+    operation: session::customer_profile::Operation,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<session::customer_profile::Response> {
+    let mut store = Store {
+        db,
+        deployment,
+        cipher: Cipher::new(secret)?,
+    };
+    session::customer_profile::execute(&mut store, config, actor, operation, clock)
 }
