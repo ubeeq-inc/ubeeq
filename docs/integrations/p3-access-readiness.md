@@ -22,19 +22,19 @@ All eight P3 adapters MUST be developed and verified against deterministic HTTP/
 
 | ID | Provider | Slug | Registration Mode | Own-App Policy | Current Code State | `UB` | `ES` | `NF` | `BP` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `INT-25` | SoundCloud | `soundcloud` | `creator_own_app` (`Own`) | `Pilot app` (Paid plan on hosted; `UB` local allowed) | Partial TS (`packages/integrations`) + `ES` Rust upload lambda | `Useful` | `Useful` | `Useful` (5-stage gate) | `Useful` (org gate) |
-| `INT-26` | Pinterest | `pinterest` | `managed_ubeeq_app` (`Managed`) | `Hold` | UI stub only | `Useful` | `Useful` | `Useful` (5-stage gate) | `High` |
+| `INT-25` | SoundCloud | `soundcloud` | `creator_own_app` (`Own`) | `Pilot app` (Paid plan on hosted; `UB` local allowed) | Partial TS (`packages/integrations`) + `ES` Rust upload lambda | `Useful` | `High` | `High` (5-stage gate) | `Useful` (org gate) |
+| `INT-26` | Pinterest | `pinterest` | `managed_ubeeq_app` (`Managed`) | `Hold` | UI stub only | `Useful` | `High` | `Useful` (5-stage gate) | `High` |
 | `INT-27` | Instagram | `instagram` | `managed_ubeeq_app` (`Managed`) | `Hold` | TS OAuth/delivery (`Commercial`/`ES`) + Rust webhook (`ES`) | `Useful` | `Useful` | `Low` (`EXC-INT-27-NF`) | `High` |
 | `INT-28` | Facebook Pages | `facebook_pages` | `managed_ubeeq_app` (`Managed`) | `Hold` | TS (`Commercial` + `ES` `dev.ts`-only) | `Useful` | `Useful` (`dev.ts`-only) | `Low` (`EXC-INT-28-NF`) | `High` |
-| `INT-29` | Threads | `threads` | `managed_ubeeq_app` (`Managed`) | `Hold` | UI stub only | `Useful` | `Useful` | `Low` (`EXC-INT-29-NF`) | `High` |
+| `INT-29` | Threads | `threads` | `managed_ubeeq_app` (`Managed`) | `Hold` | UI stub only | `Useful` | `High` | `Low` (`EXC-INT-29-NF`) | `High` |
 | `INT-30` | LinkedIn | `linkedin` | `managed_ubeeq_app` (`Managed`) | `Hold` | TS member-only (`Commercial` + `ES` `dev.ts`-only); no org publish | `Useful` | `Useful` (`dev.ts`-only; org `Excluded`) | `Low` (`EXC-INT-30-NF`; org `Excluded`) | `High` (org scopes required) |
-| `INT-31` | TikTok | `tiktok` | `managed_ubeeq_app` (`Managed`) | `Hold` | UI stub only | `Useful` (inbox only) | `Useful` (inbox only) | `Useful` (inbox only; 5-stage gate) | `High` (inbox only) |
+| `INT-31` | TikTok | `tiktok` | `managed_ubeeq_app` (`Managed`) | `Hold` | UI stub only | `Useful` (inbox only) | `High` (inbox only) | `Useful` (inbox only; 5-stage gate) | `High` (inbox only) |
 | `INT-32` | Slack | `slack` | `managed_ubeeq_app` (`Managed`) | `Hold` | None | `Useful` | `Useful` | `Low` (`EXC-INT-32-NF`) | `High` (non-authoritative notices) |
 
 ### Cross-Product Policy Rules
 - **`UB` / `Commercial`:** Self-hosted (`UB`) exposes capability contracts with `creator_own_app` enabled locally where permitted; `Commercial` enforces `EXC-INT-30-COMMERCIAL-ORG-PUBLISH` (`linkedinOrganizationPublishing: false`), `EXC-INT-25-*-SOURCE_AUDIO_DOWNLOAD`, and `EXC-INT-31-*-DIRECT_POST`.
 - **`ES`:** `INT-28` and `INT-30` are wired only in `dev.ts` (`hostedApplication.ts` omits `professionalService`); `INT-30.organization_publish` is `Excluded` (`EXC-INT-30-ES-ORG-PUBLISH`). `INT-27` enforces public-safe rating/content filtering (`instagram_public_safe`).
-- **`NF`:** `INT-27`, `INT-28`, `INT-29`, `INT-30`, and `INT-32` are `Fit=Low` with `reason_category="product_exclusion"` (`EXC-INT-27-NF`, `EXC-INT-28-NF`, `EXC-INT-29-NF`, `EXC-INT-30-NF`, `EXC-INT-32-NF`); existing legacy paths remain behind `NF` 5-stage adult-assurance gates (`invite_only`, `discovery: false`, `manual_settlement`) until explicitly approved or permanently excluded. `INT-25`, `INT-26`, and `INT-31` are `Fit=Useful` behind the 5-stage `NF` gate.
+- **`NF`:** `INT-27`, `INT-28`, `INT-29`, `INT-30`, and `INT-32` are `Fit=Low` with `reason_category="product_exclusion"` (`EXC-INT-27-NF`, `EXC-INT-28-NF`, `EXC-INT-29-NF`, `EXC-INT-30-NF`, `EXC-INT-32-NF`); existing legacy paths remain behind `NF` 5-stage adult-assurance gates (`invite_only`, `discovery: false`, `manual_settlement`) until explicitly approved or permanently excluded. `INT-25` is `Fit=High` behind the 5-stage `NF` gate, while `INT-26` and `INT-31` are `Fit=Useful` behind the 5-stage `NF` gate.
 - **`BP`:** All P3 providers except `INT-25` (`Useful`) are `Fit=High`. Every `BP` publication path enforces brand-safety + **fail-closed organization approval** (`is_organization_publication`, `organization_approval_required`, `publication_approved_by_admin === true`; missing context returns `ORGANIZATION_APPROVAL_CONTEXT_UNAVAILABLE`, unapproved returns `ORGANIZATION_APPROVAL_REQUIRED`). `INT-30` requires `linkedinOrganizationPublishing: true` and Community Management API approval.
 
 ---

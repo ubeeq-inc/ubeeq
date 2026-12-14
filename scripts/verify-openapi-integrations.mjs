@@ -178,6 +178,50 @@ const resolveNode = (root, node) => (node && typeof node === "object" && typeof 
   ? resolveJsonPointer(root, node.$ref)
   : node);
 
+const assertNoStoreHeader = (spec, op, status) => {
+  const resp = resolveNode(spec, op.responses?.[status]);
+  const rawHeader = resp?.headers?.["Cache-Control"];
+  assert.ok(rawHeader, `${op.operationId}: ${status} auth/credential response must declare Cache-Control: no-store`);
+  const resolvedHeader = resolveNode(spec, rawHeader);
+  const isCanonicalRef = rawHeader.$ref === "#/components/headers/NoStoreHeader";
+  const enumVals = resolvedHeader?.schema?.enum;
+  const specifiesNoStore =
+    (Array.isArray(enumVals) && enumVals.length === 1 && enumVals[0] === "no-store") ||
+    resolvedHeader?.schema?.const === "no-store";
+  assert.ok(
+    isCanonicalRef || specifiesNoStore,
+    `${op.operationId}: ${status} Cache-Control header must resolve to #/components/headers/NoStoreHeader or enforce "no-store"`
+  );
+};
+
+const assertErrorResponse = (spec, op, errCode, { required = false } = {}) => {
+  const rawResp = op.responses?.[errCode];
+  if (!rawResp) {
+    if (required) {
+      assert.fail(`${op.operationId}: must declare ${errCode} IntegrationError response`);
+    }
+    return;
+  }
+  const resp = resolveNode(spec, rawResp);
+  const schemaNode = resp?.content?.["application/json"]?.schema;
+  assert.ok(schemaNode, `${op.operationId}: ${errCode} response must declare application/json schema`);
+  const resolvedSchema = resolveNode(spec, schemaNode);
+  assert.ok(
+    schemaNode.$ref === "#/components/schemas/IntegrationError" ||
+      resolvedSchema === spec.components.schemas.IntegrationError,
+    `${op.operationId}: ${errCode} response schema must resolve to #/components/schemas/IntegrationError`
+  );
+  if (errCode === "429") {
+    const retryAfter = resp?.headers?.["Retry-After"];
+    assert.ok(retryAfter, `${op.operationId}: 429 response must declare Retry-After header`);
+    const resolvedRetryAfter = resolveNode(spec, retryAfter);
+    assert.ok(
+      resolvedRetryAfter && resolvedRetryAfter.schema,
+      `${op.operationId}: 429 Retry-After header must resolve to a valid header definition`
+    );
+  }
+};
+
 const normalizeBrandKey = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 const checkSafetyText = (rawText, label) => {
@@ -278,13 +322,28 @@ export function verifyOpenApiIntegrations({
     [...errSchema.required].sort(),
     ["code", "message", "nextAction", "requestId", "retryable"]
   );
-  assert.deepEqual(errSchema.properties?.nextAction?.type, ["string", "null"]);
+  assert.equal(errSchema.properties?.code?.type, "string", "IntegrationError.properties.code must have type \"string\"");
+  assert.equal(errSchema.properties?.message?.type, "string", "IntegrationError.properties.message must have type \"string\"");
+  assert.equal(errSchema.properties?.retryable?.type, "boolean", "IntegrationError.properties.retryable must have type \"boolean\"");
+  assert.equal(errSchema.properties?.requestId?.type, "string", "IntegrationError.properties.requestId must have type \"string\"");
+  assert.ok(
+    Array.isArray(errSchema.properties?.nextAction?.type) &&
+      errSchema.properties.nextAction.type.includes("string") &&
+      errSchema.properties.nextAction.type.includes("null") &&
+      errSchema.properties.nextAction.type.length === 2,
+    "IntegrationError.properties.nextAction must have type [\"string\", \"null\"]"
+  );
 
   const tooMany = spec.components.responses?.TooManyRequests;
   assert.ok(tooMany?.headers?.["Retry-After"], "429 TooManyRequests must declare Retry-After header");
+  const noStoreHeader = spec.components.headers?.NoStoreHeader;
+  assert.ok(noStoreHeader, "components.headers.NoStoreHeader is required");
+  assert.deepEqual(noStoreHeader.schema?.enum, ["no-store"], "NoStoreHeader must enforce enum [\"no-store\"]");
 
   // 3. Enums and R5 ranks 37-65 exclusion
-  const expansion = JSON.parse(readFileSync(resolve(repoRoot, expansionRelPath), "utf8"));
+  const expansionText = readFileSync(resolve(repoRoot, expansionRelPath), "utf8");
+  checkSafetyText(expansionText, expansionRelPath);
+  const expansion = JSON.parse(expansionText);
   const expectedSlugs = [...new Set(expansion.rows.map((r) => r.provider_slug))];
   assert.equal(expectedSlugs.length, 36, "Expected 36 canonical provider slugs in operation-expansion-144.json");
   assert.deepEqual(schemas.TargetProviderSlug?.enum, expectedSlugs, "TargetProviderSlug enum must match 36 canonical slugs");
@@ -322,7 +381,20 @@ export function verifyOpenApiIntegrations({
   assert.ok(Array.isArray(tagged?.oneOf) && tagged.oneOf.length >= 20, "TaggedOperationRequest must define oneOf variants");
   assert.equal(tagged.discriminator?.propertyName, "operation");
   const mapping = tagged.discriminator?.mapping ?? {};
-  assert.equal(Object.keys(mapping).length, tagged.oneOf.length, "Every oneOf variant must be mapped in discriminator");
+  const oneOfRefs = tagged.oneOf.map((entry) => entry?.$ref);
+  assert.ok(oneOfRefs.every((r) => typeof r === "string"), "Every TaggedOperationRequest.oneOf entry must be a $ref");
+  const oneOfRefSet = new Set(oneOfRefs);
+  assert.equal(oneOfRefSet.size, oneOfRefs.length, "TaggedOperationRequest.oneOf must not contain duplicate $refs");
+  const mappingRefs = Object.values(mapping);
+  const mappingRefSet = new Set(mappingRefs);
+  assert.equal(mappingRefSet.size, mappingRefs.length, "TaggedOperationRequest.discriminator.mapping must not map duplicate $refs");
+  assert.equal(oneOfRefSet.size, mappingRefSet.size, "TaggedOperationRequest.oneOf and discriminator.mapping sizes must match");
+  for (const ref of oneOfRefSet) {
+    assert.ok(mappingRefSet.has(ref), `TaggedOperationRequest.oneOf variant "${ref}" is missing from discriminator.mapping`);
+  }
+  for (const ref of mappingRefSet) {
+    assert.ok(oneOfRefSet.has(ref), `TaggedOperationRequest.discriminator.mapping target "${ref}" is missing from oneOf`);
+  }
 
   for (const [opName, ref] of Object.entries(mapping)) {
     const variant = resolveJsonPointer(spec, ref);
@@ -375,12 +447,17 @@ export function verifyOpenApiIntegrations({
         }
       }
       if (NO_STORE_OPERATIONS.has(op.operationId)) {
-        const okStatus = ["200", "201", "202"].find((s) => op.responses?.[s]);
-        const resp = resolveNode(spec, op.responses[okStatus]);
-        assert.ok(resp?.headers?.["Cache-Control"], `${op.operationId}: auth/credential response must declare Cache-Control: no-store`);
+        const okStatuses = ["200", "201", "202"].filter((s) => op.responses?.[s]);
+        assert.ok(okStatuses.length > 0, `${op.operationId}: NO_STORE_OPERATIONS must declare at least one 200/201/202 response`);
+        for (const status of okStatuses) {
+          assertNoStoreHeader(spec, op, status);
+        }
       }
       for (const errCode of ["400", "401", "403", "429", "503"]) {
-        assert.ok(op.responses?.[errCode], `${op.operationId}: must declare ${errCode} IntegrationError response`);
+        assertErrorResponse(spec, op, errCode, { required: true });
+      }
+      for (const optErrCode of ["404", "409", "422"]) {
+        assertErrorResponse(spec, op, optErrCode, { required: false });
       }
     }
   }
@@ -395,10 +472,19 @@ export function verifyOpenApiIntegrations({
       seenOperationIds.add(op.operationId);
       assert.deepEqual(op.security, [], `${op.operationId}: public ingress must declare security: []`);
       if (NO_STORE_OPERATIONS.has(op.operationId)) {
-        const redirectStatus = ["302", "303"].find((s) => op.responses?.[s]);
-        const resp = resolveNode(spec, op.responses[redirectStatus]);
-        assert.ok(resp?.headers?.Location, `${op.operationId}: redirect must declare Location header`);
-        assert.ok(resp?.headers?.["Cache-Control"], `${op.operationId}: callback must declare Cache-Control: no-store`);
+        const redirectStatuses = ["302", "303"].filter((s) => op.responses?.[s]);
+        assert.ok(redirectStatuses.length > 0, `${op.operationId}: callback must declare 302/303 redirect`);
+        for (const status of redirectStatuses) {
+          const resp = resolveNode(spec, op.responses[status]);
+          assert.ok(resp?.headers?.Location, `${op.operationId}: ${status} redirect must declare Location header`);
+          assertNoStoreHeader(spec, op, status);
+        }
+      }
+      for (const errCode of ["400", "401", "403", "429", "503"]) {
+        assertErrorResponse(spec, op, errCode, { required: true });
+      }
+      for (const optErrCode of ["404", "409", "422"]) {
+        assertErrorResponse(spec, op, optErrCode, { required: false });
       }
     }
   }
@@ -480,6 +566,15 @@ export function verifyOpenApiIntegrations({
     }
     for (const status of expectedEndpoint.statusCodes) {
       assert.ok(actualEndpoint.statusCodes.includes(status), `Baseline drift: status ${status} removed from ${endpointKey}`);
+    }
+    for (const [status, expectedHeaders] of Object.entries(expectedEndpoint.responseHeaders ?? {})) {
+      const actualHeaders = actualEndpoint.responseHeaders?.[status] ?? [];
+      for (const hdr of expectedHeaders) {
+        assert.ok(
+          actualHeaders.includes(hdr),
+          `Baseline drift: response header "${hdr}" removed from ${status} on ${endpointKey}`
+        );
+      }
     }
   }
 

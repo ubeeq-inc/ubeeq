@@ -286,16 +286,6 @@ export interface ImportInventoryItemsRequest {
   readonly importMode: "reference_only" | "approved_source_copy";
 }
 
-export interface TaggedOperationBase {
-  readonly schemaVersion: "1";
-  readonly provider: TargetProviderSlug;
-  readonly connectionId: string;
-  readonly destinationId: string;
-  readonly workId: string;
-  readonly workRevision: string;
-  readonly assets: readonly AssetReference[];
-}
-
 export interface CreateOperationRequest {
   readonly schemaVersion: "1";
   readonly operation: "create";
@@ -622,7 +612,9 @@ export interface ApprovalRecord {
   readonly previewId: string;
   readonly digest: string;
   readonly organizationId: string | null;
+  readonly workId: string;
   readonly workRevision: string;
+  readonly applicationId: string | null;
   readonly destinationId: string;
   readonly audience: VisibilityLevel;
   readonly approvedBy: string;

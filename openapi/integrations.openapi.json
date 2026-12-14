@@ -3785,52 +3785,6 @@
           }
         }
       },
-      "TaggedOperationBase": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "schemaVersion",
-          "provider",
-          "connectionId",
-          "destinationId",
-          "workId",
-          "workRevision",
-          "assets"
-        ],
-        "properties": {
-          "schemaVersion": {
-            "type": "string",
-            "enum": [
-              "1"
-            ]
-          },
-          "provider": {
-            "$ref": "#/components/schemas/TargetProviderSlug"
-          },
-          "connectionId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "destinationId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "workId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "workRevision": {
-            "type": "string",
-            "minLength": 1
-          },
-          "assets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AssetReference"
-            }
-          }
-        }
-      },
       "CreateOperationRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -3865,16 +3819,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -3931,16 +3889,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -3997,16 +3959,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -4064,16 +4030,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -4136,16 +4106,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string",
@@ -4212,16 +4186,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string",
@@ -4284,16 +4262,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string",
@@ -4340,16 +4322,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string",
@@ -4396,16 +4382,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string",
@@ -4455,16 +4445,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -4518,10 +4512,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string",
@@ -4562,10 +4558,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "campaignId": {
             "type": "string"
@@ -4606,10 +4604,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteIds": {
             "type": "array",
@@ -4648,10 +4648,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string"
@@ -4688,10 +4690,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "remoteReceiptId": {
             "type": "string"
@@ -4743,19 +4747,23 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "organizationId": {
             "type": "string"
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -4811,16 +4819,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "visibility": {
             "$ref": "#/components/schemas/VisibilityLevel"
@@ -4869,16 +4881,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "assets": {
             "type": "array",
@@ -4930,16 +4946,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "visibility": {
             "$ref": "#/components/schemas/VisibilityLevel"
@@ -4988,16 +5008,20 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "workRevision": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "visibility": {
             "$ref": "#/components/schemas/VisibilityLevel"
@@ -5042,10 +5066,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "inventoryId": {
             "type": "string"
@@ -5089,10 +5115,12 @@
             "$ref": "#/components/schemas/TargetProviderSlug"
           },
           "connectionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "destinationId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "inventoryId": {
             "type": "string"
@@ -5331,7 +5359,9 @@
           "previewId",
           "digest",
           "organizationId",
+          "workId",
           "workRevision",
+          "applicationId",
           "destinationId",
           "audience",
           "approvedBy",
@@ -5353,8 +5383,18 @@
               "null"
             ]
           },
+          "workId": {
+            "type": "string",
+            "minLength": 1
+          },
           "workRevision": {
             "type": "string"
+          },
+          "applicationId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "destinationId": {
             "type": "string"

@@ -139,7 +139,12 @@ export function renderOpenApiTypesTs(spec) {
       continue;
     }
     if (schema.type === "object" || schema.properties) {
-      lines.push(`export interface ${name} ${renderTsType({ ...schema, type: "object" }, 0).replace(/;\n/g, ";\n")}`);
+      const rendered = renderTsType({ ...schema, type: "object" }, 0);
+      if (rendered.startsWith("{")) {
+        lines.push(`export interface ${name} ${rendered}`);
+      } else {
+        lines.push(`export type ${name} = ${rendered};`);
+      }
       lines.push("");
       continue;
     }

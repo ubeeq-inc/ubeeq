@@ -2507,41 +2507,6 @@ components:
             - "reference_only"
             - "approved_source_copy"
 
-    TaggedOperationBase:
-      type: "object"
-      additionalProperties: false
-      required:
-        - "schemaVersion"
-        - "provider"
-        - "connectionId"
-        - "destinationId"
-        - "workId"
-        - "workRevision"
-        - "assets"
-      properties:
-        schemaVersion:
-          type: "string"
-          enum:
-            - "1"
-        provider:
-          $ref: "#/components/schemas/TargetProviderSlug"
-        connectionId:
-          type: "string"
-          minLength: 1
-        destinationId:
-          type: "string"
-          minLength: 1
-        workId:
-          type: "string"
-          minLength: 1
-        workRevision:
-          type: "string"
-          minLength: 1
-        assets:
-          type: "array"
-          items:
-            $ref: "#/components/schemas/AssetReference"
-
     CreateOperationRequest:
       type: "object"
       additionalProperties: false
@@ -2571,12 +2536,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -2620,12 +2589,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -2669,12 +2642,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -2719,12 +2696,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -2773,12 +2754,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
           minLength: 1
@@ -2830,12 +2815,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
           minLength: 1
@@ -2883,12 +2872,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
           minLength: 1
@@ -2925,12 +2918,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
           minLength: 1
@@ -2967,12 +2964,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
           minLength: 1
@@ -3012,12 +3013,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -3057,8 +3062,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
           minLength: 1
@@ -3090,8 +3097,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         campaignId:
           type: "string"
         consentedIdentityMappingId:
@@ -3122,8 +3131,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         remoteIds:
           type: "array"
           minItems: 1
@@ -3153,8 +3164,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
 
@@ -3183,8 +3196,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         remoteReceiptId:
           type: "string"
         expectedRemoteVersion:
@@ -3225,14 +3240,18 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         organizationId:
           type: "string"
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -3275,12 +3294,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         visibility:
           $ref: "#/components/schemas/VisibilityLevel"
         notify:
@@ -3318,12 +3341,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         assets:
           type: "array"
           items:
@@ -3363,12 +3390,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         visibility:
           $ref: "#/components/schemas/VisibilityLevel"
         notify:
@@ -3406,12 +3437,16 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         workId:
           type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+          minLength: 1
         visibility:
           $ref: "#/components/schemas/VisibilityLevel"
         notify:
@@ -3445,8 +3480,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         inventoryId:
           type: "string"
         itemIds:
@@ -3480,8 +3517,10 @@ components:
           $ref: "#/components/schemas/TargetProviderSlug"
         connectionId:
           type: "string"
+          minLength: 1
         destinationId:
           type: "string"
+          minLength: 1
         inventoryId:
           type: "string"
         itemIds:
@@ -3637,7 +3676,9 @@ components:
         - "previewId"
         - "digest"
         - "organizationId"
+        - "workId"
         - "workRevision"
+        - "applicationId"
         - "destinationId"
         - "audience"
         - "approvedBy"
@@ -3653,8 +3694,15 @@ components:
           type:
             - "string"
             - "null"
+        workId:
+          type: "string"
+          minLength: 1
         workRevision:
           type: "string"
+        applicationId:
+          type:
+            - "string"
+            - "null"
         destinationId:
           type: "string"
         audience:

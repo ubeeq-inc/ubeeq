@@ -13,6 +13,19 @@ export class YamlParseError extends Error {
 
 const isWhitespace = (ch) => ch === " " || ch === "\t";
 
+const setOwnProperty = (target, key, value) => {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    target[key] = value;
+  }
+};
+
 const stripInlineComment = (line) => {
   let inSingle = false;
   let inDouble = false;
@@ -259,7 +272,7 @@ const parseFlowValue = (input, startIdx, lineNumber, anchors) => {
         if (Object.hasOwn(obj, key)) {
           throw new YamlParseError(`Duplicate key "${key}" in flow mapping`, lineNumber);
         }
-        obj[key] = val.value;
+        setOwnProperty(obj, key, val.value);
         idx = skipWs(val.nextIdx);
         if (input[idx] === ",") {
           idx += 1;
@@ -541,17 +554,39 @@ export function parseYaml(yamlText) {
     } else {
       // Folded scalar '>'
       const parts = [];
+      let sawNonEmpty = false;
+      let prevNonEmptyIndented = false;
       for (let i = 0; i < bodyLines.length; i += 1) {
         const cur = bodyLines[i];
         if (i === 0) {
-          parts.push(cur);
+          if (cur === "") {
+            parts.push("\n");
+          } else {
+            parts.push(cur);
+            sawNonEmpty = true;
+            prevNonEmptyIndented = cur.startsWith(" ");
+          }
           continue;
         }
         const prev = bodyLines[i - 1];
-        if (cur === "" || prev === "" || cur.startsWith(" ") || prev.startsWith(" ")) {
-          parts.push(`\n${cur}`);
+        if (cur === "") {
+          parts.push("\n");
+        } else if (prev === "") {
+          if (sawNonEmpty && (cur.startsWith(" ") || prevNonEmptyIndented)) {
+            parts.push(`\n${cur}`);
+          } else {
+            parts.push(cur);
+          }
+          sawNonEmpty = true;
+          prevNonEmptyIndented = cur.startsWith(" ");
         } else {
-          parts.push(` ${cur}`);
+          if (cur.startsWith(" ") || prev.startsWith(" ")) {
+            parts.push(`\n${cur}`);
+          } else {
+            parts.push(` ${cur}`);
+          }
+          sawNonEmpty = true;
+          prevNonEmptyIndented = cur.startsWith(" ");
         }
       }
       joined = parts.join("");
@@ -694,6 +729,7 @@ export function parseYaml(yamlText) {
 
   const parseMapping = (mapIndent) => {
     const obj = {};
+    const mergeQueue = [];
     while (true) {
       skipBlanks();
       if (pos >= lines.length) {
@@ -757,17 +793,20 @@ export function parseYaml(yamlText) {
           if (!src || typeof src !== "object" || Array.isArray(src)) {
             throw new YamlParseError("YAML merge key '<<' target must be a mapping", line.lineNumber);
           }
-          for (const [mKey, mVal] of Object.entries(src)) {
-            if (!Object.hasOwn(obj, mKey)) {
-              obj[mKey] = structuredClone(mVal);
-            }
-          }
+          mergeQueue.push(src);
         }
       } else {
         if (Object.hasOwn(obj, key)) {
           throw new YamlParseError(`Duplicate key "${key}" in mapping`, line.lineNumber);
         }
-        obj[key] = value;
+        setOwnProperty(obj, key, value);
+      }
+    }
+    for (const src of mergeQueue) {
+      for (const [mKey, mVal] of Object.entries(src)) {
+        if (!Object.hasOwn(obj, mKey)) {
+          setOwnProperty(obj, mKey, structuredClone(mVal));
+        }
       }
     }
     return obj;
