@@ -236,11 +236,123 @@
         "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
         "source": "deployments/aws-serverless/migration-control-rust/src/cell.rs"
       },
-      "status": "blocked",
-      "blockers": [
-        "A Rust target or unit-test count alone does not establish behavioral parity.",
-        "Shared success, denial, replay and failure fixtures plus durable I/O qualification are required."
-      ]
+      "status": "local-parity",
+      "blockers": [],
+      "proof": {
+        "dependencyFingerprint": "8cf686448bc3ce27a6cb8a153a18b7f66d2380c4653fbf0d04180c809e6ae09f",
+        "command": "node scripts/verify-migration-cell-rust-parity.mjs",
+        "driver": {
+          "path": "scripts/verify-migration-cell-rust-parity.mjs",
+          "sha256": "37ad4f4a3600549e1ea0b77f352d025705dd93ac9ea1ad94b2070d1d5061eebf"
+        },
+        "fixtures": [
+          {
+            "path": "migration/migration-cell-parity.json",
+            "sha256": "7a6bbd6ae5f9e882991186450f047b9dba0f54bd0d9d299e22edac98a61bf9ab"
+          }
+        ],
+        "rustSources": [
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/cell.rs",
+            "sha256": "186edebed826ed3e6e4c041e4452b6b1aa8671be4b22f50a2fa57d26560c4dfe"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional.rs",
+            "sha256": "3eb28386ae896c1380ea3a780c555a112b164305f3e56151b3e46ea05ed93d38"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/lifecycle.rs",
+            "sha256": "ad4aa5f027d90be81ceab9d07b858dc43c3544cd959d38cea7d01940a8ed9bb0"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/lib.rs",
+            "sha256": "f52803f001486e2c191909eb2debdb56a6361397871ce775ea04cd8b294bb8a2"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/store.rs",
+            "sha256": "375307a38e7e015ec9e1f89b274ba085aa9ac4d3ce1d8ed7f70a8682e2774816"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+            "sha256": "eeb5c8df30ad195b240e52eb0bb311b9fcb0e2826e48ecf8683c13da7b18528e"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/Cargo.lock",
+            "sha256": "91a8074dfdd3d4d9af46cda2925ce20a5eeb1ef450d346cee5496f1d94e9ec7a"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional/export.rs",
+            "sha256": "a1d54b73f12a8ba48985979092088afd5d1f7b18cb4bce5a532574bccc7f0aab"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional/import.rs",
+            "sha256": "a38606e531186905929c7849de10a28d8b6677c5c1a96a56df985db7e412b633"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional/portability/publication.rs",
+            "sha256": "f1502609373b76621a8afe020f69e4ab8bc282803cc3fc33cad62f5de9a7e7f3"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional/portability.rs",
+            "sha256": "77b50078f7efa6f1f438d844a3032cc9217657038d0ff8761437dab75a355a9d"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional/records.rs",
+            "sha256": "3eba38918bfdb10b6f817f63687c411a953c11713f97d8ae7b72b4a4cc708854"
+          },
+          {
+            "path": "deployments/aws-serverless/migration-control-rust/src/regional/retire.rs",
+            "sha256": "8df6ac694145f62af1e61fcce78f4145be7cec518e4256349f337e9b62930810"
+          }
+        ],
+        "behaviors": {
+          "success": {
+            "cases": [
+              "hold",
+              "release",
+              "export",
+              "import",
+              "enable",
+              "rollback",
+              "retire"
+            ]
+          },
+          "invalid-input": {
+            "cases": [
+              "missing-inventory",
+              "damaged"
+            ]
+          },
+          "authorization": {
+            "cases": [
+              "wrong-source",
+              "wrong-destination"
+            ]
+          },
+          "replay": {
+            "cases": [
+              "hold-replay",
+              "release-replay",
+              "enable-replay",
+              "rollback-replay",
+              "retire-replay"
+            ]
+          },
+          "partial-failure": {
+            "cases": [
+              "damaged",
+              "import",
+              "import-replay"
+            ]
+          },
+          "ambiguous-outcome": {
+            "cases": [
+              "enable",
+              "enable-replay"
+            ]
+          }
+        }
+      }
     },
     {
       "id": "apps/reference-api/src/lambda.ts#migrationControlApi",
@@ -263,7 +375,7 @@
         "fixtures": [
           {
             "path": "migration/migration-operator-parity.json",
-            "sha256": "d211212c21d4b8212e384acf57923790e5d1f2c63999c019009dd0dfa68f9791"
+            "sha256": "f423de2e78b078b2ed5ffe82c97b68846e50f1543d135c88370bb874dd05a2fb"
           }
         ],
         "rustSources": [
@@ -273,7 +385,7 @@
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/lib.rs",
-            "sha256": "2509168840471618e2036945a18b12169406316d35a1262c7012a4618201f7cc"
+            "sha256": "f52803f001486e2c191909eb2debdb56a6361397871ce775ea04cd8b294bb8a2"
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/store.rs",
@@ -360,7 +472,7 @@
         "fixtures": [
           {
             "path": "migration/migration-worker-parity.json",
-            "sha256": "820802d316faf94f1615debcfcafc974e24631355629aab23b191acd5c590848"
+            "sha256": "ccf66570acd7b4e330cd881583fd1c8fc72d3a9a17f966d5ce438947d6cf4084"
           }
         ],
         "rustSources": [
@@ -378,7 +490,7 @@
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/lib.rs",
-            "sha256": "2509168840471618e2036945a18b12169406316d35a1262c7012a4618201f7cc"
+            "sha256": "f52803f001486e2c191909eb2debdb56a6361397871ce775ea04cd8b294bb8a2"
           },
           {
             "path": "deployments/aws-serverless/migration-control-rust/src/store.rs",

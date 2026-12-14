@@ -1,0 +1,107 @@
+{
+  "node": {
+    "source": "apps/reference-api/src/lambda.ts",
+    "export": "migrationCell"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/migration-control-rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/migration-control-rust/src/cell.rs"
+  },
+  "cases": [
+    {
+      "id": "wrong-source",
+      "operation": "source_hold",
+      "cell": "b",
+      "error": true
+    },
+    {
+      "id": "wrong-destination",
+      "operation": "enable",
+      "cell": "a",
+      "error": true
+    },
+    {
+      "id": "missing-inventory",
+      "operation": "import",
+      "cell": "b",
+      "error": true
+    },
+    {
+      "id": "temporary",
+      "operation": "source_hold",
+      "cell": "a"
+    },
+    {
+      "id": "release",
+      "operation": "source_release",
+      "cell": "a"
+    },
+    {
+      "id": "release-replay",
+      "operation": "source_release",
+      "cell": "a"
+    },
+    {
+      "id": "hold",
+      "operation": "source_hold",
+      "cell": "a"
+    },
+    {
+      "id": "hold-replay",
+      "operation": "source_hold",
+      "cell": "a"
+    },
+    {
+      "id": "export",
+      "operation": "export",
+      "cell": "a"
+    },
+    {
+      "id": "damaged",
+      "operation": "import",
+      "cell": "b",
+      "error": true
+    },
+    {
+      "id": "import",
+      "operation": "import",
+      "cell": "b"
+    },
+    {
+      "id": "import-replay",
+      "operation": "import",
+      "cell": "b"
+    },
+    {
+      "id": "enable",
+      "operation": "enable",
+      "cell": "b"
+    },
+    {
+      "id": "enable-replay",
+      "operation": "enable",
+      "cell": "b"
+    },
+    {
+      "id": "rollback",
+      "operation": "rollback",
+      "cell": "b"
+    },
+    {
+      "id": "rollback-replay",
+      "operation": "rollback",
+      "cell": "b"
+    },
+    {
+      "id": "retire",
+      "operation": "retire",
+      "cell": "a"
+    },
+    {
+      "id": "retire-replay",
+      "operation": "retire",
+      "cell": "a"
+    }
+  ],
+  "adapterSha256": "d2eeea8117e58c96df3973ed748986f3bf9df51379544c9ca24682d5cbd3ffac"
+}
