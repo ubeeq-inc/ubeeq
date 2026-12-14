@@ -140,3 +140,53 @@ execFileSync("cargo",["test","--locked","--manifest-path","rust/integrations/web
 
 const {verifySftpTransport}=await import("./website-sftp-loopback.mjs");
 await verifySftpTransport();
+
+async function verifyHostinger() {
+  const {HostingerWebsiteHostingAdapter}=await import("../packages/integrations/dist/index.js");
+  const wire=[];
+  const adapter=new HostingerWebsiteHostingAdapter({
+    credential:async()=>"local-fixture",probe,requestIntervalMs:0,
+    fetch:async(url,init)=>{
+      const {origin,pathname,search}=new URL(url);
+      const method=init.method??"GET";
+      const headers=new Headers(init.headers);
+      if(origin==="https://srv42-files.hstgr.io"){
+        assert.equal(headers.has("authorization"),false);
+        assert.equal(headers.get("tus-resumable"),"1.0.0");
+        assert.equal(headers.get("x-auth"),"temporary");
+        assert.equal(headers.get("x-auth-rest"),"temporary-rest");
+        if(method==="POST"){
+          wire.push([method,String(url),Number(headers.get("upload-length"))]);
+          return new Response(null,{status:201});
+        }
+        assert.equal(method,"PATCH");
+        const offset=Number(headers.get("upload-offset"));
+        wire.push([method,String(url),offset,init.body.length]);
+        return new Response(null,{status:204,headers:{"Upload-Offset":String(offset+init.body.length)}});
+      }
+      assert.equal(origin,"https://developers.hostinger.com");
+      wire.push([method,pathname+search,init.body?JSON.parse(init.body):null]);
+      if(pathname.endsWith("/websites"))return Response.json({data:[{username:"user",domain:"site.example",client_id:42,
+        website_type:"other",is_enabled:true,vhost_type:"main"}]});
+      if(pathname.endsWith("/onboardings")||pathname.endsWith("/repositories"))return Response.json([]);
+      if(pathname.endsWith("/settings"))return Response.json({is_enabled:false});
+      if(pathname.endsWith("/files"))return Response.json({items:[],total_items:0});
+      if(pathname.endsWith("/upload-urls"))return Response.json({url:"https://srv42-files.hstgr.io/data/",
+        auth_key:"temporary",rest_auth_key:"temporary-rest"});
+      assert.ok(pathname.endsWith("/deploy"));
+      return Response.json({});
+    }
+  });
+  const context={attemptId:"example",checkpoint:{},artifact:{files,marker,zip:Buffer.alloc(1048579,7)},
+    target:{remoteId:"site.example",publicUrl:"https://site.example/",basePath:"/",accountId:"42",
+      config:{username:"user",adoption:"replace_root"}},
+    connection:{accountId:"42",family:"hostinger",authorization:"api_token",state:"connected"},
+    beforeActivation:async()=>{},saveCheckpoint:async cp=>{context.checkpoint=cp;}};
+  context.checkpoint=await adapter.prepare(context);
+  assert.equal((await adapter.activate(context)).state,"pending");
+  execFileSync("cargo",["test","--locked","--manifest-path","rust/integrations/website-hosting/Cargo.toml",
+    "--test","hostinger","node_hostinger_contract","--","--ignored","--exact"],{
+    stdio:"inherit",env:{...process.env,HOSTINGER_WIRE:JSON.stringify(wire)}
+  });
+}
+await verifyHostinger();
