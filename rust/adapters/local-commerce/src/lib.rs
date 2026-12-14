@@ -1,0 +1,126 @@
+//! Adapter for the existing local Commerce schema. No schema creation,
+//! member credential reads or provider connections are needed.
+#![forbid(unsafe_code)]
+use rusqlite::{Connection, TransactionBehavior, params};
+use serde_json::Value;
+use time::OffsetDateTime;
+use ubeeq_commerce::{Error, Result, Transaction};
+
+struct Local<'a> {
+    db: &'a Connection,
+    deployment: &'a str,
+}
+fn storage(_: rusqlite::Error) -> Error {
+    Error::Storage
+}
+fn text(row: &Value, field: &str) -> Result<String> {
+    row[field]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .ok_or(Error::InvalidRecord)
+}
+impl Local<'_> {
+    fn validate(&self, row: &Value) -> Result<()> {
+        if row["deploymentId"] != self.deployment
+            || !matches!(row["environment"].as_str(), Some("sandbox" | "live"))
+        {
+            return Err(Error::ForeignScope);
+        }
+        Ok(())
+    }
+    fn read(&self, kind: &str, id: Option<&str>) -> Result<Vec<Value>> {
+        let mut query=self.db.prepare("SELECT id,owner,environment,payload FROM commerce_records WHERE deployment=?1 AND kind=?2 AND (?3 IS NULL OR id=?3) ORDER BY id").map_err(storage)?;
+        let mut rows = query
+            .query(params![self.deployment, kind, id])
+            .map_err(storage)?;
+        let mut result = vec![];
+        while let Some(raw) = rows.next().map_err(storage)? {
+            let row: Value = serde_json::from_str(&raw.get::<_, String>(3).map_err(storage)?)
+                .map_err(|_| Error::InvalidRecord)?;
+            self.validate(&row)?;
+            for (index, field) in ["id", "ownerId", "environment"].iter().enumerate() {
+                if text(&row, field)? != raw.get::<_, String>(index).map_err(storage)? {
+                    return Err(Error::ForeignScope);
+                }
+            }
+            result.push(row)
+        }
+        Ok(result)
+    }
+}
+impl Transaction for Local<'_> {
+    fn deployment(&self) -> &str {
+        self.deployment
+    }
+    fn get(&self, kind: &str, id: &str) -> Result<Option<Value>> {
+        Ok(self.read(kind, Some(id))?.pop())
+    }
+    fn list(&self, kind: &str) -> Result<Vec<Value>> {
+        self.read(kind, None)
+    }
+    fn insert(&self, kind: &str, row: &Value, unique: Option<&str>) -> Result<()> {
+        self.validate(row)?;
+        let id = text(row, "id")?;
+        self.db.execute("INSERT INTO commerce_records(deployment,kind,id,owner,environment,payload) VALUES(?,?,?,?,?,?)",params![self.deployment,kind,id,text(row,"ownerId")?,text(row,"environment")?,row.to_string()]).map_err(storage)?;
+        if let Some(key) = unique {
+            self.db
+                .execute(
+                    "INSERT INTO commerce_uniques(deployment,kind,key,record_id) VALUES(?,?,?,?)",
+                    params![self.deployment, kind, key, id],
+                )
+                .map_err(storage)?;
+        }
+        Ok(())
+    }
+    fn update(&self, kind: &str, row: &Value) -> Result<()> {
+        self.validate(row)?;
+        if self.db.execute("UPDATE commerce_records SET payload=? WHERE deployment=? AND kind=? AND id=? AND owner=? AND environment=?",params![row.to_string(),self.deployment,kind,text(row,"id")?,text(row,"ownerId")?,text(row,"environment")?]).map_err(storage)? !=1{return Err(Error::ForeignScope)}
+        Ok(())
+    }
+}
+
+/// Run after authentication and optional dynamic collection refresh. The
+/// subject is the resolved Commerce identity, not an HTTP parameter.
+pub fn my_access(
+    db: &mut Connection,
+    deployment: &str,
+    subject: &str,
+    clock: impl FnOnce() -> OffsetDateTime,
+) -> Result<Value> {
+    atomic(db, deployment, |tx| {
+        ubeeq_commerce::my_access(tx, subject, clock())
+    })
+}
+
+/// Accept only current, verified member service associations.
+pub fn attach_account_customer(
+    db: &mut Connection,
+    deployment: &str,
+    subject: &str,
+    user: &str,
+    verified_email: &str,
+    clock: impl FnOnce() -> OffsetDateTime,
+) -> Result<()> {
+    atomic(db, deployment, |tx| {
+        ubeeq_commerce::attach_account_customer(tx, subject, user, verified_email, clock())
+    })
+}
+fn atomic<T>(
+    db: &mut Connection,
+    deployment: &str,
+    operation: impl FnOnce(&Local<'_>) -> Result<T>,
+) -> Result<T> {
+    if deployment.is_empty() {
+        return Err(Error::ForeignScope);
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage)?;
+    let result = operation(&Local {
+        db: &tx,
+        deployment,
+    })?;
+    tx.commit().map_err(storage)?;
+    Ok(result)
+}

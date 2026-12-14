@@ -1,0 +1,182 @@
+//! Transactional part of CommerceService.myAccess. The host authenticates the
+//! member and refreshes dynamic collection contents before opening the write.
+#![forbid(unsafe_code)]
+use serde_json::{Value as V, json};
+use sha2::{Digest, Sha256};
+use time::{Date, Month, OffsetDateTime, macros::format_description};
+use uuid::Uuid;
+mod gift;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    AuthenticationRequired,
+    CustomerErased,
+    IdentityConflict,
+    InvalidEmail,
+    InvalidRecord,
+    ForeignScope,
+    Storage,
+}
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// One deployment, consistent reads and read-your-writes. The caller must
+/// roll back on any error, including conflicts on unique keys.
+pub trait Transaction {
+    fn deployment(&self) -> &str;
+    fn get(&self, kind: &str, id: &str) -> Result<Option<V>>;
+    fn list(&self, kind: &str) -> Result<Vec<V>>;
+    fn insert(&self, kind: &str, row: &V, unique: Option<&str>) -> Result<()>;
+    fn update(&self, kind: &str, row: &V) -> Result<()>;
+}
+
+fn string(v: &V) -> Result<&str> {
+    v.as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or(Error::InvalidRecord)
+}
+fn array(v: &V) -> Result<&[V]> {
+    v.as_array().map(Vec::as_slice).ok_or(Error::InvalidRecord)
+}
+fn key(parts: V) -> String {
+    Sha256::digest(parts.to_string().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+fn stamp(at: OffsetDateTime) -> Result<String> {
+    at.to_offset(time::UtcOffset::UTC)
+        .format(format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+        ))
+        .map_err(|_| Error::InvalidRecord)
+}
+fn base(scope: &V, id: &str, now: &str) -> V {
+    json!({"deploymentId":scope["deploymentId"],"ownerId":scope["ownerId"],"environment":scope["environment"],"id":id,"createdAt":now,"updatedAt":now})
+}
+fn extend(mut row: V, fields: V) -> V {
+    row.as_object_mut()
+        .unwrap()
+        .extend(fields.as_object().unwrap().clone());
+    row
+}
+fn same(a: &V, b: &V) -> bool {
+    ["deploymentId", "ownerId", "environment"]
+        .iter()
+        .all(|k| a[*k] == b[*k])
+}
+
+fn customer(tx: &impl Transaction, subject: &str, now: &str) -> Result<V> {
+    if subject.is_empty() {
+        return Err(Error::AuthenticationRequired);
+    }
+    let id = key(json!(["customer", subject]));
+    if let Some(row) = tx.get("customer", &id)? {
+        if !row["erasedAt"].is_null() {
+            return Err(Error::CustomerErased);
+        }
+        if row["subjectId"] != subject
+            || row["ownerId"] != id
+            || row["environment"] != "live"
+            || row["deploymentId"] != tx.deployment()
+        {
+            return Err(Error::ForeignScope);
+        }
+        return Ok(row);
+    }
+    let scope = json!({"deploymentId":tx.deployment(),"ownerId":id,"environment":"live"});
+    let row = extend(
+        base(&scope, &id, now),
+        json!({"subjectId":subject,"verifiedEmails":[]}),
+    );
+    tx.insert(
+        "customer",
+        &row,
+        Some(&key(json!(["customer-subject", subject]))),
+    )?;
+    Ok(row)
+}
+
+/// Bind an already verified association from the member service. The host
+/// must authenticate the account, check the current profile, and validate
+/// ownership of the email and Commerce subject before calling this method.
+pub fn attach_account_customer(
+    tx: &impl Transaction,
+    subject: &str,
+    user: &str,
+    verified_email: &str,
+    at: OffsetDateTime,
+) -> Result<()> {
+    if user.is_empty() {
+        return Err(Error::AuthenticationRequired);
+    }
+    let (local, domain) = verified_email.split_once('@').ok_or(Error::InvalidEmail)?;
+    if local.is_empty()
+        || domain.contains('@')
+        || verified_email.encode_utf16().count() > 254
+        || verified_email
+            .chars()
+            .any(|c| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+        || !domain
+            .match_indices('.')
+            .any(|(i, _)| i > 0 && i + 1 < domain.len())
+    {
+        return Err(Error::InvalidEmail);
+    }
+    let mut row = customer(tx, subject, &stamp(at)?)?;
+    if !row["accountUserId"].is_null() && row["accountUserId"] != user {
+        return Err(Error::IdentityConflict);
+    }
+    row["accountUserId"] = json!(user);
+    let emails = row["verifiedEmails"]
+        .as_array_mut()
+        .ok_or(Error::InvalidRecord)?;
+    let normalized = json!(verified_email.to_lowercase());
+    if !emails.contains(&normalized) {
+        emails.push(normalized);
+    }
+    tx.update("customer", &row)
+}
+
+/// Use the resolved Commerce subject, never a client-supplied user ID.
+/// Only return the result after the enclosing transaction commits.
+pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Result<V> {
+    let now = stamp(at)?;
+    let member = customer(tx, subject, &now)?;
+    let emails = array(&member["verifiedEmails"])?;
+    for gift in tx.list("gift")? {
+        if gift["state"] == "pending"
+            && gift["recipientEmail"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+            && emails.contains(&gift["recipientEmail"])
+        {
+            gift::claim(tx, &member, gift, at, &now)?;
+        }
+    }
+    let mut ids = std::collections::HashSet::new();
+    let mut grants = vec![];
+    for grant in tx.list("entitlement")? {
+        if grant["customerId"] != member["id"] || grant["state"] != "active" {
+            continue;
+        }
+        if string(&grant["startsAt"])? > now.as_str()
+            || (!grant["endsAt"].is_null() && string(&grant["endsAt"])? <= now.as_str())
+        {
+            continue;
+        }
+        for id in array(&grant["assetIds"])? {
+            ids.insert(string(id)?.to_owned());
+        }
+        grants.push(grant);
+    }
+    let mut assets = vec![];
+    for mut asset in tx.list("asset")? {
+        if ids.contains(string(&asset["id"])?) {
+            let obj = asset.as_object_mut().ok_or(Error::InvalidRecord)?;
+            obj.remove("source");
+            obj.remove("objectId");
+            assets.push(asset);
+        }
+    }
+    Ok(json!({"entitlements":grants,"assets":assets}))
+}
