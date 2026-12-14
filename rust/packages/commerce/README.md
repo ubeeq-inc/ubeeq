@@ -448,3 +448,16 @@ accept orders. Both default to a storage error. The checkout and both unique
 reservations must commit with the creation job. A changed expected price
 rolls back gift claims. A repeated key returns the original order even if
 the offer has since changed. A key reused for another version conflicts.
+
+### Public storefront
+
+Use `storefront::discover` after validating the creator and environment.
+Supply an inspection callback for current policy and public collection
+metadata. Only the latest published version of each family is eligible.
+A hidden latest version suppresses the entire family. Discovery rechecks
+publication after inspection, projects public fields and reads the stored
+connection before advertising checkout or automatic external fulfillment.
+
+`storefront::preview` is a server-side storage lookup. Never return its raw
+record. Validate the source and storage path, verify the bytes and recheck
+the current preview permission before delivery.
