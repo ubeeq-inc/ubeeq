@@ -506,3 +506,16 @@ hold the storage lock across preparation and publication. The callback must
 reserve the source asset, write and verify private bytes, then confirm the
 asset. A stale review blocks publication even if storage writes succeeded.
 Recheck the volume expansion and payment connection before committing.
+
+### Creator support
+
+Gift creation requires the original collection offer and a current, eligible
+content snapshot. Refresh under the creator lock and pass the checked version
+into the guarded write. Request IDs are scoped to creator and environment.
+Gift email uses the deterministic delivery job ID. The worker skips revoked
+gifts and never includes a customer credential in the message.
+
+Purchase support commands use the same persistent rate records as the
+existing service. Resending a claim invalidates previous unused proofs.
+Only a trusted deployment signer may supply the proof signature. Manual
+grants and revocations require a reason and record an audit entry.

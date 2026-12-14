@@ -3,7 +3,7 @@
 use super::*;
 
 /// A trusted row read inside the scoped Commerce transaction.
-pub struct Offer(V);
+pub struct Offer(pub(crate) V);
 impl Offer {
     pub fn row(&self) -> &V {
         &self.0
