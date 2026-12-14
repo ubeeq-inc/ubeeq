@@ -14,8 +14,10 @@ base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["rt","time"] }
 
+time = {version="0.3",features=["formatting"]}
+
 [dev-dependencies]
-time = "0.3"
+
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [features]

@@ -433,7 +433,7 @@ pub fn reconcile(
     if !same(&offer, checkout)
         || offer["id"] != version
         || offer["connectionId"] != checkout["connectionId"]
-        || offer["merchantId"] != checkout["merchantId"]
+        || (!offer["merchantId"].is_null() && offer["merchantId"] != checkout["merchantId"])
         || offer["billing"] != checkout["billing"]
     {
         return Err(Error::ForeignScope);

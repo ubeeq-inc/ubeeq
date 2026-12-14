@@ -21,6 +21,10 @@ pub fn schedule(
                 return Ok(count);
             }
             let id = string(&row["id"])?;
+            if kind == "checkout" && row["state"] == "creating" {
+                count += usize::from(creation::enqueue(tx, &row, &at)?);
+                continue;
+            }
             let window = if kind == "checkout" {
                 if !(row["state"] == "pending"
                     || (!row["billing"].is_null()
