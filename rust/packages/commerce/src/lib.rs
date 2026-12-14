@@ -15,6 +15,7 @@ mod gift;
 mod history;
 #[cfg(feature = "access")]
 pub use history::history;
+pub mod capture;
 mod delivery;
 pub mod mail;
 pub mod member;

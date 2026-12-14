@@ -1,6 +1,7 @@
-//! Server-side PayPal subscriptions. All requests use fixed origins,
+//! Server-side PayPal operations. All requests use fixed origins,
 //! bounded bodies and no redirects. Never include provider data in errors.
 #![forbid(unsafe_code)]
+pub mod capture;
 use reqwest::{Client, Response};
 use serde_json::{Value, json};
 
@@ -39,6 +40,47 @@ async fn json_body(mut response: Response) -> Result<Value> {
     serde_json::from_slice(&data).map_err(|_| Error::Unknown)
 }
 
+fn api_origin(environment: &str) -> Result<&'static str> {
+    match environment {
+        "sandbox" => Ok("https://api-m.sandbox.paypal.com"),
+        "live" => Ok("https://api-m.paypal.com"),
+        _ => Err(Error::Credentials),
+    }
+}
+async fn authenticate(origin: &str, client_id: &str, secret: &str) -> Result<(Client, String)> {
+    if !identifier(client_id, 512) || secret.is_empty() || secret.encode_utf16().count() > 8192 {
+        return Err(Error::Credentials);
+    }
+    let client = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .retry(reqwest::retry::never())
+        .build()
+        .map_err(|_| Error::Unknown)?;
+    let response = client
+        .post(format!("{origin}/v1/oauth2/token"))
+        .basic_auth(client_id, Some(secret))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=client_credentials")
+        .send()
+        .await
+        .map_err(|_| Error::Unknown)?;
+    let auth = json_body(response).await?;
+    if !auth["token_type"]
+        .as_str()
+        .is_some_and(|t| t.eq_ignore_ascii_case("bearer"))
+        || !auth["expires_in"].as_f64().is_some_and(|n| n > 0.0)
+    {
+        return Err(Error::Credentials);
+    }
+    let token = auth["access_token"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
+        .ok_or(Error::Credentials)?
+        .to_owned();
+    Ok((client, token))
+}
+
 impl Subscription {
     pub async fn observe(
         environment: &str,
@@ -48,11 +90,7 @@ impl Subscription {
         reference: &str,
         plan: &str,
     ) -> Result<Self> {
-        let origin = match environment {
-            "sandbox" => "https://api-m.sandbox.paypal.com",
-            "live" => "https://api-m.paypal.com",
-            _ => return Err(Error::Credentials),
-        };
+        let origin = api_origin(environment)?;
         Self::read(origin, client_id, secret, id, reference, plan).await
     }
     async fn read(
@@ -63,40 +101,10 @@ impl Subscription {
         reference: &str,
         plan: &str,
     ) -> Result<Self> {
-        if !identifier(client_id, 512) || secret.is_empty() || secret.encode_utf16().count() > 8192
-        {
-            return Err(Error::Credentials);
-        }
         if !identifier(id, 200) || reference.is_empty() || plan.is_empty() {
             return Err(Error::Identity);
         }
-        let client = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(30))
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(|_| Error::Unknown)?;
-        let response = client
-            .post(format!("{origin}/v1/oauth2/token"))
-            .basic_auth(client_id, Some(secret))
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body("grant_type=client_credentials")
-            .send()
-            .await
-            .map_err(|_| Error::Unknown)?;
-        let auth = json_body(response).await?;
-        if !auth["token_type"]
-            .as_str()
-            .is_some_and(|t| t.eq_ignore_ascii_case("bearer"))
-            || !auth["expires_in"].as_f64().is_some_and(|n| n > 0.0)
-        {
-            return Err(Error::Credentials);
-        }
-        let token = auth["access_token"]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
-            .ok_or(Error::Credentials)?
-            .to_owned();
+        let (client, token) = authenticate(origin, client_id, secret).await?;
         let url = format!("{origin}/v1/billing/subscriptions/{id}");
         let remote = json_body(
             client

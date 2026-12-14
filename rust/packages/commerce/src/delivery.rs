@@ -37,3 +37,48 @@ pub(super) fn queue_roles(
     }
     Ok(())
 }
+
+use time::{Duration, format_description::well_known::Rfc3339};
+fn instant(value: &V) -> Result<OffsetDateTime> {
+    OffsetDateTime::parse(string(value)?, &Rfc3339).map_err(|_| Error::InvalidRecord)
+}
+
+pub(super) fn claim(
+    tx: &impl Transaction,
+    worker: &str,
+    now: OffsetDateTime,
+    accepts: impl Fn(&V) -> bool,
+) -> Result<Option<V>> {
+    let mut candidate = None;
+    for job in tx.list("job")? {
+        if !accepts(&job) {
+            continue;
+        }
+        let due = instant(&job["dueAt"])?;
+        let ready = match job["state"].as_str() {
+            Some("pending" | "failed") => due <= now,
+            Some("running") => instant(&job["leaseUntil"])? <= now,
+            _ => false,
+        };
+        if ready && candidate.as_ref().is_none_or(|(prior, _)| due < *prior) {
+            candidate = Some((due, job));
+        }
+    }
+    let Some((_, mut job)) = candidate else {
+        return Ok(None);
+    };
+    if job["deploymentId"] != tx.deployment() {
+        return Err(Error::ForeignScope);
+    }
+    string(&job["id"])?;
+    let attempts = job["attempts"].as_u64().ok_or(Error::InvalidRecord)?;
+    job["attempts"] = json!(attempts.checked_add(1).ok_or(Error::InvalidRecord)?);
+    job["state"] = json!("running");
+    job["leaseId"] = json!(format!("{worker}:{}", Uuid::new_v4()));
+    job["leaseUntil"] = json!(stamp(
+        now.checked_add(Duration::minutes(5))
+            .ok_or(Error::InvalidRecord)?
+    )?);
+    tx.update("job", &job)?;
+    Ok(Some(job))
+}
