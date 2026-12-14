@@ -42,7 +42,9 @@ fn fixture(
     run: impl FnOnce(&mut Store<'_>, Value, OffsetDateTime, &std::path::Path) -> Result<()>,
 ) {
     let dir = std::env::temp_dir().join(format!(
-        "roles-{}",
+        "roles-{}-{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
         OffsetDateTime::now_utc().unix_timestamp_nanos()
     ));
     std::fs::create_dir(&dir).unwrap();
@@ -228,6 +230,137 @@ fn discord_erasure_releases_managed_role_after_confirmation() {
         assert_eq!(tick(repo, &mut p, "worker", || later)?, Outcome::Delivered);
         assert_eq!(p.member, Some(false));
         assert!(repo.transaction(|tx| tx.list("discordRole"))?.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn discord_oauth_binds_customer_creator_and_environment() {
+    use ubeeq_commerce::member::session::{
+        discord::{Guild, Session, Setup, Source},
+        recovery::Actor,
+    };
+    fixture(|repo, _, at, file| {
+        let config = Config::default();
+        let actor = |user| Actor::Standard {
+            user,
+            subject: user,
+        };
+        let me = Session {
+            actor: &actor("alice"),
+            config: &config,
+        };
+        let other = Session {
+            actor: &actor("bob"),
+            config: &config,
+        };
+        let sign = |_: &[u8]| "proof".to_string();
+        let state = repo.transaction(|tx| me.begin(tx, None, "live", at, sign))?;
+        for bad in [
+            state.replace("proof", "wrong"),
+            format!("{state}."),
+            format!("{state}.suffix"),
+        ] {
+            assert!(matches!(
+                repo.transaction(|tx| me.inspect(tx, &bad, at)),
+                Err(Error::InvalidCredentials)
+            ));
+        }
+        assert!(matches!(
+            repo.transaction(|tx| other.inspect(tx, &state, at)),
+            Err(Error::InvalidCredentials)
+        ));
+        assert!(matches!(
+            repo.transaction(|tx| me.inspect(tx, &state, at + Duration::minutes(10))),
+            Err(Error::InvalidCredentials)
+        ));
+        let preview = repo.transaction(|tx| me.inspect(tx, &state, at))?;
+        assert_eq!(preview.creator(), None);
+        let consumed = repo.transaction(|tx| me.consume(tx, &state, &preview, at))?;
+        assert!(matches!(
+            repo.transaction(|tx| me.consume(tx, &state, &preview, at)),
+            Err(Error::InvalidCredentials)
+        ));
+        repo.transaction(|tx| me.link(tx, consumed, "777", at))?;
+        assert!(
+            repo.transaction(|tx| tx.list("customer"))?
+                .iter()
+                .any(|c| c["subjectId"] == "alice" && c["discordUserId"] == "777")
+        );
+        let guild = Guild::parse(
+            &json!({"guildId":"10","roleIds":["20"],"inviteUrl":"https://discord.gg/test"}),
+        )
+        .unwrap();
+        for url in [
+            "https://discord.gg.evil.test/a",
+            "https://discord.gg/a?b",
+            "https://actor@discord.gg/a",
+            "http://discord.gg/a",
+            "https://discord.com/not-invite/a",
+        ] {
+            assert!(
+                Guild::parse(&json!({"guildId":"10","roleIds":["20"],"inviteUrl":url})).is_err()
+            );
+        }
+        for environment in ["sandbox", "live"] {
+            let state =
+                repo.transaction(|tx| me.begin(tx, Some("writer"), environment, at, sign))?;
+            let preview = repo.transaction(|tx| me.inspect(tx, &state, at))?;
+            assert_eq!(preview.creator(), Some("writer"));
+            let consumed = repo.transaction(|tx| me.consume(tx, &state, &preview, at))?;
+            let id = repo.transaction(|tx| me.start_setup(tx, consumed, "tenant/ref", at))?;
+            assert!(matches!(
+                repo.transaction(|tx| me.setup(tx, "other", &id, at)),
+                Err(Error::InvalidCredentials)
+            ));
+            assert!(matches!(
+                repo.transaction(|tx| other.setup(tx, "writer", &id, at)),
+                Err(Error::InvalidCredentials)
+            ));
+            let setup = repo.transaction(|tx| me.setup(tx, "writer", &id, at))?;
+            assert_eq!(setup.reference(), "tenant/ref");
+            let result = std::process::Command::new("node")
+                .arg("tests/discord-setup.mjs")
+                .arg(file)
+                .arg(&id)
+                .arg(&state)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let saved = repo.transaction(|tx| {
+                me.configure(
+                    tx,
+                    Source::Setup(&setup),
+                    &guild,
+                    &[json!({"id":"20","name":"Reader"})],
+                    at,
+                )
+            })?;
+            assert_eq!(saved, environment == "sandbox");
+            if saved {
+                assert!(
+                    repo.transaction(|tx| me.setup(tx, "writer", &id, at))
+                        .is_err()
+                );
+            }
+            let later = if saved {
+                at
+            } else {
+                at + Duration::minutes(10)
+            };
+            let pending = repo.transaction(|tx| Setup::cleanup(tx, later))?;
+            assert_eq!(pending.len(), 1);
+            repo.transaction(|tx| pending[0].removed(tx, later))?;
+        }
+        assert_eq!(
+            repo.transaction(|tx| tx.list("guild"))?[0]["roleLabels"]["20"],
+            "Reader"
+        );
+        assert_eq!(repo.transaction(|tx| tx.list("audit"))?.len(), 1);
         Ok(())
     })
 }

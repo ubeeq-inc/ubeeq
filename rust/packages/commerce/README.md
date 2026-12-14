@@ -528,3 +528,24 @@ across creators within one deployment and preserves pre-existing roles.
 Use a durable role lock shared across creators. The [bot adapter](../../integrations/discord)
 describes host wiring. Implementations matching the public `Ephemeral` enum
 exhaustively must handle `DiscordRole` for cleanup after customer erasure.
+
+## Discord authorization
+
+Use `member::session::discord::Session` with the authenticated customer.
+Guard creator operations with fresh membership checks for the selected
+owner. Sign the state payload with the deployment HMAC key and return
+the authorization and installation URLs. Inspect the callback state to
+recover the owner, recheck creator access, then commit consumption before
+the single provider exchange. Failed exchanges require fresh authorization.
+
+A customer link queues affected role scopes. Creator setup uses a separate
+ten-minute session. Keep the OAuth access token encrypted in a cell-local
+vault under a unique, expiring reference. Validate guild permissions, roles
+and invitation with the provider before committing configuration. An
+environment conflict leaves the existing guild intact.
+
+Configuration records an audit event and consumes a staged setup in the same
+transaction. Revoke its credential, then call `Setup::removed`. Periodically
+retry `Setup::cleanup` for expired or consumed sessions. The optional
+`consumedAt` field prevents replay during cleanup. Hosts matching `Ephemeral`
+exhaustively must handle the new `DiscordSetup` case.

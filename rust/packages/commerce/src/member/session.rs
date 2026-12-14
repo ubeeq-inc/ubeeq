@@ -3,6 +3,8 @@ use super::*;
 pub mod binding;
 pub mod credentials;
 pub mod customer_profile;
+#[cfg(feature = "access")]
+pub mod discord;
 pub mod email;
 #[cfg(feature = "access")]
 pub mod library;

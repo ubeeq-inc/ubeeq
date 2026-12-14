@@ -26,3 +26,15 @@ The transport tests use a loopback HTTP server with synthetic responses.
 The local commerce adapter tests compare records and lock identifiers with
 the existing JavaScript implementation. The DynamoDB Local fixture checks
 that both implementations contend for the same lock.
+
+## Account linking and creator setup
+
+Use the async `oauth::Client` with the deployment's Discord client ID,
+client secret, HTTPS callback URL, bot user ID and bot token. Its callback
+exchanges a code once, reads the current Discord user and returns an identity
+to the host. Never serialize that identity or send its access token to a
+browser. The client pages through guilds, checks management rights and bot
+hierarchy, and confirms that an invitation belongs to the chosen guild.
+
+The host supplies the authenticated session and a private credential vault.
+See [commerce](../../packages/commerce) for transaction ordering.
