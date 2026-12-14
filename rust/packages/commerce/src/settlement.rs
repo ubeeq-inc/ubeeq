@@ -1,4 +1,4 @@
-//! Settle independently verified capture evidence for a known checkout.
+//! Settle independently verified capture evidence for checkouts and mapped external purchases.
 //! The caller owns the transaction and must roll back on every error.
 use super::*;
 use time::{Duration, format_description::well_known::Rfc3339};
@@ -72,6 +72,12 @@ fn refunds(tx: &impl Transaction, order: &V, id: &str, e: &V, now: &str) -> Resu
     Ok(total.max(amount(&e["refundedMinor"])?))
 }
 
+type Signer<'a> = &'a dyn Fn(&[u8]) -> String;
+struct External<'a> {
+    sign: Signer<'a>,
+    review: Option<&'static str>,
+}
+
 fn grant(
     tx: &impl Transaction,
     order: &V,
@@ -79,17 +85,26 @@ fn grant(
     e: &V,
     payment: &str,
     at: OffsetDateTime,
+    signer: Option<Signer<'_>>,
 ) -> Result<()> {
     let now = stamp(at)?;
     let id = key(json!(["purchase", payment]));
-    let customer = string(&order["customerId"])?;
+    let customer = if signer.is_some() {
+        None
+    } else {
+        Some(string(&order["customerId"])?)
+    };
     let content = gift::contents(tx, offer)?;
     let mut purchase = extend(
         base(order, &id, &now),
         json!({
-            "paymentId":payment,"offerVersionId":offer["id"],"customerId":customer,"state":"active","claimedAt":now
+            "paymentId":payment,"offerVersionId":offer["id"],"state":"active"
         }),
     );
+    if let Some(id) = customer {
+        purchase["customerId"] = json!(id);
+        purchase["claimedAt"] = json!(now);
+    }
     if !offer["billing"].is_null() || !content["collectionRoots"].is_null() {
         purchase["contentOfferVersionId"] = content["id"].clone();
     }
@@ -121,14 +136,18 @@ fn grant(
         let mut row = extend(
             base(order, &gid, &now),
             json!({
-                "customerId":customer,"purchaseId":id,"source":"payment","benefit":benefit,
+                "purchaseId":id,"source":"payment","benefit":benefit,
                 "assetIds":assets,"startsAt":now,"state":"active"
             }),
         );
+        optional(&mut row, "customerId", customer);
         optional(&mut row, "endsAt", end.as_deref());
         tx.insert("entitlement", &row, None)?;
     }
-    delivery::queue_roles(tx, order, customer, &now)
+    if let Some(sign) = signer {
+        return member::session::recovery::issue_claim(tx, &purchase, at, sign);
+    }
+    delivery::queue_roles(tx, order, customer.ok_or(Error::InvalidRecord)?, &now)
 }
 
 fn access(
@@ -138,20 +157,28 @@ fn access(
     payment: &V,
     e: &V,
     at: OffsetDateTime,
+    signer: Option<Signer<'_>>,
 ) -> Result<()> {
     let pid = string(&payment["id"])?;
     let id = key(json!(["purchase", pid]));
     let existing = tx.get("purchase", &id)?;
     if existing.as_ref().is_some_and(|p| {
-        !same(p, order) || p["paymentId"] != pid || p["customerId"] != order["customerId"]
+        !same(p, order)
+            || p["paymentId"] != pid
+            || (signer.is_none() && p["customerId"] != order["customerId"])
+            || p["offerVersionId"] != payment["offerVersionId"]
     }) {
         return Err(Error::ForeignScope);
     }
     match payment["state"].as_str() {
         Some("completed" | "partially_refunded") if existing.is_none() => {
-            grant(tx, order, offer, e, pid, at)
+            grant(tx, order, offer, e, pid, at, signer)
         }
         Some("refunded" | "reversed") => {
+            let customer = existing
+                .as_ref()
+                .and_then(|p| p["customerId"].as_str())
+                .map(str::to_owned);
             if let Some(mut purchase) = existing {
                 purchase["state"] = json!("revoked");
                 tx.update("purchase", &purchase)?;
@@ -161,14 +188,14 @@ fn access(
                 .into_iter()
                 .filter(|g| g["purchaseId"] == id)
             {
-                if !same(&row, order) || row["customerId"] != order["customerId"] {
+                if !same(&row, order) || row["customerId"].as_str() != customer.as_deref() {
                     return Err(Error::ForeignScope);
                 }
                 row["state"] = json!("revoked");
                 tx.update("entitlement", &row)?;
             }
-            if tx.get("purchase", &id)?.is_some() {
-                delivery::queue_roles(tx, order, string(&order["customerId"])?, &stamp(at)?)?;
+            if let Some(customer) = customer {
+                delivery::queue_roles(tx, order, &customer, &stamp(at)?)?;
             }
             Ok(())
         }
@@ -183,6 +210,7 @@ fn apply(
     e: &V,
     event: Option<&str>,
     at: OffsetDateTime,
+    external: Option<External<'_>>,
 ) -> Result<(V, bool)> {
     let now = stamp(at)?;
     let capture = string(&e["captureId"])?;
@@ -244,12 +272,14 @@ fn apply(
             || p["providerOrderId"] != order["providerOrderId"]
             || p["providerPaymentId"] != capture
             || p["merchantId"] != merchant
-            || p["offerVersionId"] != offer["id"]
+            || (!p["offerVersionId"].is_null() && p["offerVersionId"] != offer["id"])
     }) {
         return Err(Error::ForeignScope);
     }
     let mut invalid = (e["unsupported"] == true).then_some("unsupported_payment_configuration");
-    if matches!(status, "completed" | "partially_refunded") {
+    if let Some(source) = &external {
+        invalid = source.review.or(invalid);
+    } else if matches!(status, "completed" | "partially_refunded") {
         let customer = string(&order["customerId"])?;
         let member = tx.get("customer", customer)?.ok_or(Error::InvalidRecord)?;
         if member["deploymentId"] != tx.deployment()
@@ -263,7 +293,7 @@ fn apply(
             invalid = Some("customer_erased");
         }
     }
-    if order["reference"] != e["reference"] {
+    if external.is_none() && order["reference"] != e["reference"] {
         invalid = Some("order_or_merchant_mismatch");
     }
     if !offer["billing"].is_null() {
@@ -278,8 +308,12 @@ fn apply(
             invalid = Some("subscription_payment_period_missing");
         }
     }
-    if order["currency"] != currency || order["amountMinor"] != paid {
+    let price = if external.is_some() { offer } else { &*order };
+    if !offer.is_null() && (price["currency"] != currency || price["amountMinor"] != paid) {
         invalid = Some("amount_or_currency_mismatch");
+    }
+    if external.is_some() && !e["buyerEmail"].as_str().is_some_and(|s| !s.is_empty()) {
+        invalid = Some("verified_buyer_email_required");
     }
     if prior
         .as_ref()
@@ -290,9 +324,13 @@ fn apply(
     let exists = prior.is_some();
     let mut payment=prior.unwrap_or_else(||extend(base(order,&id,&now),json!({
         "connectionId":order["connectionId"],"merchantId":merchant,"providerPaymentId":capture,
-        "providerOrderId":e["orderId"],"checkoutId":order["id"],"offerVersionId":offer["id"],
+        "providerOrderId":e["orderId"],
         "currency":currency,"paidMinor":paid,"refundedMinor":0,"state":"pending","providerUpdatedAt":e["updatedAt"]
     })));
+    if !exists || invalid.is_none() {
+        optional(&mut payment, "checkoutId", order["id"].as_str());
+        optional(&mut payment, "offerVersionId", offer["id"].as_str());
+    }
     let previous = instant(&payment["providerUpdatedAt"])?;
     let original = amount(&payment["paidMinor"])?;
     let refunded = refunds(tx, order, &id, e, &now)?
@@ -339,18 +377,20 @@ fn apply(
         state.as_str(),
         "completed" | "partially_refunded" | "refunded" | "reversed"
     );
-    order["state"] = json!(if invalid.is_some() {
-        "needs_review"
-    } else if settled {
-        "completed"
-    } else if state == "failed" {
-        "failed"
-    } else {
-        "pending"
-    });
-    optional(order, "reviewReason", invalid);
-    tx.update("checkout", order)?;
-    access(tx, order, offer, &payment, e, at)?;
+    if external.is_none() {
+        order["state"] = json!(if invalid.is_some() {
+            "needs_review"
+        } else if settled {
+            "completed"
+        } else if state == "failed" {
+            "failed"
+        } else {
+            "pending"
+        });
+        optional(order, "reviewReason", invalid);
+        tx.update("checkout", order)?;
+    }
+    access(tx, order, offer, &payment, e, at, external.map(|x| x.sign))?;
     let mut audit = extend(
         base(order, &Uuid::new_v4().to_string(), &now),
         json!({"actorId":"provider","action":"payment.reconcile","resourceId":id}),
@@ -413,7 +453,7 @@ pub fn reconcile(
         verified: false,
     };
     for e in evidence {
-        let (payment, verified) = apply(tx, &mut order, &offer, e, event, at)?;
+        let (payment, verified) = apply(tx, &mut order, &offer, e, event, at, None)?;
         result.payments.push(payment);
         result.verified |= verified;
     }
@@ -475,4 +515,108 @@ pub fn package_size(tx: &impl Transaction, offer: &V) -> Result<u64> {
         }
     }
     Ok(total)
+}
+
+/// Only the leased webhook worker can select an external settlement.
+pub(crate) fn external(
+    tx: &impl Transaction,
+    event: &V,
+    e: &V,
+    at: OffsetDateTime,
+    sign: Signer<'_>,
+) -> Result<(V, bool)> {
+    let deployment = tx.deployment();
+    let owner = string(&event["ownerId"])?;
+    let environment = string(&event["environment"])?;
+    let connection = string(&event["connectionId"])?;
+    let merchant = string(&e["merchantId"])?;
+    let capture = string(&e["captureId"])?;
+    let provider = string(&e["orderId"])?;
+    let event_id = string(&event["id"])?;
+    if event["deploymentId"] != deployment
+        || event["verification"] != "verified"
+        || tx.get("event", event_id)?.as_ref() != Some(event)
+        || tx
+            .list("checkout")?
+            .iter()
+            .any(|o| same(o, event) && o["providerOrderId"] == provider)
+    {
+        return Err(Error::ForeignScope);
+    }
+    let mut scope = json!({"deploymentId":deployment,"ownerId":owner,"environment":environment,"connectionId":connection,"merchantId":merchant,"providerOrderId":provider});
+    let payment = key(json!([
+        "payment",
+        deployment,
+        owner,
+        environment,
+        merchant,
+        capture
+    ]));
+    let prior = tx.get("payment", &payment)?;
+    let mut reason = "unknown_offer_mapping";
+    let mut version = prior
+        .as_ref()
+        .and_then(|p| p["offerVersionId"].as_str())
+        .map(str::to_owned);
+    if version.is_none() {
+        if let Some(sku) = e["mappingId"].as_str().filter(|s| !s.is_empty()) {
+            let id = key(json!([
+                "external-mapping",
+                deployment,
+                owner,
+                environment,
+                merchant,
+                sku
+            ]));
+            if let Some(mapping) = tx.get("externalMapping", &id)? {
+                if !same(&mapping, event)
+                    || mapping["id"] != id
+                    || mapping["merchantId"] != merchant
+                    || mapping["mappingId"] != sku
+                {
+                    return Err(Error::ForeignScope);
+                }
+                version = Some(string(&mapping["offerVersionId"])?.to_owned());
+            } else {
+                let mut candidates = tx.list("offer")?.into_iter().filter(|o| {
+                    same(o, event)
+                        && o["merchantId"] == merchant
+                        && o["external"]["mappingId"] == sku
+                        && string(&o["external"]["validatedAt"]).is_ok()
+                });
+                if let Some(candidate) = candidates.next() {
+                    if candidates.next().is_some() {
+                        reason = "ambiguous_offer_mapping";
+                    } else {
+                        version = Some(string(&candidate["id"])?.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    let offer = if let Some(version) = version {
+        let offer = tx.get("offer", &version)?.ok_or(Error::InvalidRecord)?;
+        if !same(&offer, event)
+            || offer["id"] != version
+            || offer["merchantId"] != merchant
+            || offer["connectionId"] != connection
+        {
+            return Err(Error::ForeignScope);
+        }
+        offer
+    } else {
+        V::Null
+    };
+    apply(
+        tx,
+        &mut scope,
+        &offer,
+        e,
+        Some(event_id),
+        at,
+        Some(External {
+            sign,
+            review: offer.is_null().then_some(reason),
+        }),
+    )
 }

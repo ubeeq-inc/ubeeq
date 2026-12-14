@@ -100,19 +100,40 @@ pub fn verified_connection(tx: &impl Transaction, payment: &V, app: &V) -> Resul
     {
         return Err(Error::InvalidRecord);
     }
-    let order = tx
-        .get("checkout", field("checkoutId")?)?
-        .ok_or(Error::InvalidRecord)?;
-    if order["connectionId"] != connection
-        || order["merchantId"] != merchant
-        || order["ownerId"] != payment["ownerId"]
-        || order["environment"] != payment["environment"]
-        || order["providerOrderId"] != payment["providerOrderId"]
-        || order["state"] != "completed"
-    {
-        return Err(Error::ForeignScope);
+    if payment["checkoutId"].is_null() {
+        let event = tx
+            .get("event", field("notificationEventId")?)?
+            .ok_or(Error::InvalidRecord)?;
+        let offer = tx
+            .get("offer", field("offerVersionId")?)?
+            .ok_or(Error::InvalidRecord)?;
+        if event["verification"] != "verified"
+            || !same(&event, payment)
+            || !same(&offer, payment)
+            || event["connectionId"] != connection
+            || offer["connectionId"] != connection
+            || offer["merchantId"] != merchant
+            || !offer["billing"].is_null()
+            || offer["currency"] != payment["currency"]
+            || offer["amountMinor"] != payment["paidMinor"]
+        {
+            return Err(Error::ForeignScope);
+        }
+    } else {
+        let order = tx
+            .get("checkout", field("checkoutId")?)?
+            .ok_or(Error::InvalidRecord)?;
+        if order["connectionId"] != connection
+            || order["merchantId"] != merchant
+            || order["ownerId"] != payment["ownerId"]
+            || order["environment"] != payment["environment"]
+            || order["providerOrderId"] != payment["providerOrderId"]
+            || order["state"] != "completed"
+        {
+            return Err(Error::ForeignScope);
+        }
     }
-    if !same(app, &order)
+    if !same(app, payment)
         || app["deploymentId"] != tx.deployment()
         || app["id"] != connection
         || app["merchantId"] != merchant

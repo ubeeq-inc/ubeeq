@@ -248,3 +248,6 @@ impl Local<'_> {
         Ok(row)
     }
 }
+
+#[cfg(all(test,feature="access"))]
+mod external;
