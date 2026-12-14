@@ -110,8 +110,30 @@ in the same transaction. If a sibling initiated recovery, the final
 session check rejects that credential. Initial setup retains siblings.
 
 Hosts implementing `resolve_auth` must support transactional `Revocation`.
-The default authority hooks refuse recovery. Initiating a password change
-or password sign-in still requires separate provider support.
+The default authority hooks refuse recovery.
+
+### Local passwords
+
+Use `member::session::credentials::Passwords` with a local password
+authority. Sign-in consumes a single-use proof under the SDK writer.
+Login and change attempts use deployment-scoped Commerce rate records.
+The default limit is five attempts in 15 minutes. Supply the existing
+action names through `RateKeys` if the host uses custom names.
+
+Initial setup requires a session issued within 15 minutes. A change
+requires the previous password and revokes other sessions. The optional
+`localWriter` field in the version 1 password intent identifies writes
+prepared inside the local SDK transaction. For `atomic_receipt_v1` only,
+a subsequent exclusive writer can establish rollback by rechecking the
+absence of the receipt and the unchanged setup state before marking an
+intent `not_applied`. The provider must retain receipts and never apply an
+operation outside its original writer. Legacy intents, unknown outcomes
+and remote provider operations cannot use this exception.
+
+New error variants distinguish invalid credentials, password requirements,
+setup conflicts, expired sign-in freshness and rate limits. Consumers
+matching every error must handle them. Managed password mutation and
+sign-in are outside this local provider implementation.
 
 For local credential exchange, `issue_local` requires a `LocalAuthority` that
 holds verified SDK session and password authority through the accepting

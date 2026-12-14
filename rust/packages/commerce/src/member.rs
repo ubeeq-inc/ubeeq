@@ -180,10 +180,10 @@ fn ensure_profile(
             return Err(Error::AccountUnavailable);
         }
     }
-    check_profile(authority, user)
+    check_profile(authority, user).map(|_| ())
 }
 
-fn check_profile(authority: &mut impl Authority, user: &str) -> Result<()> {
+fn check_profile(authority: &mut impl Authority, user: &str) -> Result<V> {
     let profile = authority.profile(user)?.ok_or(Error::AccountUnavailable)?;
     if profile["userId"] != user || string(&profile["username"]).is_err() {
         return Err(Error::AccountUnavailable);
@@ -191,7 +191,7 @@ fn check_profile(authority: &mut impl Authority, user: &str) -> Result<()> {
     if profile["status"] == "inactive" {
         return Err(Error::AccountInactive);
     }
-    Ok(())
+    Ok(profile)
 }
 
 /// Resolve an authenticated user. The repository and authority must be

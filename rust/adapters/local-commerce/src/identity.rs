@@ -198,3 +198,4 @@ impl<P: Profiles> LocalAuthority for Identity<'_, P> {
         })
     }
 }
+pub mod passwords;

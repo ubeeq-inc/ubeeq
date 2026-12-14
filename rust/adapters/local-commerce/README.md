@@ -36,6 +36,21 @@ another writer or make external calls from those callbacks. The Commerce
 commit is independent of the SDK transaction. Recovery only reads SDK
 receipts and never rewrites credentials.
 
+## Local password operations
+
+Use `PasswordAccounts` with `identity::Identity`. Supply both deployment keys,
+the account configuration, rate action names and a trusted UTC clock.
+Call `sign_in` for password login. For `update`, supply the session credential
+and use `None` for initial setup or `Some(previous_password)` for a change.
+Do not derive the operation from a missing or malformed request field.
+
+The SDK adapter preserves scrypt compatibility with the existing 24-byte
+random salt encoded as hexadecimal and a 64-byte derived key. It rechecks
+the credential and current role assignments under the SDK writer. Password
+updates and receipt insertion share that writer with SDK session revocation.
+Commerce records retain only the operation intent and receipt. Run these
+synchronous, memory-intensive operations on bounded blocking workers.
+
 ## Differential test
 
 From the repository root, install dependencies with `npm ci` and run

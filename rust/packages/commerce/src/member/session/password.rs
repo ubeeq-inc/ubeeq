@@ -68,6 +68,45 @@ where
     let mutation = &member["customerAccountLifecycle"]["password"];
     let pending = !mutation.is_null() && !settled(mutation);
     let mut applied = member.clone();
+    // Only this protocol prepares under the same exclusive SDK writer
+    // that commits the password and receipt. A subsequent writer can tell
+    // whether that transaction rolled back, even after a process crash.
+    if member["provider"] == "local"
+        && mutation["phase"] == "prepared"
+        && mutation["localWriter"] == "atomic_receipt_v1"
+        && mutation.get("effect").is_none()
+        && matches!(
+            authority.password_receipt(user, string(&mutation["id"])?)?,
+            Receipt::Missing
+        )
+    {
+        let rollback = authority.with_password_authority(user, |authority| {
+            let op = string(&mutation["id"])?;
+            match authority.password_receipt(user, op)? {
+                Receipt::Found(_) => return Ok(None),
+                Receipt::Unsupported => return Err(Error::PasswordRecoveryRequired),
+                Receipt::Missing => {}
+            }
+            let current_setup = identity_state(authority, config, member)?.1;
+            if member["passwordSetupRequired"] != current_setup
+                || current_setup != (mutation["kind"] == "initial")
+            {
+                return Err(Error::PasswordRecoveryRequired);
+            }
+            check_profile(authority, user)?;
+            repo.transaction(|tx| {
+                compare(tx, config, member)?;
+                let mut next = member.clone();
+                next["customerAccountLifecycle"]["password"]["phase"] = json!("not_applied");
+                next["updatedAt"] = json!(stamp(clock())?);
+                tx.update("memberAccount", &next)?;
+                Ok(Some(next))
+            })
+        })?;
+        if let Some(next) = rollback {
+            return Ok(next);
+        }
+    }
     if pending {
         let receipt = evidence(authority, member, mutation)?;
         let state = &mut applied["customerAccountLifecycle"]["password"];
