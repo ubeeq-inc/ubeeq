@@ -181,3 +181,13 @@ A completed change revokes sibling Commerce sessions. Setup retains them
 and requires a session issued within the previous fifteen minutes. Direct
 password sign-in remains local-only. Managed customers use their existing
 provider sign-in flow.
+
+### Commerce account session binding
+
+For hosts with a separate profile store, `member::session::binding::account_binding`
+returns the user, Commerce subject, email, password assurance and setup flag
+from a single transaction. It verifies the credential, expiration, customer
+link, owner, provider and member identity. Unresolved password mutations
+block the read. The host must verify current profile and authorization
+policy and recheck the binding after external reads. Use the full account
+authority for password changes and provider-backed authorization.
