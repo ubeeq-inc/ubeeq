@@ -3,8 +3,12 @@
 Use an existing database initialized by the local Commerce adapter. Each
 operation takes a mutable SQLite connection and opens an immediate transaction.
 The clock is sampled after the write lock is acquired. The adapter uses the
-existing records and uniqueness tables without a schema migration. It does
-not read encrypted member credentials.
+existing records and uniqueness tables without a schema migration. Use `resolve_member` to resolve the current account before reading
+access. Supply the deployment's existing encryption secret and a scoped
+identity authority. Only member resolution opens member account records.
+The adapter uses the existing AES-256-GCM envelope with a fresh nonce for
+each write. An invalid encrypted record fails the transaction. No
+credentials are required for local fixtures.
 
 See the [Commerce contract](../../packages/commerce) for the required
 identity checks and collection refresh.

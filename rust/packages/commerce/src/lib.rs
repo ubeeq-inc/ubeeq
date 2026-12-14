@@ -7,11 +7,14 @@ use time::{Date, Month, OffsetDateTime, macros::format_description};
 use uuid::Uuid;
 pub mod contents;
 mod gift;
+pub mod member;
 pub mod refresh;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     AuthenticationRequired,
+    AccountInactive,
+    AccountUnavailable,
     CustomerErased,
     IdentityConflict,
     InvalidEmail,
@@ -108,19 +111,7 @@ fn customer(tx: &impl Transaction, subject: &str, now: &str) -> Result<V> {
     Ok(row)
 }
 
-/// Bind an already verified association from the member service. The host
-/// must authenticate the account, check the current profile, and validate
-/// ownership of the email and Commerce subject before calling this method.
-pub fn attach_account_customer(
-    tx: &impl Transaction,
-    subject: &str,
-    user: &str,
-    verified_email: &str,
-    at: OffsetDateTime,
-) -> Result<()> {
-    if user.is_empty() {
-        return Err(Error::AuthenticationRequired);
-    }
+fn validate_email(verified_email: &str) -> Result<()> {
     let (local, domain) = verified_email.split_once('@').ok_or(Error::InvalidEmail)?;
     if local.is_empty()
         || domain.contains('@')
@@ -134,6 +125,23 @@ pub fn attach_account_customer(
     {
         return Err(Error::InvalidEmail);
     }
+    Ok(())
+}
+
+/// Bind an already verified association from the member service. The host
+/// must authenticate the account, check the current profile, and validate
+/// ownership of the email and Commerce subject before calling this method.
+pub fn attach_account_customer(
+    tx: &impl Transaction,
+    subject: &str,
+    user: &str,
+    verified_email: &str,
+    at: OffsetDateTime,
+) -> Result<()> {
+    if user.is_empty() {
+        return Err(Error::AuthenticationRequired);
+    }
+    validate_email(verified_email)?;
     let mut row = customer(tx, subject, &stamp(at)?)?;
     if !row["accountUserId"].is_null() && row["accountUserId"] != user {
         return Err(Error::IdentityConflict);

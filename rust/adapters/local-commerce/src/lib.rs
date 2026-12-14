@@ -1,6 +1,8 @@
 //! Adapter for the existing local Commerce schema. No schema creation,
-//! member credential reads or provider connections are needed.
+//! or provider connections are needed.
 #![forbid(unsafe_code)]
+mod members;
+pub use members::resolve_member;
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -9,6 +11,7 @@ use ubeeq_commerce::{Error, Result, Transaction};
 struct Local<'a> {
     db: &'a Connection,
     deployment: &'a str,
+    members: Option<&'a members::Cipher>,
 }
 fn storage(_: rusqlite::Error) -> Error {
     Error::Storage
@@ -38,6 +41,7 @@ impl Local<'_> {
         while let Some(raw) = rows.next().map_err(storage)? {
             let row: Value = serde_json::from_str(&raw.get::<_, String>(3).map_err(storage)?)
                 .map_err(|_| Error::InvalidRecord)?;
+            let row = self.decode(kind, row)?;
             self.validate(&row)?;
             for (index, field) in ["id", "ownerId", "environment"].iter().enumerate() {
                 if text(&row, field)? != raw.get::<_, String>(index).map_err(storage)? {
@@ -62,7 +66,7 @@ impl Transaction for Local<'_> {
     fn insert(&self, kind: &str, row: &Value, unique: Option<&str>) -> Result<()> {
         self.validate(row)?;
         let id = text(row, "id")?;
-        self.db.execute("INSERT INTO commerce_records(deployment,kind,id,owner,environment,payload) VALUES(?,?,?,?,?,?)",params![self.deployment,kind,id,text(row,"ownerId")?,text(row,"environment")?,row.to_string()]).map_err(storage)?;
+        self.db.execute("INSERT INTO commerce_records(deployment,kind,id,owner,environment,payload) VALUES(?,?,?,?,?,?)",params![self.deployment,kind,id,text(row,"ownerId")?,text(row,"environment")?,self.encode(kind,row)?]).map_err(storage)?;
         if let Some(key) = unique {
             self.db
                 .execute(
@@ -75,7 +79,7 @@ impl Transaction for Local<'_> {
     }
     fn update(&self, kind: &str, row: &Value) -> Result<()> {
         self.validate(row)?;
-        if self.db.execute("UPDATE commerce_records SET payload=? WHERE deployment=? AND kind=? AND id=? AND owner=? AND environment=?",params![row.to_string(),self.deployment,kind,text(row,"id")?,text(row,"ownerId")?,text(row,"environment")?]).map_err(storage)? !=1{return Err(Error::ForeignScope)}
+        if self.db.execute("UPDATE commerce_records SET payload=? WHERE deployment=? AND kind=? AND id=? AND owner=? AND environment=?",params![self.encode(kind,row)?,self.deployment,kind,text(row,"id")?,text(row,"ownerId")?,text(row,"environment")?]).map_err(storage)? !=1{return Err(Error::ForeignScope)}
         Ok(())
     }
 }
@@ -119,6 +123,7 @@ fn atomic<T>(
         .map_err(storage)?;
     let result = operation(&Local {
         db: &tx,
+        members: None,
         deployment,
     })?;
     tx.commit().map_err(storage)?;
