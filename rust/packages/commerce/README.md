@@ -200,3 +200,11 @@ account checks and conditional private profile creation. A pending profile
 intent survives retries. The final transaction consumes the link, binds the
 customer and issues a session together. Supply a trusted clock and a deployment
 HMAC-SHA256 signer returning unpadded base64url.
+
+`member::session::email::begin` accepts an address and optional customer return
+path. It charges the normalized address limit and stores the 15-minute login
+proof digest and pending `login_email` job together. A delivery worker needs
+the same deployment signer to reconstruct the secret. Ambiguous recovery
+returns the ordinary queued response without selecting an account.
+`context` requires a valid proof and host checks for both storefront scope
+and offer eligibility. It exposes only the public title and preserves the link.

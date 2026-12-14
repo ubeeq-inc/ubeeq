@@ -87,7 +87,7 @@ pub fn login_source_limit(
     rate_limit(repo, action, source, 30, time::Duration::minutes(1), clock)
 }
 
-fn rate_limit(
+pub(super) fn rate_limit(
     repo: &mut impl Repository,
     action: &str,
     subject: &str,
