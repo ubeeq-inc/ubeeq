@@ -31,3 +31,40 @@ and append claim audits. A retry after commit observes claimed gifts and
 does not repeat their effects. The host must authorize each requested
 resource against the returned grants. The asset projection omits private
 object identifiers and source metadata.
+
+## Dynamic collection access
+
+Use the local adapter's `access_with_refresh` when the host supplies a
+collection source. A host implementing another store should follow the
+same transaction boundaries.
+
+1. Resolve `refresh::candidates` in a short transaction for the authenticated
+   Commerce subject. Candidates include active purchases, existing gifts
+   and pending gifts addressed to a verified email. Logical offer IDs are
+   grouped within the deployment, owner and environment.
+2. Acquire the host storage guard for the candidate. Read `refresh::latest`
+   in a new transaction. Check eligibility and prepare the current contents
+   outside the database transaction, keeping the guard until commit.
+3. Use `contents::prepare` for image collections sold as one-time purchases.
+   Bind its catalogue to the correct tenant and Creator, including current
+   policy, source reads and private storage. The default preparer skips
+   billing offers. A host with a subscription content provider may supply
+   its own reviewed preparation result.
+4. Commit changed contents with `refresh::apply` in one transaction. The
+   latest offer ID must still match. New content versions retain the
+   financial version. Existing active purchase and gift periods receive
+   updated assets. Removed benefits are marked for restoration if they
+   return within an active period.
+5. On a refresh error, roll back and record `refresh::failed` in a separate
+   transaction. It rate limits operational audits and deduplicates daily
+   notifications. Propagate errors recording the failure. Finally run
+   `my_access` on committed state.
+
+A matching content revision skips byte reads. Changed revisions can
+write objects before the final catalogue checks. Storage must retain
+evidence of successful and ambiguous writes, support replay of identical
+objects and reconcile any remaining unreferenced objects separately.
+The Commerce transaction cannot roll back external storage.
+
+The catalogue adapter must preserve source storage metadata and property
+order. Revisions and private asset IDs use the serialized Node contract.

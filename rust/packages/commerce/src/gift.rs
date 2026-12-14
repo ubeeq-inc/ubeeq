@@ -34,7 +34,7 @@ fn contents(tx: &impl Transaction, offer: &V) -> Result<V> {
         Ok(offer.clone())
     }
 }
-fn benefits(offer: &V, current: &V) -> Result<Vec<V>> {
+pub(super) fn benefits(offer: &V, current: &V) -> Result<Vec<V>> {
     let list = array(&current["benefits"])?;
     if current["collectionRoots"].is_null() {
         return Ok(list.to_vec());
@@ -59,7 +59,7 @@ fn benefits(offer: &V, current: &V) -> Result<Vec<V>> {
     Ok(out)
 }
 
-fn queue(
+pub(super) fn queue(
     tx: &impl Transaction,
     scope: &V,
     kind: &str,
@@ -72,7 +72,7 @@ fn queue(
     }
     Ok(())
 }
-fn package(tx: &impl Transaction, offer: &V, id: &str, now: &str) -> Result<()> {
+pub(super) fn package(tx: &impl Transaction, offer: &V, id: &str, now: &str) -> Result<()> {
     if tx.get("package", id)?.is_some() {
         return Ok(());
     }
@@ -94,6 +94,46 @@ fn package(tx: &impl Transaction, offer: &V, id: &str, now: &str) -> Result<()> 
         id
     ]));
     queue(tx, offer, "package", id, &job, now)
+}
+
+pub(super) fn asset_ids(tx: &impl Transaction, current: &V, benefit: &V, now: &str) -> Result<V> {
+    let package_id = key(json!(["package", current["id"]]));
+    let resource = string(&benefit["resourceId"])?;
+    let assets = match string(&benefit["type"])? {
+        "gallery" => json!(array(&current["files"])?),
+        "download" => json!([resource]),
+        "package" => {
+            package(tx, current, &package_id, now)?;
+            json!([package_id])
+        }
+        "discord_role" => json!([]),
+        _ => return Err(Error::InvalidRecord),
+    };
+    Ok(assets)
+}
+pub(super) fn queue_roles(
+    tx: &impl Transaction,
+    scope: &V,
+    customer: &str,
+    now: &str,
+) -> Result<()> {
+    let owned = |r: &V| r["customerId"] == customer && same(r, scope);
+    if tx
+        .list("entitlement")?
+        .iter()
+        .any(|g| owned(g) && g["benefit"]["type"] == "discord_role")
+        || tx.list("discordRole")?.iter().any(owned)
+    {
+        queue(
+            tx,
+            scope,
+            "discord",
+            customer,
+            &Uuid::new_v4().to_string(),
+            now,
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn claim(
@@ -122,19 +162,8 @@ pub(super) fn claim(
         )?);
     }
     tx.update("gift", &gift)?;
-    let package_id = key(json!(["package", current["id"]]));
     for benefit in benefits(&offer, &current)? {
-        let resource = string(&benefit["resourceId"])?;
-        let assets = match string(&benefit["type"])? {
-            "gallery" => json!(array(&current["files"])?),
-            "download" => json!([resource]),
-            "package" => {
-                package(tx, &current, &package_id, now)?;
-                json!([package_id])
-            }
-            "discord_role" => json!([]),
-            _ => return Err(Error::InvalidRecord),
-        };
+        let assets = asset_ids(tx, &current, &benefit, now)?;
         let id = key(json!(["gift-grant", gift["id"], benefit]));
         let mut grant = extend(
             base(&gift, &id, now),
@@ -145,22 +174,7 @@ pub(super) fn claim(
         }
         tx.insert("entitlement", &grant, None)?;
     }
-    let owned = |r: &V| r["customerId"] == customer && same(r, &gift);
-    if tx
-        .list("entitlement")?
-        .iter()
-        .any(|g| owned(g) && g["benefit"]["type"] == "discord_role")
-        || tx.list("discordRole")?.iter().any(owned)
-    {
-        queue(
-            tx,
-            &gift,
-            "discord",
-            customer,
-            &Uuid::new_v4().to_string(),
-            now,
-        )?;
-    }
+    queue_roles(tx, &gift, customer, now)?;
     tx.insert(
         "audit",
         &extend(
