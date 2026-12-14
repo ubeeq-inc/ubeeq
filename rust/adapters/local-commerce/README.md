@@ -99,3 +99,10 @@ responses out of logs and shared caches.
 The `customer_profile` entry point accepts a trusted member actor and the
 existing database encryption key. Ephemeral records and their secondary
 keys are removed together inside the selected deployment transaction.
+
+Use `customer_library` with the encrypted member store, a trusted collection
+source and the authenticated actor for purchase history or active access.
+The lower-level `history` function expects an already authenticated Commerce
+subject and refreshed collections. It commits gift claims atomically with
+the history read. The access tests compare local SQLite fixtures against
+the Node service and exercise customer erasure during preparation.

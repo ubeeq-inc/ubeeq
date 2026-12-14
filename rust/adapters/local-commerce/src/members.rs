@@ -379,3 +379,22 @@ pub fn customer_profile(
     };
     session::customer_profile::execute(&mut store, config, actor, operation, clock)
 }
+
+#[cfg(feature = "access")]
+pub fn customer_library(
+    db: &mut Connection,
+    deployment: &str,
+    secret: &str,
+    config: &Config<'_>,
+    actor: session::recovery::Actor<'_>,
+    view: session::library::View,
+    source: &mut impl super::CollectionSource,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<Value> {
+    let mut store = Store {
+        db,
+        deployment,
+        cipher: Cipher::new(secret)?,
+    };
+    session::library::read(&mut store, config, actor, view, source, clock)
+}

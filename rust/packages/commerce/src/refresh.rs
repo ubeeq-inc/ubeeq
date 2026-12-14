@@ -379,3 +379,44 @@ pub fn failed(tx: &impl Transaction, candidate: &Offer, at: OffsetDateTime) -> R
     }
     Ok(())
 }
+
+/// Storage and policy callbacks must use the supplied deployment, owner and
+/// environment. The guard is held until the prepared version commits or fails.
+pub trait CollectionSource {
+    type Guard;
+    fn lock(&mut self, scope: &V) -> Result<Self::Guard>;
+    fn assert_eligible(&mut self, current: &V) -> Result<()>;
+    fn prepare(&mut self, current: &V) -> Result<Option<V>>;
+}
+
+/// Hold the scoped lock through preparation and commit. Preserve the last
+/// committed contents on failure and durably record the failed refresh.
+pub fn run(
+    repo: &mut impl member::Repository,
+    offers: Vec<Offer>,
+    source: &mut impl CollectionSource,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<()> {
+    for offer in offers {
+        let mut refresh_one = || -> Result<()> {
+            let _guard = source.lock(offer.row())?;
+            let Some(current) = repo.transaction(|tx| latest(tx, &offer))? else {
+                return Ok(());
+            };
+            source.assert_eligible(current.row())?;
+            let Some(prepared) = source.prepare(current.row())? else {
+                return Ok(());
+            };
+            if prepared["revision"].is_string()
+                && prepared["revision"] == current.row()["contentSourceRevision"]
+            {
+                return Ok(());
+            }
+            repo.transaction(|tx| apply(tx, &current, &prepared, clock()))
+        };
+        if refresh_one().is_err() {
+            repo.transaction(|tx| failed(tx, &offer, clock()))?;
+        }
+    }
+    Ok(())
+}

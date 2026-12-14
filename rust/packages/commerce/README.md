@@ -252,3 +252,20 @@ the transaction invalidates sessions and proofs, revokes grants, redacts
 contact fields and records per-scope audit evidence. It retains purchases,
 payments, member associations and customer uniqueness. This operation does
 not delete the identity provider account.
+
+## Authenticated customer library
+
+With `access` enabled, call `member::session::library::read` with the
+authenticated actor, the tenant's repository and a trusted
+`refresh::CollectionSource`. Both views check the account binding before
+preparation and again in the transaction that claims pending gifts. A failed
+refresh records the failure and uses the last committed contents.
+
+`View::History` projects purchases before claiming gifts and reading the
+customer's gift history. File labels come from the content version when
+available. Hosts can append publicly visible collection metadata from the
+original offer after applying current publication policy. `View::Access`
+returns active grants and the matching assets within each creator and
+environment, omitting private object identifiers and source details.
+The lower-level `history` and `my_access` functions require a resolved
+subject and a caller-managed transaction after collection refresh.

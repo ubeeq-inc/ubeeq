@@ -11,6 +11,10 @@ use uuid::Uuid;
 pub mod contents;
 #[cfg(feature = "access")]
 mod gift;
+#[cfg(feature = "access")]
+mod history;
+#[cfg(feature = "access")]
+pub use history::history;
 mod delivery;
 pub mod mail;
 pub mod member;
@@ -173,12 +177,8 @@ pub fn attach_account_customer(
     tx.update("customer", &row)
 }
 
-/// Use the resolved Commerce subject, never a client-supplied user ID.
-/// Only return the result after the enclosing transaction commits.
 #[cfg(feature = "access")]
-pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Result<V> {
-    let now = stamp(at)?;
-    let member = customer(tx, subject, &now)?;
+fn claim_pending(tx: &impl Transaction, member: &V, at: OffsetDateTime, now: &str) -> Result<()> {
     let emails = array(&member["verifiedEmails"])?;
     for gift in tx.list("gift")? {
         if gift["state"] == "pending"
@@ -187,23 +187,46 @@ pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Re
                 .is_some_and(|s| !s.is_empty())
             && emails.contains(&gift["recipientEmail"])
         {
-            gift::claim(tx, &member, gift, at, &now)?;
+            gift::claim(tx, member, gift, at, now)?;
         }
     }
+    Ok(())
+}
+
+/// Use the resolved Commerce subject, never a client-supplied user ID.
+/// Only return the result after the enclosing transaction commits.
+#[cfg(feature = "access")]
+pub fn my_access(tx: &impl Transaction, subject: &str, at: OffsetDateTime) -> Result<V> {
+    let now = stamp(at)?;
+    let member = customer(tx, subject, &now)?;
+    claim_pending(tx, &member, at, &now)?;
     let mut ids = std::collections::HashSet::new();
     let mut grants = vec![];
     for grant in tx.list("entitlement")? {
         if grant["customerId"] != member["id"] || !active(&grant, &now)? {
             continue;
         }
+        if grant["deploymentId"] != tx.deployment() {
+            return Err(Error::ForeignScope);
+        }
         for id in array(&grant["assetIds"])? {
-            ids.insert(string(id)?.to_owned());
+            ids.insert((
+                string(id)?.to_owned(),
+                string(&grant["ownerId"])?.to_owned(),
+                string(&grant["environment"])?.to_owned(),
+            ));
         }
         grants.push(grant);
     }
     let mut assets = vec![];
     for mut asset in tx.list("asset")? {
-        if ids.contains(string(&asset["id"])?) {
+        if asset["deploymentId"] == tx.deployment()
+            && ids.contains(&(
+                string(&asset["id"])?.to_owned(),
+                string(&asset["ownerId"])?.to_owned(),
+                string(&asset["environment"])?.to_owned(),
+            ))
+        {
             let obj = asset.as_object_mut().ok_or(Error::InvalidRecord)?;
             obj.remove("source");
             obj.remove("objectId");
