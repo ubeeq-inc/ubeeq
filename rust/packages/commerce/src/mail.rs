@@ -51,13 +51,44 @@ fn prepare(
     at: OffsetDateTime,
     sign: impl FnOnce(&[u8]) -> String,
 ) -> Result<Option<V>> {
-    let template = template(&job["kind"]).ok_or(Error::InvalidRecord)?;
     if tx.get("job", string(&job["id"])?)?.as_ref() != Some(job)
         || instant(&job["leaseUntil"])? <= at
     {
         return Err(Error::StaleRevision);
     }
     let id = string(&job["referenceId"])?;
+    if job["kind"] == "gift_email" {
+        let Some(gift) = tx.get("gift", id)? else {
+            return Ok(None);
+        };
+        if !same(&gift, job) || gift["id"] != id || gift["deploymentId"] != tx.deployment() {
+            return Err(Error::ForeignScope);
+        }
+        if gift["state"] == "revoked" {
+            return Ok(None);
+        }
+        if !matches!(gift["state"].as_str(), Some("pending" | "claimed")) {
+            return Err(Error::InvalidRecord);
+        }
+        let address = string(&gift["recipientEmail"])?;
+        validate_email(address)?;
+        let duration = match gift.get("months") {
+            None => "ongoing access.".to_owned(),
+            Some(n) => format!(
+                "{} months of subscription access.",
+                n.as_u64()
+                    .filter(|v| (1..=120).contains(v))
+                    .ok_or(Error::InvalidRecord)?
+            ),
+        };
+        let text = format!(
+            "A creator has gifted you collection access. Sign in with this email address at {base}/commerce/purchases to claim {duration}"
+        );
+        return Ok(Some(
+            json!({"to":address,"subject":"You received a collection gift","text":text,"idempotencyKey":job["id"]}),
+        ));
+    }
+    let template = template(&job["kind"]).ok_or(Error::InvalidRecord)?;
     let Some(proof) = tx.get(template.record, id)? else {
         return Ok(None);
     };
@@ -166,7 +197,9 @@ pub fn run_next(
         return Err(Error::InvalidRecord);
     }
     let Some(job) = repo.transaction(|tx| {
-        crate::delivery::claim(tx, worker, clock(), |job| template(&job["kind"]).is_some())
+        crate::delivery::claim(tx, worker, clock(), |job| {
+            job["kind"] == "gift_email" || template(&job["kind"]).is_some()
+        })
     })?
     else {
         return Ok(None);

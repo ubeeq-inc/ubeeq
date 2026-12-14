@@ -191,3 +191,5 @@ impl Rejection {
 pub mod publication;
 
 pub mod assets;
+
+pub mod support;

@@ -113,51 +113,60 @@ pub(super) fn scoped_limit(
     duration: time::Duration,
     clock: &impl Fn() -> OffsetDateTime,
 ) -> Result<()> {
-    if action.is_empty() || subject.is_empty() {
-        return Err(Error::AccountUnavailable);
-    }
-    let id = key(json!(["rate", action, subject]));
-    let allowed = repo.transaction(|tx| {
-        let at = clock();
-        let now = stamp(at)?;
-        let prior = tx.get("rate", &id)?;
-        let mut window = now.clone();
-        let mut count = 1;
-        if let Some(row) = &prior {
-            if row["ownerId"] != "system"
-                || row["deploymentId"] != tx.deployment()
-                || row["environment"] != "live"
-                || row["id"] != id
-            {
-                return Err(Error::ForeignScope);
-            }
-            let start = string(&row["windowAt"])?;
-            let opened =
-                OffsetDateTime::parse(start, &Rfc3339).map_err(|_| Error::InvalidRecord)?;
-            if at - opened < duration {
-                window = start.to_owned();
-                count = row["count"]
-                    .as_u64()
-                    .ok_or(Error::InvalidRecord)?
-                    .saturating_add(1);
-            }
-        }
-        let scope = json!({"deploymentId":tx.deployment(),"ownerId":"system","environment":"live"});
-        let row = extend(
-            base(&scope, &id, &now),
-            json!({"count":count,"windowAt":window}),
-        );
-        if prior.is_some() {
-            tx.update("rate", &row)?
-        } else {
-            tx.insert("rate", &row, None)?
-        }
-        Ok(count <= maximum)
-    })?;
+    let allowed =
+        repo.transaction(|tx| count_attempt(tx, action, subject, maximum, duration, clock()))?;
     if !allowed {
         return Err(Error::RateLimited);
     }
     Ok(())
+}
+
+pub(crate) fn count_attempt(
+    tx: &impl Transaction,
+    action: &str,
+    subject: &str,
+    maximum: u64,
+    duration: time::Duration,
+    at: OffsetDateTime,
+) -> Result<bool> {
+    if action.is_empty() || subject.is_empty() {
+        return Err(Error::AccountUnavailable);
+    }
+    let id = key(json!(["rate", action, subject]));
+
+    let now = stamp(at)?;
+    let prior = tx.get("rate", &id)?;
+    let mut window = now.clone();
+    let mut count = 1;
+    if let Some(row) = &prior {
+        if row["ownerId"] != "system"
+            || row["deploymentId"] != tx.deployment()
+            || row["environment"] != "live"
+            || row["id"] != id
+        {
+            return Err(Error::ForeignScope);
+        }
+        let start = string(&row["windowAt"])?;
+        let opened = OffsetDateTime::parse(start, &Rfc3339).map_err(|_| Error::InvalidRecord)?;
+        if at - opened < duration {
+            window = start.to_owned();
+            count = row["count"]
+                .as_u64()
+                .ok_or(Error::InvalidRecord)?
+                .saturating_add(1);
+        }
+    }
+    let scope = json!({"deploymentId":tx.deployment(),"ownerId":"system","environment":"live"});
+    let row = extend(
+        base(&scope, &id, &now),
+        json!({"count":count,"windowAt":window}),
+    );
+    if prior.is_some() {
+        tx.update("rate", &row)?
+    } else {
+        tx.insert("rate", &row, None)?
+    }
+    Ok(count <= maximum)
 }
 
 fn account(authority: &mut impl SessionAuthority, config: &Config<'_>, member: &V) -> Result<V> {

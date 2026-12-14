@@ -316,3 +316,130 @@ fn asset_parity() {
     drop(db);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn support_parity() {
+    let dir = std::env::temp_dir().join(format!(
+        "support-{}",
+        OffsetDateTime::now_utc().unix_timestamp_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("test.sqlite");
+    let run = |name: &str, extra: Vec<&str>| {
+        let out = std::process::Command::new("node")
+            .arg("tests/support.mjs")
+            .arg(dir.join(name))
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let expected: Value = serde_json::from_slice(&run("node.sqlite", vec!["execute"])).unwrap();
+    run("test.sqlite", vec![]);
+    let mut db = Connection::open(&file).unwrap();
+    let mut repo = Store {
+        db: &mut db,
+        deployment: "tenant",
+        cipher: Cipher::new(&"x".repeat(32)).unwrap(),
+    };
+    let actor = || Actor {
+        subject: "admin",
+        owner: "writer",
+        deployment: "tenant",
+    };
+    assert!(Manager::authorize(actor(), |_| false).is_err());
+    let m = Manager::authorize(actor(), |_| true).unwrap();
+    use ubeeq_commerce::{
+        mail::{Outcome, run_next},
+        management::support::Retry,
+    };
+    let now = OffsetDateTime::from_unix_timestamp_nanos(1706704496789000000).unwrap();
+    let input = &expected["input"];
+    let checked = repo
+        .transaction(|tx| tx.get("offer", "v"))
+        .unwrap()
+        .unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            repo.transaction(|tx| m.create_gift(tx, "gallery", input, &checked, now))
+                .unwrap()
+                .unwrap(),
+            expected["gift"]
+        );
+    }
+    let id = expected["gift"]["id"].as_str().unwrap();
+    repo.transaction(|tx|{
+ assert_eq!(tx.list("job")?,vec![expected["job"].clone()]);
+ assert_eq!(tx.list("audit")?.len(),1);
+ assert_eq!(m.create_gift(tx,"other",input,&checked,now)?.unwrap_err().0,404);
+ let mut bad=input.clone();bad["months"]=json!(121);
+ assert_eq!(m.create_gift(tx,"gallery",&bad,&checked,now)?.unwrap_err().1,"invalid_gift_duration");
+ bad["months"]=json!(4);
+ assert_eq!(m.create_gift(tx,"gallery",&bad,&checked,now)?.unwrap_err().0,409);
+ assert_eq!(m.revoke_gift(tx,"other",id,now)?.unwrap_err().0,404);
+ tx.insert("entitlement",&json!({"id":"g","deploymentId":"tenant","ownerId":"writer","environment":"sandbox","giftId":id,"state":"active"}),None)?;
+ m.revoke_gift(tx,"gallery",id,now)?.unwrap();
+ assert_eq!(tx.get("entitlement","g")?.unwrap()["state"],"revoked");
+ Ok(())}).unwrap();
+    assert!(
+        run_next(
+            &mut repo,
+            "worker",
+            "https://shop.example.test",
+            || now,
+            |_| panic!(),
+            |_| panic!("revoked gift sent")
+        )
+        .unwrap()
+        .is_some()
+    );
+    let mut second = input.clone();
+    second["requestId"] = json!("gift-next");
+    repo.transaction(|tx| m.create_gift(tx, "gallery", &second, &checked, now))
+        .unwrap()
+        .unwrap();
+    run_next(
+        &mut repo,
+        "worker",
+        "https://shop.example.test",
+        || now,
+        |_| panic!(),
+        |msg| {
+            assert_eq!(msg["to"], "buyer@example.test");
+            assert!(
+                msg["text"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("3 months of subscription access.")
+            );
+            Outcome::Accepted
+        },
+    )
+    .unwrap()
+    .unwrap();
+    for i in 0..4 {
+        let result = repo
+            .transaction(|tx| m.retry(tx, Retry::Resend, "p", now, &|_| "a".repeat(43)))
+            .unwrap();
+        if i < 3 {
+            result.unwrap();
+        } else {
+            assert_eq!(result.unwrap_err().0, 429);
+        }
+    }
+    repo.transaction(|tx|{
+ assert_eq!(tx.list("claim")?.iter().filter(|c|c["consumedAt"].is_null()).count(),1);
+ let input=json!({"customerId":"customer","reason":"support","environment":"sandbox","benefit":{"type":"gallery","resourceId":"gallery"}});
+ let grant=m.manual_grant(tx,&input,now)?.unwrap()["grant"].clone();
+ assert_eq!(grant["assetIds"],json!(["f"]));
+ m.revoke_grant(tx,grant["id"].as_str().unwrap(),"cancel",now)?.unwrap();
+ assert_eq!(tx.get("entitlement",grant["id"].as_str().unwrap())?.unwrap()["state"],"revoked");
+ Ok(())}).unwrap();
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
+}
