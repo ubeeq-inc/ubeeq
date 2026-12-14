@@ -3,6 +3,7 @@ use super::*;
 pub mod binding;
 pub mod credentials;
 pub mod email;
+pub mod recovery;
 mod password;
 /// Unsupported is only for providers without a receipt lookup.
 pub enum Receipt {

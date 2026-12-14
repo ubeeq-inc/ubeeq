@@ -224,3 +224,17 @@ Return `Accepted` only on acknowledgement. A rejection records
 same job ID and exponential backoff capped at 900 seconds. A stale worker cannot
 complete a replacement lease. The returned job ID indicates processing, while
 the persisted job state records the outcome.
+
+### Customer recovery
+
+`member::session::recovery::execute` starts and verifies recovery email
+proofs, resends claims for eligible purchases and redeems a claim. The host
+authenticates the user and checks the current profile and roles before use.
+Supply a member credential or the authenticated user and standard subject
+returned by `member::resolve`. Never take either identity from the body.
+
+A proof denial still charges the subject's rate window. A resend supersedes
+prior claims for the purchase. Redemption verifies the buyer address and
+purchase scope, then transfers the purchase and grants, consumes the proof
+and appends audit evidence in one transaction. A conflicting grant rolls
+back the transfer. The existing delivery worker handles the queued proofs.
