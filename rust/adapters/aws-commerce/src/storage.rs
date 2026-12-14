@@ -223,3 +223,24 @@ impl Drop for StorageGuard {
         }
     }
 }
+
+impl StorageRepository<'_> {
+    /// Fence both the creator storage lease and current management permissions.
+    pub fn guarded_transaction<T>(
+        &self,
+        checks: Vec<ConditionCheck>,
+        operation: impl FnOnce(&Records<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let lease = self.slot.borrow().clone().ok_or(Error::StaleRevision)?;
+        let store = self.repo.store;
+        if checks.is_empty()
+            || checks.len() > 98
+            || checks.iter().any(|c| c.table_name() != store.table)
+        {
+            return Err(Error::ForeignScope);
+        }
+        self.repo
+            .runtime
+            .block_on(store.transaction_with_checks(operation, Some(&lease), checks))
+    }
+}
