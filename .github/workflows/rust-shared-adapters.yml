@@ -316,6 +316,15 @@ jobs:
           name: native-svg-raster-parity
           path: ${{ runner.temp }}/svg-raster-parity.json
           if-no-files-found: error
+      - name: Compare exact still sizes, overlays and multi-frame decode with Sharp
+        run: node rust/adapters/media-image/test/verify-still-renditions.mjs
+        env:
+          STILL_RENDITION_RECEIPT: ${{ runner.temp }}/still-rendition-parity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-still-rendition-parity
+          path: ${{ runner.temp }}/still-rendition-parity.json
+          if-no-files-found: error
       - name: Check the retained Node decoder and rendition contracts
         run: node --test adapters/media-sharp/test/*.test.mjs
       - uses: actions/upload-artifact@v4

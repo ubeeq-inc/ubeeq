@@ -12,6 +12,7 @@ use std::sync::Arc;
 mod native;
 pub mod preparation;
 pub mod raster;
+pub mod rendition;
 pub mod transforms;
 use native::Preload;
 pub use native::{ReviewedBuild, Vips};

@@ -158,3 +158,30 @@ height bounds, quality from 1 through 100, and explicit resource limits.
 It applies orientation, preserves alpha and fits the image without enlargement.
 Run `node rust/adapters/media-image/test/verify-preparation.mjs` from the
 repository root to compare encoded bytes with the locked Sharp build.
+
+### Exact still sizes and frame validation
+
+The optional `vips::rendition` API works with owned bytes and the same
+verified library as the SVG adapter. Choose the operation according to the
+evidence the caller needs.
+
+- `inspect` returns container format, encoded dimensions per page, orientation
+  and page count. A header alone never proves the pixels decode.
+- `verify_still` decodes a single frame. `verify_pages` also accepts a frame
+  limit and checks that the decoder returned every frame within a combined
+  pixel budget. Apply the source byte limit before buffering a remote object.
+- `render` resizes a single oriented frame to the requested dimensions,
+  without enlargement. It supports an optional matching PNG layer. Select
+  WebP quality from 1 to 100 or adaptive PNG compression from 0 to 9.
+  The lossless path decodes the result and verifies the raw pixels.
+
+Hosts choose supported input types, layout, overlays and resource limits.
+They must independently establish storage version, checksum, ownership,
+and valid authority before publishing output. Rendering can use decoder
+shrink and does not substitute for full source validation. Keep native
+work in a bounded blocking slot for the duration of the call.
+
+Run `node rust/adapters/media-image/test/verify-still-renditions.mjs` for
+byte comparisons with Sharp, multi-frame decoding and budget failures.
+Set `STILL_RENDITION_RECEIPT` to retain the library and fixture hashes.
+These additions do not change stored records or existing encodings.
