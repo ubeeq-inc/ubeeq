@@ -139,3 +139,33 @@ exercises failures at the Rust transaction boundary with synthetic records.
 Consumers must pin a reviewed revision and qualify their actual repository,
 quota and provider bindings separately. Existing upload records, request
 hashes and recovery interfaces are unchanged.
+
+## Completing an issued upload
+
+`completion::complete` accepts only the initiating actor from the host. In
+addition to the admission adapter, implement `completion::Host`. A new
+command first checks the current file, actor, home and journal. For stricter
+recovery, the host also requires current policy before any provider action.
+
+- Resolve an unknown physical result by recovery before submitting and again
+  on a failed acknowledgement. Use the exact immutable receipt. Never submit
+  a second provider completion inside one command.
+- Record the positive storage fact and intent even on an admission hold.
+  Use the source finalizer for the separate logical transition. Return
+  `Attempt::Retired` if a prepared output lost its writer. An observation
+  cannot restart decoding, deliver usage or retry the remote write.
+- Include source, journal, completion audit and exact usage intent in one
+  guarded read before returning the result. A ready source requires the
+  initiating actor's matching version and audit. An outstanding settlement
+  remains visible as `usagePending`. Recheck policy on stricter retries and
+  after a read collision. Do not grant access to an original on this basis.
+- For a possible competing completion, verify the version again at storage
+  and confirm current policy, reservation when pending, and source access.
+  The retired writer observes for up to five seconds and 201 reads. An
+  already started read may finish. Implement `wait` with an asynchronous
+  timer, and keep provider and timer awaits outside transactions.
+
+The admission comparison also exercises completion, including a lost
+provider acknowledgement, denied finalization, a changed receipt,
+a successor writer, proof conflicts and revocation. All storage is synthetic.
+No server is bound automatically by this crate.

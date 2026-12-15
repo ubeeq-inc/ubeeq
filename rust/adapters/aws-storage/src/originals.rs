@@ -72,11 +72,84 @@ impl<'a> OriginalStorage<'a> {
         };
         (adapter, scope)
     }
-}
+    /// Sign the exact private capability produced by upload admission. The
+    /// bound host supplies the file ID and clock. No request controls the
+    /// bucket, Creator, home cell, or the signature lifetime.
+    pub async fn issue(&self, file: &str, request: &Value, now: OffsetDateTime) -> Result<Value> {
+        let object = &request["object"];
+        let key = self.scope.object_key(file)?;
+        if request["idempotencyKey"] != self.scope.journal_id(file)?
+            || object["key"] != key
+            || object["bucket"] != self.scope.bucket
+            || object["scope"] != "private"
+            || self.prefix.is_some_and(|p| !within(&key, p))
+        {
+            return Err(Error::Scope);
+        }
+        let expires = request["expiresAt"].as_str().ok_or(Error::InvalidRecord)?;
+        let end = OffsetDateTime::parse(expires, &time::format_description::well_known::Rfc3339)
+            .map_err(|_| Error::InvalidRecord)?;
+        // The adapter signs in whole seconds. Never round the final fraction
+        // of a second up beyond the saved capability's deadline.
+        let remaining = end - now;
+        if remaining < time::Duration::seconds(1)
+            || remaining
+                > time::Duration::milliseconds(ubeeq_source_uploads::admission::MAX_LIFETIME_MS)
+            || request["checksumAlgorithm"] != "sha256"
+            || object["byteLength"]
+                .as_u64()
+                .is_none_or(|n| n == 0 || n > 9_007_199_254_740_991)
+            || object.as_object().is_none_or(|o| o.len() != 6)
+            || object["contentType"]
+                .as_str()
+                .is_none_or(|t| t.is_empty() || t.chars().any(char::is_control))
+            || object["checksum"].as_str().is_none_or(|s| {
+                s.len() != 64
+                    || !s
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            })
+        {
+            return Err(Error::InvalidRecord);
+        }
+        let document = crate::document::Document::parse(&object.to_string())
+            .map_err(|_| Error::InvalidRecord)?;
+        let (adapter, _) = self.adapter();
+        let upload = adapter
+            .initiate(document, expires, false, now)
+            .await
+            .map_err(|_| Error::Unavailable)?
+            .to_json();
+        if upload["object"] != *object || upload["expiresAt"] != expires {
+            return Err(Error::Conflict);
+        }
+        self.ticket(&upload)?;
+        Ok(upload)
+    }
 
-impl Originals for OriginalStorage<'_> {
-    async fn recover_completion(&self, s: &Session<'_>) -> Result<Option<Value>> {
-        let id = self.issued(s, Phase::Issued)?;
+    /// The direct upload protocol has no separate mutation step. Completion
+    /// verifies the conditional write through the provider's object metadata.
+    pub async fn finish_provider(&self, session: &Session<'_>) -> Result<Value> {
+        self.recover_completion(session)
+            .await?
+            .ok_or(Error::Unavailable)
+    }
+
+    /// Independently confirm a winning completion. A different current
+    /// version, even with identical bytes, cannot prove this journal.
+    pub async fn read_version(&self, session: &Session<'_>) -> Result<Option<Value>> {
+        let id = self.issued(session, Phase::Completed)?;
+        let object = self.confirm(session, id).await?;
+        if object
+            .as_ref()
+            .is_some_and(|v| *v != session.value()["completedObject"])
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(object)
+    }
+
+    async fn confirm(&self, s: &Session<'_>, id: &str) -> Result<Option<Value>> {
         let (adapter, scope) = self.adapter();
         let o = &s.value()["object"];
         let checksum = o["checksum"].as_str().ok_or(Error::InvalidRecord)?;
@@ -90,6 +163,13 @@ impl Originals for OriginalStorage<'_> {
         };
         s.verify_receipt(completed.value())?;
         Ok(Some(completed.value().clone()))
+    }
+}
+
+impl Originals for OriginalStorage<'_> {
+    async fn recover_completion(&self, s: &Session<'_>) -> Result<Option<Value>> {
+        let id = self.issued(s, Phase::Issued)?;
+        self.confirm(s, id).await
     }
     async fn seal(&self, s: &Session<'_>) -> Result<Seal> {
         let id = self.issued(s, Phase::Closing)?;

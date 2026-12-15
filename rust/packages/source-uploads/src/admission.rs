@@ -43,14 +43,14 @@ impl From<Error> for Failure {
         Self::Store(value)
     }
 }
-type Command<T> = std::result::Result<T, Failure>;
-fn refused(code: &str) -> Failure {
+pub(super) type Command<T> = std::result::Result<T, Failure>;
+pub(super) fn refused(code: &str) -> Failure {
     Failure::Refused {
         status: 409,
         code: code.into(),
     }
 }
-fn denied(reason: Option<String>, fallback: &str) -> Failure {
+pub(super) fn denied(reason: Option<String>, fallback: &str) -> Failure {
     let code = reason
         .filter(|v| {
             !v.is_empty()
@@ -150,14 +150,14 @@ pub trait Host: UploadStore + Originals {
 }
 
 impl Actor<'_> {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         self.scope.object_key(self.file_id)?;
         if self.actor_id.trim().is_empty() {
             return Err(Error::Scope);
         }
         Ok(())
     }
-    fn check<G>(&self, current: &Current<G>) -> Result<&'static str> {
+    pub(super) fn check<G>(&self, current: &Current<G>) -> Result<&'static str> {
         let scope = self.scope;
         let creator = &current.creator;
         let file = &current.file;
@@ -176,7 +176,7 @@ impl Actor<'_> {
         source_role(scope, self.actor_id, creator, &current.access)?.ok_or(Error::Scope)
     }
 
-    fn session<'a, G>(&'a self, current: &'a Current<G>) -> Command<Session<'a>> {
+    pub(super) fn session<'a, G>(&'a self, current: &'a Current<G>) -> Command<Session<'a>> {
         let row = current.journal.as_ref().ok_or_else(|| Failure::Refused {
             status: 404,
             code: "upload_not_found".into(),
@@ -230,7 +230,7 @@ impl Actor<'_> {
     }
 }
 
-async fn settle(host: &impl UploadStore, s: &Session<'_>) -> Result<bool> {
+pub(super) async fn settle(host: &impl UploadStore, s: &Session<'_>) -> Result<bool> {
     let Some(input) = s.settlement()? else {
         return Ok(false);
     };

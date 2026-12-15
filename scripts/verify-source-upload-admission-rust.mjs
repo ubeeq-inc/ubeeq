@@ -252,16 +252,122 @@ add(
 add("conflicts recover", [start({ conflicts: 4 })], {}, true);
 add("conflicts stop", [start({ conflicts: 5 })], {}, true);
 add("duration invalid", [start({ duration: 900001 })], {}, true);
-add(
-  "physical race",
-  [start(), cancel({ winner: row.value.completedObject })],
-);
+add("physical race", [start(), cancel({ winner: row.value.completedObject })]);
 add(
   "revoked at seal",
   [start(), cancel({ winner: row.value.completedObject, revokeAtSeal: true })],
   {},
   true,
 );
+
+const finish = (overrides = {}) =>
+  start({
+    action: "complete",
+    now: 2400,
+    physical: row.value.completedObject,
+    prepared,
+    ...overrides,
+  });
+const readyAudit = {
+  auditId: "source-completed-" + hash([id, "immutable"]),
+  actorUserId: actorId,
+  actorRole: "creator",
+  action: "source_file.upload.completed",
+  createdAt: iso(2400),
+  detail: {
+    fileId,
+    creatorId: scope.creatorId,
+    revision: 3,
+    uploadState: "ready",
+    objectVersion: "immutable",
+  },
+};
+const successor = {
+  file: {
+    ...file,
+    uploadState: "ready",
+    checksumSha256: object.checksum,
+    metadata: prepared.metadata,
+    updatedAt: iso(2400),
+    revision: 3,
+  },
+  audit: readyAudit,
+};
+add("finish once and replay", [start(), finish(), finish({ now: 4100 })]);
+add("physical already exists", [start(), finish({ existing: true })]);
+add("recover after lost provider response", [start(), finish({ lost: true })]);
+add("confirmed bytes retained after admission denial", [
+  start(),
+  finish({ deny: "admission" }),
+]);
+add("settlement pending", [start(), finish({ pending: true })]);
+add("issued capability expired after transfer", [
+  start(),
+  finish({ now: 8000, existing: true }),
+]);
+add("complete as admin", [start({ access: admin }), finish({ access: admin })]);
+add("complete as editor", [
+  start({ access: member("editor") }),
+  finish({ access: member("editor") }),
+]);
+add("complete retained original", [finish()], { row, intent });
+add("finish after cancellation", [start(), cancel(), finish()]);
+add("absent completion", [finish()]);
+add("other authorized actor cannot finish", [
+  start(),
+  finish({
+    actor: "alternate",
+    access: {
+      actorUserId: "alternate",
+      isAdmin: false,
+      expectedMember: {
+        creatorId: "creator",
+        userId: "alternate",
+        role: "editor",
+        revision: 1,
+      },
+    },
+  }),
+]);
+add("policy denied on strict retry", [
+  start(),
+  finish({ currentPolicy: true, denyPolicy: true }),
+]);
+const guardedFinish = (name, opts) =>
+  add(name, [start(), finish(opts)], {}, true);
+guardedFinish("ambiguous provider", { lost: true, absent: true });
+guardedFinish("bad recovery", {
+  existing: true,
+  physical: { ...row.value.completedObject, checksum: "b".repeat(64) },
+});
+guardedFinish("uncertain acceptance", { lostCommit: true });
+guardedFinish("uncertain missing version", {
+  lostCommit: true,
+  missingPhysical: true,
+});
+guardedFinish("observe successor", { retired: true, successor });
+guardedFinish("no successor", { retired: true });
+guardedFinish("successor denied", {
+  retired: true,
+  successor,
+  denyPending: true,
+});
+guardedFinish("revoked before receipt", { revokeAfterCommit: true });
+guardedFinish("receipt read race", { readRaces: 4 });
+guardedFinish("receipt exhausted", { readRaces: 5 });
+guardedFinish("receipt policy revoked", { readRaces: 1, denyPolicy: true });
+const damageCases = [
+  "audit",
+  "auditRevision",
+  "actor",
+  "missing",
+  "intent",
+  "home",
+  "file",
+  "provider",
+];
+for (const damage of damageCases)
+  guardedFinish("invalid " + damage, { damage });
 
 async function compare(input) {
   const docs = new Map();
@@ -361,7 +467,13 @@ async function compare(input) {
       closeStorageReservation: async () => {
         if (step.pending) throw new Error("retry");
       },
-      recordUsageSettlement: async () => {},
+      checkCurrentPolicy: async () => ({
+        allowed: !step.denyPolicy,
+        reasonCode: "policy_denied",
+      }),
+      recordUsageSettlement: async () => {
+        if (step.pending) throw new Error("retry");
+      },
     },
     uploads: {
       initiate: async (req) => {
@@ -379,24 +491,43 @@ async function compare(input) {
           ? { state: "completed", object: copy(step.winner) }
           : copy(step.seal);
       },
-      recoverCompletion: async () => assert.fail("unexpected recovery"),
+      recoverCompletion: async (req) => {
+        trace("recover", req);
+        return step.existing ||
+          (step.lost && !step.absent && calls.some(([k]) => k === "complete"))
+          ? copy(step.physical)
+          : undefined;
+      },
+      complete: async (req) => {
+        trace("complete", req);
+        if (step.lost) throw new Error("lost acknowledgement");
+        return copy(step.physical);
+      },
     },
-    prepareCompletion: async () => assert.fail("unexpected completion"),
+    prepareCompletion: async (...args) => {
+      trace("prepare", args);
+      return copy(step.prepared);
+    },
   });
   for (step of input.steps) {
     let reply;
     try {
       const identity = { fileId, actorId: step.actor };
       reply =
-        step.action === "cancel"
-          ? await service.cancel({
-              ...identity,
-              expectedRevision: step.revision,
-            })
-          : await service.initiate({
-              ...identity,
-              checksumSha256: step.checksum,
-            });
+        step.action === "complete"
+          ? await service.complete(
+              identity,
+              step.currentPolicy ? { requireCurrentPolicy: true } : undefined,
+            )
+          : step.action === "cancel"
+            ? await service.cancel({
+                ...identity,
+                expectedRevision: step.revision,
+              })
+            : await service.initiate({
+                ...identity,
+                checksumSha256: step.checksum,
+              });
     } catch (e) {
       if (!e.code || !e.status) throw e;
       reply = { status: e.status, code: e.code };
@@ -477,6 +608,54 @@ const revoked = steps("revoked at seal")[1];
 assert.deepEqual(revoked.reply, { error: "Scope" });
 assert.deepEqual(revoked.journal.completedObject, row.value.completedObject);
 assert.equal(revoked.journal.usageIntentId, intent.id);
+const finished = (name) => steps(name)[1];
+const count = (name, kind) =>
+  finished(name).calls.filter(([k]) => k === kind).length;
+for (const name of [
+  "ambiguous provider",
+  "bad recovery",
+  "uncertain missing version",
+  "no successor",
+  "successor denied",
+  "revoked before receipt",
+  "receipt exhausted",
+  "receipt policy revoked",
+  ...damageCases.map((k) => "invalid " + k),
+]) {
+  const { reply } = finished(name);
+  assert(reply.error || reply.status, name);
+  assert(!reply.object && !reply.file, name);
+  assert(count(name, "complete") <= 1 && count(name, "prepare") <= 1, name);
+}
+assert.equal(count("ambiguous provider", "complete"), 1);
+assert.equal(count("ambiguous provider", "recover"), 2);
+assert.equal(finished("ambiguous provider").reply.error, "Uncertain");
+assert.equal(finished("ambiguous provider").journal.phase, "issued");
+assert.equal(count("bad recovery", "complete"), 0);
+assert.equal(finished("revoked before receipt").reply.error, "Scope");
+assert.equal(finished("receipt policy revoked").reply.status, 403);
+assert.equal(finished("successor denied").reply.status, 403);
+assert.equal(finished("uncertain missing version").reply.error, "Uncertain");
+assert.equal(finished("no successor").journal.phase, "retained");
+for (const name of ["observe successor", "no successor", "successor denied"])
+  assert.equal(count(name, "prepare"), 0, name);
+for (const name of [
+  "observe successor",
+  "uncertain acceptance",
+  "receipt read race",
+]) {
+  const result = finished(name);
+  assert.equal(result.reply.state, "completed", name);
+  assert.deepEqual(result.reply.file, successor.file);
+  assert.deepEqual(result.reply.object, row.value.completedObject);
+  assert.equal(result.events.length, 1);
+  assert.equal(count(name, "complete"), 1);
+  assert.equal(result.reply.usagePending, name !== "receipt read race");
+}
+assert.equal(count("receipt read race", "prepare"), 1);
+assert.equal(count("uncertain acceptance", "readVersion"), 1);
+assert.equal(count("observe successor", "readVersion"), 1);
+
 console.log(
   paired.length +
     " upload commands and replays matched Node. " +

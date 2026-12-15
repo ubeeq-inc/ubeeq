@@ -112,7 +112,7 @@ version selection and expiration, and exercises cell and path rejection.
 It makes no storage requests. Set `S3_DELIVERY_PARITY_RECEIPT` for a record
 of fixture, source and result hashes without the signed URLs.
 
-## Recovery and cancellation of retained originals
+## Admission, completion and recovery of retained originals
 
 The optional `originals` feature implements the source upload library's
 `Originals` port. Pass a regional client, the current trusted instance,
@@ -120,6 +120,19 @@ tenant, Creator, cell, region and bucket, and any configured key prefix to
 `originals::OriginalStorage::new`. Use this same storage binding for recovery,
 closure and cancellation. The host still owns the durable repository and
 the usage ledger.
+
+Use `issue` only with the file ID from the trusted host binding, the
+request from the admission port and the host clock. The generated
+capability is private. Never log it or return it before the admitting
+transaction has checked access and quota. A signature needs at least a
+whole second left on the original deadline. An expired or longer than
+15-minute request fails before signing.
+
+For direct uploads, `finish_provider` verifies the conditional write
+using the stored ticket. The client has already sent the bytes.
+`read_version` independently verifies a completed journal during
+reconciliation. A different current version cannot prove the outcome
+even if its checksum matches. Only the host can commit file readiness.
 
 Only the existing one-part conditional upload protocol is supported. The
 adapter checks the decoded ticket against the journal before making a request.

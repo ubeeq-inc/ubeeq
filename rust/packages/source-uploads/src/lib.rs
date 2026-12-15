@@ -2,6 +2,7 @@
 //! Provider capabilities and private object receipts never become job output.
 pub mod admission;
 mod cleanup;
+pub mod completion;
 pub mod finalization;
 mod lifecycle;
 pub use lifecycle::{Originals, Recovery, Seal, UploadStore, purge_cancelled, recover};
