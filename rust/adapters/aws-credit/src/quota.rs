@@ -2,6 +2,7 @@
 //! server-owned authority and protected policy guards, never request assertions.
 //! This component does not establish principal/account/Creator/home ownership.
 mod admission;
+pub use admission::CheckedAdmission;
 mod cancellation;
 mod capacity;
 mod closure;
@@ -187,6 +188,9 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             .iter()
             .map(document::transaction)
             .collect::<Result<Vec<_>>>()?;
+        self.submit(items).await
+    }
+    async fn submit(&self, items: Vec<aws_sdk_dynamodb::types::TransactWriteItem>) -> Result<()> {
         self.client
             .transact_write_items()
             .set_transact_items(Some(items))

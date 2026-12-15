@@ -460,3 +460,97 @@ async fn failed_quota_observations_retain_service_class_without_acceptance_evide
         server.join().unwrap();
     }
 }
+
+#[tokio::test]
+async fn admission_captures_only_conditions_from_successful_policy_attempt() {
+    use ubeeq_credit_reservations::canonical::hash;
+    let control = json!({"PK":format!("QUOTA-CREATOR#{}",hash(&json!(["instance","creator"]))),"SK":"ADMISSION","entityType":"MANAGED_CREATOR_QUOTA_CONTROL","schemaVersion":1,"instanceId":"instance","creatorId":"creator","dataHomeRegion":"us-east-2","version":3,"generation":0,"state":"OPEN","history":[],"createdAt":"2026-12-10T12:00:00.000Z","updatedAt":"2026-12-10T12:00:00.000Z"});
+    let mut fresh = control.clone();
+    fresh["version"] = json!(4);
+    let (client, requests, server) = endpoint(vec![
+        (200, json!({"Item":wire(&control)})),
+        (
+            400,
+            json!({"__type":"TransactionCanceledException","message":"contention"}),
+        ),
+        (200, json!({"Item":wire(&fresh)})),
+        (200, json!({})),
+    ]);
+    let q = quota(
+        client,
+        QuotaPolicy {
+            current: quota_policy(),
+            mutate: None,
+        },
+    );
+    let input = json!({"creatorId":"creator","operation":"upload.original"});
+    let checked = q.capture_current_policy(&input).await.unwrap();
+    assert_eq!(checked.decision(), &json!({"allowed":true}));
+    let conditions = checked.into_conditions().unwrap();
+    assert_eq!(conditions.len(), 2);
+    assert_eq!(conditions[0].table_name(), "quota-usage");
+    assert_eq!(
+        conditions[0].expression_attribute_values().unwrap()[":version"]
+            .as_n()
+            .unwrap(),
+        "4"
+    );
+    assert_eq!(conditions[1].table_name(), "owners");
+    assert_eq!(
+        conditions[1].expression_attribute_values().unwrap()[":version"]
+            .as_n()
+            .unwrap(),
+        "1"
+    );
+    server.join().unwrap();
+    let captured = requests.try_iter().collect::<Vec<_>>();
+    assert_eq!(captured.len(), 4);
+    let version = |i: usize| {
+        captured[i]["TransactItems"][0]["ConditionCheck"]["ExpressionAttributeValues"][":version"]["N"].as_str().unwrap()
+    };
+    assert_eq!((version(1), version(3)), ("3", "4"));
+    let transaction = captured[3]["TransactItems"].as_array().unwrap();
+    assert_eq!(transaction.len(), conditions.len());
+    for (check, action) in conditions.iter().zip(transaction) {
+        let value = &action["ConditionCheck"];
+        assert_eq!(value["TableName"], check.table_name());
+        assert_eq!(value["ConditionExpression"], check.condition_expression());
+        for (key, attr) in check.key() {
+            assert_eq!(value["Key"][key]["S"], *attr.as_s().unwrap());
+        }
+    }
+}
+
+#[tokio::test]
+async fn denied_policy_and_absent_reservation_never_yield_empty_grants() {
+    let input =
+        json!({"creatorId":"creator","operation":"upload.original","idempotencyKey":"upload"});
+    for active in [false, true] {
+        let mut responses = vec![(200, json!({}))];
+        if active {
+            responses.push((200, json!({})))
+        }
+        let (client, requests, server) = endpoint(responses);
+        let mut current = quota_policy();
+        current["admissionAllowed"] = json!(active);
+        let q = quota(
+            client,
+            QuotaPolicy {
+                current,
+                mutate: None,
+            },
+        );
+        let checked = if active {
+            q.capture_current_admission(&input).await.unwrap()
+        } else {
+            q.capture_current_policy(&input).await.unwrap()
+        };
+        assert_eq!(
+            checked.decision(),
+            &json!({"allowed":false,"reasonCode":if active{"QUOTA_RESERVATION_UNAVAILABLE"}else{"QUOTA_ADMISSION_DENIED"}})
+        );
+        assert!(checked.into_conditions().is_none());
+        server.join().unwrap();
+        assert!(requests.try_iter().all(|r| r["ConsistentRead"] == true));
+    }
+}

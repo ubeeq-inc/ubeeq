@@ -94,3 +94,29 @@ message. They never set the accepting-write conflict flag: a failed observation
 cannot establish a successful conditional transition or justify replay evidence.
 Quota can use the original service classes to restart a bounded fresh observation;
 credit-only accepting conflict/readback rules remain unchanged.
+
+## Conditional writes after quota checks
+
+Use `Quota::capture_current_admission` when accepting a durable change against
+an existing reservation. Use `capture_current_policy` only for operations
+that already have independent authority for the physical effect. A policy
+check alone never proves a charge, reservation, or permission to read data.
+
+Both functions expose the existing response through `CheckedAdmission::decision`.
+A successful call also gives the host a single set of DynamoDB condition
+checks through `into_conditions()`. Denial yields `None`. The caller must
+include **every** condition in the accepting transaction on the same
+regional client. This includes the removal control and original policy
+revision checks. Preserve source ownership, current actor, file, and time
+constraints as additional host checks.
+
+When two authorities protect a single DynamoDB item, identical conditions
+may be included once. Otherwise conjoin them with distinct placeholders or
+refuse the operation. Never drop one to fit the transaction size limit.
+Reopen authority after contention or expiry. Reconcile an ambiguous write
+before retrying. These checks are request-local and contain table addresses
+and authority data. Do not serialize them to clients or persist them in jobs.
+
+The original `check_current_admission` and `check_current_policy` methods
+retain their return values and retry behavior. This addition requires no
+change to persisted records, access grants or the existing quota tables.
