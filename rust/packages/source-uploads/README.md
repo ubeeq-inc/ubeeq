@@ -57,6 +57,26 @@ including a null version ID or an invalid saved seal, before invoking an adapter
 Records without a journal require reconciliation by their original storage
 owner. The public API does not synthesize upload sessions for legacy files.
 
+## Finalizing a retained file
+
+After committing a receipt and its usage intent, reload the journal and call
+`finalization::finalize`. Implement `finalization::Host` with three operations.
+
+1. `observe` must reauthorize the **saved actor** against the current Creator
+   and source. Supply actual guarded records, never access claims from a job.
+   Check current reservation admission. If it has expired, only accept an
+   exact acknowledged usage intent and an independent current policy grant.
+2. `prepare` must verify the private immutable object bytes, complete required
+   processing and preserve previous metadata. Keep this outside transactions.
+   The crate reopens authority after preparation. Pending cancellation or
+   loss of authority leaves the receipt and its accounting intact.
+3. `accept` must guard every dependency from the second observation and the
+   exact journal. Commit the source revision, audit and completed journal in
+   one transaction. A timeout does not authorize replay. Reload state and
+   reconcile any side effects before preparing again.
+
+This API is additive. No persisted format or worker schedule changes.
+
 ## Local checks
 
 Run from the repository root after the locked workspace build.
@@ -65,6 +85,7 @@ Run from the repository root after the locked workspace build.
 cargo test --locked --manifest-path rust/packages/source-uploads/Cargo.toml
 cargo clippy --locked --all-targets --manifest-path rust/packages/source-uploads/Cargo.toml -- -D warnings
 node scripts/verify-source-upload-maintenance-rust.mjs
+node scripts/verify-source-file-finalization-rust.mjs
 ```
 
 The comparison uses the existing runtime to select repairs, derive cleanup

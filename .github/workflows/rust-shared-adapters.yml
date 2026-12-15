@@ -10,6 +10,7 @@ on:
       - packages/storage/**
       - scripts/verify-upload-content-*.mjs
       - scripts/verify-source-upload-maintenance-rust.mjs
+      - scripts/verify-source-file-finalization-rust.mjs
       - packages/runtime/src/source-file-uploads.ts
       - packages/runtime/src/retained-source-files.ts
       - packages/runtime/src/owned-object-writes.ts
@@ -31,6 +32,7 @@ on:
       - packages/storage/**
       - scripts/verify-upload-content-*.mjs
       - scripts/verify-source-upload-maintenance-rust.mjs
+      - scripts/verify-source-file-finalization-rust.mjs
       - packages/runtime/src/source-file-uploads.ts
       - packages/runtime/src/retained-source-files.ts
       - packages/runtime/src/owned-object-writes.ts
@@ -210,6 +212,8 @@ jobs:
         run: node adapters/aws/scripts/verify-original-removal-rust.mjs
       - name: Compare original upload recovery, cleanup and audit decisions
         run: node scripts/verify-source-upload-maintenance-rust.mjs
+      - name: Compare retained original acceptance and access checks
+        run: node scripts/verify-source-file-finalization-rust.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:
