@@ -1,0 +1,11 @@
+[package]
+name = "ubeeq-collection-release"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+ubeeq-announcement-templates = { path = "../announcement-templates" }
+serde_json = { version = "1", features = ["preserve_order"] }
+time = { version = "0.3", features = ["parsing", "large-dates"] }
