@@ -51,15 +51,20 @@ pub(super) fn refused(code: &str) -> Failure {
     }
 }
 pub(super) fn denied(reason: Option<String>, fallback: &str) -> Failure {
-    let code = reason
+    Failure::Refused {
+        status: 403,
+        code: denial_code(reason, fallback),
+    }
+}
+fn denial_code(reason: Option<String>, fallback: &str) -> String {
+    reason
         .filter(|v| {
             !v.is_empty()
                 && v.len() <= 128
                 && v.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
         })
-        .unwrap_or_else(|| fallback.into());
-    Failure::Refused { status: 403, code }
+        .unwrap_or_else(|| fallback.into())
 }
 
 /// This response can contain signed capabilities. It is only for the
@@ -271,12 +276,55 @@ pub async fn initiate(
     duration_ms: i64,
     clock: impl Fn() -> i64,
 ) -> Command<Issued> {
+    initiate_detailed(host, actor, checksum, duration_ms, clock)
+        .await
+        .map_err(Failure::from)
+}
+
+/// A plan may use the same public reason for reservation and admission.
+/// Preserve the failing step for hosts that present different recovery advice.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InitiationFailure {
+    QuotaDenied(String),
+    AdmissionDenied(String),
+    Other(Failure),
+}
+impl From<Failure> for InitiationFailure {
+    fn from(failure: Failure) -> Self {
+        Self::Other(failure)
+    }
+}
+impl From<Error> for InitiationFailure {
+    fn from(source: Error) -> Self {
+        Self::Other(source.into())
+    }
+}
+impl From<InitiationFailure> for Failure {
+    fn from(error: InitiationFailure) -> Self {
+        match error {
+            InitiationFailure::Other(failure) => failure,
+            InitiationFailure::QuotaDenied(code) | InitiationFailure::AdmissionDenied(code) => {
+                Self::Refused { status: 403, code }
+            }
+        }
+    }
+}
+
+/// Same journal and effects as [`initiate`], retaining the stage of a denial.
+pub async fn initiate_detailed(
+    host: &impl Host,
+    actor: Actor<'_>,
+    checksum: &str,
+    duration_ms: i64,
+    clock: impl Fn() -> i64,
+) -> std::result::Result<Issued, InitiationFailure> {
     actor.validate()?;
     if !valid_digest(&json!(checksum)) {
         return Err(Failure::Refused {
             status: 400,
             code: "upload_checksum_required".into(),
-        });
+        }
+        .into());
     }
     if !(1..=MAX_LIFETIME_MS).contains(&duration_ms) {
         return Err(Error::InvalidRecord.into());
@@ -306,10 +354,10 @@ pub async fn initiate(
         let s = actor.session(&current)?;
         let v = s.value();
         if v["actorId"] != actor.actor_id || v["object"]["checksum"] != checksum {
-            return Err(refused("upload_identity_conflict"));
+            return Err(refused("upload_identity_conflict").into());
         }
         if current.file["uploadState"] == "cancelled" || !current.file["cancellation"].is_null() {
-            return Err(refused("upload_cancelled"));
+            return Err(refused("upload_cancelled").into());
         }
         let complete = s.phase() == Phase::Completed;
         let expires = instant(text(&v["expiresAt"])?)?;
@@ -324,7 +372,7 @@ pub async fn initiate(
         if (complete && current.file["uploadState"] != "ready")
             || (!complete && current.file["uploadState"] != "pending")
         {
-            return Err(refused("upload_not_pending"));
+            return Err(refused("upload_not_pending").into());
         }
         let mut policy = None;
         if !complete {
@@ -339,7 +387,10 @@ pub async fn initiate(
             } else {
                 if let Decision::Deny(reason) = host.reserve(&request).await? {
                     close(host, &s, &clock).await?;
-                    return Err(denied(reason, "upload_quota_denied"));
+                    return Err(InitiationFailure::QuotaDenied(denial_code(
+                        reason,
+                        "upload_quota_denied",
+                    )));
                 }
                 reservation = Some(binding);
             }
@@ -358,7 +409,10 @@ pub async fn initiate(
                 Decision::Allow(guard) => guard,
                 Decision::Deny(reason) => {
                     close(host, &s, &clock).await?;
-                    return Err(denied(reason, "upload_admission_denied"));
+                    return Err(InitiationFailure::AdmissionDenied(denial_code(
+                        reason,
+                        "upload_admission_denied",
+                    )));
                 }
             });
             if s.phase() == Phase::Prepared {
