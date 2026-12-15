@@ -4,6 +4,8 @@
 pub mod delivery;
 pub mod document;
 pub mod native;
+#[cfg(feature = "originals")]
+pub mod originals;
 pub mod reads;
 use base64::{
     Engine,

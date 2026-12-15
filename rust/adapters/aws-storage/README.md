@@ -111,3 +111,38 @@ The comparison checks both SDK signatures with synthetic credentials, verifies
 version selection and expiration, and exercises cell and path rejection.
 It makes no storage requests. Set `S3_DELIVERY_PARITY_RECEIPT` for a record
 of fixture, source and result hashes without the signed URLs.
+
+## Recovery and cancellation of retained originals
+
+The optional `originals` feature implements the source upload library's
+`Originals` port. Pass a regional client, the current trusted instance,
+tenant, Creator, cell, region and bucket, and any configured key prefix to
+`originals::OriginalStorage::new`. Use this same storage binding for recovery,
+closure and cancellation. The host still owns the durable repository and
+the usage ledger.
+
+Only the existing one-part conditional upload protocol is supported. The
+adapter checks the decoded ticket against the journal before making a request.
+The trusted removal target comes from the library after the host has recorded
+positive usage and the immutable intent. A matching empty current version
+prevents later conditional uploads. Only the recorded payload version can be
+removed. A lost response requires observing its absence and rechecking the
+permanent fence. A denied or ambiguous read never permits a credit.
+
+Use a versioned bucket and preserve the current fence and its metadata. A
+storage policy that expires fences or removes current versions independently
+must be reconciled before enabling cleanup. Hosts need version-specific reads,
+conditional writes and permission to delete the specified content version.
+
+After building the workspace, run these checks from the repository root.
+
+```sh
+cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
+cargo +1.100.0 test --locked --offline --features originals --manifest-path rust/adapters/aws-storage/Cargo.toml
+node adapters/aws/scripts/verify-original-removal-rust.mjs
+```
+
+The comparison runs both SDKs against loopback with synthetic credentials.
+It exercises preconditions, changed and missing versions, denial, unexpected
+acknowledgments, recovery and late completion. It cannot qualify a live bucket,
+its policy, or a host's ledger.

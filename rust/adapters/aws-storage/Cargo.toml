@@ -5,7 +5,11 @@ edition = "2024"
 publish = false
 license-file = "LICENSE"
 
+[features]
+originals = ["dep:ubeeq-source-uploads"]
+
 [dependencies]
+ubeeq-source-uploads = { path = "../../packages/source-uploads", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ryu-js = "1"
@@ -20,3 +24,7 @@ ubeeq-storage = { path = "../../packages/storage" }
 
 [dev-dependencies]
 aws-credential-types = "1"
+
+[[example]]
+name = "original-removal"
+required-features = ["originals"]
