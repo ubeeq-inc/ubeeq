@@ -63,7 +63,7 @@ async fn current(host: &impl UploadStore, scope: Scope<'_>, file: &str) -> Resul
     Ok(row)
 }
 
-async fn reload(host: &impl UploadStore, previous: &Session<'_>) -> Result<Value> {
+pub(super) async fn reload(host: &impl UploadStore, previous: &Session<'_>) -> Result<Value> {
     let next = current(host, previous.scope(), previous.file_id()).await?;
     let old = previous.record();
     if next["value"]["requestHash"] != old["value"]["requestHash"]
@@ -122,7 +122,7 @@ async fn finish(host: &impl UploadStore, session: &Session<'_>, object: &Value) 
     Ok(next)
 }
 
-async fn close<H: UploadStore + Originals>(
+pub(super) async fn close<H: UploadStore + Originals>(
     host: &H,
     scope: Scope<'_>,
     mut row: Value,

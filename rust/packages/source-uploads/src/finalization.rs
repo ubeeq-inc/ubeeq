@@ -89,14 +89,32 @@ fn access<G>(s: &Session<'_>, o: &Observation<G>) -> Result<Option<&'static str>
         return Err(Error::Scope);
     }
     s.verify_file(&o.file)?;
-    if a["actorUserId"] != actor || !a["isAdmin"].is_boolean() {
-        return Err(Error::Scope);
-    }
     if o.file["uploadState"] == "cancelled" || !o.file["cancellation"].is_null() {
         return Ok(None);
     }
     if !matches!(text(&o.file["uploadState"])?, "pending" | "ready") {
         return Err(Error::Conflict);
+    }
+    let Some(role) = source_role(scope, actor, creator, a)? else {
+        return Ok(None);
+    };
+    let intent = s.durable_intent()?;
+    if let Grant::SettledUnderCurrentPolicy(row) = &o.grant
+        && !intent.acknowledged(row)?
+    {
+        return Err(Error::AccountingPending);
+    }
+    Ok(Some(role))
+}
+
+pub(super) fn source_role(
+    scope: Scope<'_>,
+    actor: &str,
+    creator: &Value,
+    a: &Value,
+) -> Result<Option<&'static str>> {
+    if a["actorUserId"] != actor || !a["isAdmin"].is_boolean() {
+        return Err(Error::Scope);
     }
     if let Some(role) = a.get("expectedRole").filter(|r| !r.is_null()) {
         if role["userId"] != actor
@@ -126,15 +144,8 @@ fn access<G>(s: &Session<'_>, o: &Observation<G>) -> Result<Option<&'static str>
         }
         "creator"
     };
-    let intent = s.durable_intent()?;
-    if let Grant::SettledUnderCurrentPolicy(row) = &o.grant
-        && !intent.acknowledged(row)?
-    {
-        return Err(Error::AccountingPending);
-    }
     Ok(Some(role))
 }
-
 fn metadata<'a>(s: &Session<'_>, file: &Value, prepared: &'a Value) -> Result<Option<&'a Value>> {
     let obj = &s.value()["completedObject"];
     if prepared["sizeBytes"] != obj["byteLength"]

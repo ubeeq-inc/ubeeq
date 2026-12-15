@@ -1,6 +1,6 @@
-# Original upload maintenance
+# Private original uploads
 
-This crate recovers existing private source uploads. It has no network client,
+This crate admits, cancels and recovers private source uploads. It has no network client,
 deployment entry point or storage credentials. A host supplies the same
 repository, physical storage and accounting authorities that issued the upload.
 Construct `Scope` from trusted host configuration and the current Creator home.
@@ -93,3 +93,49 @@ records, and check journal and removal facts. It substitutes local effects
 at the repair boundary. Rust tests inject failures around storage and
 accounting acknowledgments. Each real host must separately qualify its
 transactions, adapters and entry points before replacing a worker.
+
+## Private upload admission
+
+Use `admission::initiate` once a pending source record is committed.
+`Actor` must contain a host-authenticated subject and the bound Creator,
+tenant, cell, region and bucket. Never use a request body for host authority.
+The host implements `admission::Host` over the same durable repository and
+physical adapters as recovery.
+
+- Observe a coherent Creator, file, access and upload journal. Bind its
+  guard to the caller, home assignment, role, active membership, source
+  revision and journal value or absence. Enforce product-specific holds
+  and account status on every observation.
+- Persist the immutable request before reserving storage. Reserve by the
+  original journal key. A reservation can be retried only under exactly
+  the same request. A known quota refusal closes the upload. An uncertain
+  result stays recoverable.
+- Generate a capability for the same private request only. The host must
+  enforce the exact key, checksum, byte count, expiry, conditional write
+  and idempotency key. A capability lasts at most 15 minutes.
+- Compare the current admission and authority conditions when saving a
+  capability and again before exposing it. Return `false` from `commit`
+  only for an unambiguous conditional conflict. Use `Error::Uncertain`
+  for an unknown commit result. Do not deliver or log pending capabilities.
+  Return successful capabilities only to the initiating actor in a private,
+  non-cacheable response. A completed replay cannot authorize a new upload.
+- `admission::cancel` requires current source editing authority and the
+  observed revision. The host commits the cancellation and append-only
+  audit together before physical sealing. Never release reserved bytes
+  solely because a cancellation succeeded. A late winning object is retained
+  for accounting and the existing removal procedure. After sealing, confirm
+  the caller still has access to the same file and journal before returning
+  its receipt. Use `Issued::into_value` and `Outcome::into_value` for the
+  client response. Never serialize the journal or quota guard as a reply.
+
+`Failure::Refused` carries a command status and stable reason code.
+Quota ports must supply a safe code without user data. Route repository
+failures through the host's existing error handling. Admission and cancellation
+do not grant publication or download permission.
+
+Run `node scripts/verify-source-upload-admission-rust.mjs` after building the
+runtime. It compares the existing service against the Rust commands and
+exercises failures at the Rust transaction boundary with synthetic records.
+Consumers must pin a reviewed revision and qualify their actual repository,
+quota and provider bindings separately. Existing upload records, request
+hashes and recovery interfaces are unchanged.
