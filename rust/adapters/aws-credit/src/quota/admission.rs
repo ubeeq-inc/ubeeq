@@ -1,4 +1,36 @@
 use super::*;
+use aws_sdk_dynamodb::types::{ConditionCheck, TransactWriteItem};
+
+/// Evidence returned only after checking the exact conditions in DynamoDB.
+/// Bind the conditions to the accepting transaction on this same regional
+/// client. A decision alone cannot guard a later write. Captures are neither
+/// credentials nor reusable leases. Reopen authority on conflict or expiry.
+#[must_use]
+pub struct CheckedAdmission {
+    decision: Value,
+    conditions: Option<Vec<ConditionCheck>>,
+}
+
+impl CheckedAdmission {
+    fn denied(reason: impl AsRef<str>) -> Self {
+        Self {
+            decision: denied(reason),
+            conditions: None,
+        }
+    }
+
+    /// Same response as the corresponding check_current_* method.
+    pub fn decision(&self) -> &Value {
+        &self.decision
+    }
+
+    /// All checked revision conditions, or None on denial. Never treat a
+    /// denial as an empty list of requirements on a permitted operation.
+    pub fn into_conditions(self) -> Option<Vec<ConditionCheck>> {
+        self.conditions
+    }
+}
+
 impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
     /// Captures the old admission revision BEFORE resolving current policy.
     /// The downstream writer must keep every returned condition in its final
@@ -61,7 +93,42 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         }
         Err(Error::invalid("QUOTA_ADMISSION_CHANGED"))
     }
+
+    async fn check_conditions(
+        &self,
+        input: Vec<Value>,
+        decision: Value,
+    ) -> Result<CheckedAdmission> {
+        if input.is_empty() || decision["allowed"] != true {
+            return Err(Error::invalid("Missing current quota conditions"));
+        }
+        let conditions = input
+            .iter()
+            .map(|value| {
+                document::transaction(value)?
+                    .condition_check
+                    .ok_or_else(|| Error::invalid("Expected only quota conditions"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let items = conditions
+            .iter()
+            .cloned()
+            .map(|check| TransactWriteItem::builder().condition_check(check).build())
+            .collect();
+        self.submit(items).await?;
+        Ok(CheckedAdmission {
+            decision,
+            conditions: Some(conditions),
+        })
+    }
     pub async fn check_current_policy(&self, input: &Value) -> Result<Value> {
+        Ok(self.capture_current_policy(input).await?.decision)
+    }
+
+    /// Check current policy and retain the exact successful attempt's
+    /// conditions for a subsequent atomic write. Keep all unrelated host
+    /// authorization, time limits and ownership checks in force.
+    pub async fn capture_current_policy(&self, input: &Value) -> Result<CheckedAdmission> {
         if !identifier(&input["creatorId"]) || !identifier(&input["operation"]) {
             return Err(Error::invalid(
                 "An actual Creator and policy operation are required",
@@ -71,25 +138,32 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         for _ in 0..5 {
             let c = self.control(creator).await?;
             if pinned(c.as_ref()) {
-                return Ok(denied("QUOTA_CREATOR_REMOVAL_PINNED"));
+                return Ok(CheckedAdmission::denied("QUOTA_CREATOR_REMOVAL_PINNED"));
             }
             let p = self.policy(creator, None).await?;
             if p["admissionAllowed"] != true || !contains(&p["deliveryPeriod"], &self.now()?) {
-                return Ok(denied(
+                return Ok(CheckedAdmission::denied(
                     p["reasonCode"].as_str().unwrap_or("QUOTA_ADMISSION_DENIED"),
                 ));
             }
             let mut writes = vec![self.control_condition(creator, c.as_ref())];
             writes.extend(self.guards(&p["guards"])?);
-            match self.execute(writes).await {
-                Ok(()) => return Ok(json!({"allowed":true})),
+            match self.check_conditions(writes, json!({"allowed":true})).await {
+                Ok(checked) => return Ok(checked),
                 Err(e) if !retry(&e) => return Err(e),
                 Err(_) => {}
             }
         }
-        Ok(denied("QUOTA_ADMISSION_CHANGED"))
+        Ok(CheckedAdmission::denied("QUOTA_ADMISSION_CHANGED"))
     }
     pub async fn check_current_admission(&self, input: &Value) -> Result<Value> {
+        Ok(self.capture_current_admission(input).await?.decision)
+    }
+
+    /// Check current admission and retain the exact successful attempt's
+    /// conditions for a subsequent atomic write. Keep all unrelated host
+    /// authorization, time limits and ownership checks in force.
+    pub async fn capture_current_admission(&self, input: &Value) -> Result<CheckedAdmission> {
         if !identifier(&input["idempotencyKey"]) || !identifier(&input["operation"]) {
             return Err(Error::invalid("A stable execution identity is required"));
         }
@@ -98,11 +172,11 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
         for _ in 0..5 {
             let c = self.control(creator).await?;
             if pinned(c.as_ref()) {
-                return Ok(denied("QUOTA_CREATOR_REMOVAL_PINNED"));
+                return Ok(CheckedAdmission::denied("QUOTA_CREATOR_REMOVAL_PINNED"));
             }
             let p = self.policy(creator, None).await?;
             if p["admissionAllowed"] != true || !contains(&p["deliveryPeriod"], &self.now()?) {
-                return Ok(denied(
+                return Ok(CheckedAdmission::denied(
                     p["reasonCode"].as_str().unwrap_or("QUOTA_ADMISSION_DENIED"),
                 ));
             }
@@ -111,7 +185,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             let Some(r) =
                 r.filter(|r| r["operation"] == input["operation"] && r["state"] == "RESERVED")
             else {
-                return Ok(denied("QUOTA_RESERVATION_UNAVAILABLE"));
+                return Ok(CheckedAdmission::denied("QUOTA_RESERVATION_UNAVAILABLE"));
             };
             let expected = truthy_field(&p, "capacityBaselineHashes").map(|b| {
                 let mut e = json!({"storage":b["storage"]});
@@ -135,13 +209,15 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                 && !same(&r["period"], &p["deliveryPeriod"])
                 && !same(&r["period"], &p["deliveryBudget"]["priorPeriod"])
             {
-                return Ok(denied("DELIVERY_RESERVATION_PERIOD_ENDED"));
+                return Ok(CheckedAdmission::denied(
+                    "DELIVERY_RESERVATION_PERIOD_ENDED",
+                ));
             }
             if count(&r["amounts"], "storage")? > 0
                 && count(&storage, "usedBytes")? + count(&storage, "reservedBytes")?
                     > count(&p, "storageLimitBytes")?
             {
-                return Ok(denied("STORAGE_QUOTA_EXCEEDED"));
+                return Ok(CheckedAdmission::denied("STORAGE_QUOTA_EXCEEDED"));
             }
             let active =
                 if !truthy(&p["deliveryBudget"]) || same(&r["period"], &p["deliveryPeriod"]) {
@@ -159,7 +235,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
             }
             let (used, reserved, prior) = self.delivery_budget(creator, &p, &active).await?;
             if delivery_amount > 0 && used + reserved > count(&p, "deliveryLimitBytes")? {
-                return Ok(denied("DELIVERY_QUOTA_EXCEEDED"));
+                return Ok(CheckedAdmission::denied("DELIVERY_QUOTA_EXCEEDED"));
             }
             let mut conditions = vec![self.control_condition(creator, c.as_ref())];
             for v in [&r, &storage, &delivery] {
@@ -183,7 +259,7 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                 let lots = self.credits.ledger().lots(scope).await?;
                 let now = self.now()?;
                 let Some(f) = f.filter(|f| f["state"] == "RESERVED") else {
-                    return Ok(denied("QUOTA_RESERVATION_UNAVAILABLE"));
+                    return Ok(CheckedAdmission::denied("QUOTA_RESERVATION_UNAVAILABLE"));
                 };
                 for a in f["allocations"].as_array().unwrap() {
                     let lot = lots.iter().find(|l| l["lotId"] == a["lotId"]);
@@ -193,18 +269,18 @@ impl<C: CreditPolicy, P: Policy, N: Fn() -> String> Quota<C, P, N> {
                             && l["grantedAt"].as_str() <= now.as_str()
                             && l["reservedQuantity"].as_f64() >= a["quantity"].as_f64()
                     }) else {
-                        return Ok(denied("PROCESSING_CREDITS_UNAVAILABLE"));
+                        return Ok(CheckedAdmission::denied("PROCESSING_CREDITS_UNAVAILABLE"));
                     };
                     conditions.push(json!({"ConditionCheck":{"TableName":self.credits_table,"Key":{"PK":scope_key(scope)?,"SK":format!("LOT#{}",l["lotId"].as_str().unwrap())},"ConditionExpression":"#version = :version","ExpressionAttributeNames":{"#version":"version"},"ExpressionAttributeValues":{":version":l["version"]}}}));
                 }
             }
             conditions.extend(self.guards(&p["guards"])?);
-            match self.execute(conditions).await {
-                Ok(()) => return Ok(allowed(key)),
+            match self.check_conditions(conditions, allowed(key)).await {
+                Ok(checked) => return Ok(checked),
                 Err(e) if !retry(&e) => return Err(e),
                 Err(_) => {}
             }
         }
-        Ok(denied("QUOTA_ADMISSION_CHANGED"))
+        Ok(CheckedAdmission::denied("QUOTA_ADMISSION_CHANGED"))
     }
 }
