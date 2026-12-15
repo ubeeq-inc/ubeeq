@@ -12,6 +12,13 @@ on:
       - packages/core/src/content-slugs.ts
       - packages/core/src/profile-content.ts
       - scripts/verify-profile-content-rust-parity.mjs
+      - packages/runtime/src/creator-intake.ts
+      - packages/runtime/src/creator-collections.ts
+      - packages/runtime/src/retained-repository-store.ts
+      - packages/runtime/src/retained-value-codec.ts
+      - adapters/local/src/index.ts
+      - packages/runtime/test/creator-intake.test.mjs
+      - scripts/verify-creator-intake-rust-parity.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -32,6 +39,13 @@ on:
       - packages/core/src/content-slugs.ts
       - packages/core/src/profile-content.ts
       - scripts/verify-profile-content-rust-parity.mjs
+      - packages/runtime/src/creator-intake.ts
+      - packages/runtime/src/creator-collections.ts
+      - packages/runtime/src/retained-repository-store.ts
+      - packages/runtime/src/retained-value-codec.ts
+      - adapters/local/src/index.ts
+      - packages/runtime/test/creator-intake.test.mjs
+      - scripts/verify-creator-intake-rust-parity.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -98,6 +112,17 @@ jobs:
           cargo test --locked --offline --manifest-path "$manifest"
           cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
           node scripts/verify-profile-content-rust-parity.mjs
+      - name: Compare runtime Creator registration and durable receipts
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          manifest=rust/packages/creator-intake/Cargo.toml
+          cargo fetch --locked --manifest-path "$manifest"
+          cargo fmt --check --manifest-path "$manifest"
+          cargo test --locked --offline --manifest-path "$manifest"
+          cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
+          node --test packages/runtime/test/creator-intake.test.mjs
+          node scripts/verify-creator-intake-rust-parity.mjs
       - run: cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-identity/Cargo.toml
       - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-identity/Cargo.toml
       - run: cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-identity/Cargo.toml
