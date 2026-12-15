@@ -20,6 +20,13 @@ source and appends its system audit in the same transaction. A failed purge uses
 a fixed retry message. A successful attempt also schedules a later inspection
 because an already issued capability may complete late.
 
+Use `Session::retain` or `Session::close_with` to derive a physical write.
+Commit its journal value and pending settlement record together, preserving
+the assigned data home. Existing records must match the derived intent.
+A host can use `Session::durable_intent` to check that record and mark it
+acknowledged only after its own ledger confirms the same operation. Retaining
+a physical receipt does not make the source ready for publication.
+
 The host must enforce the following invariants.
 
 * Bind each read and conditional write to the same instance, tenant, Creator,

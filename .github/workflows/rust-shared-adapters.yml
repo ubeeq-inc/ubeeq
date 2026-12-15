@@ -204,6 +204,10 @@ jobs:
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/storage/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/source-uploads/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
+          cargo +1.100.0 test --locked --offline --features originals --manifest-path rust/adapters/aws-storage/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --features originals --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
+      - name: Compare exact-version removal and permanent fences through both SDKs
+        run: node adapters/aws/scripts/verify-original-removal-rust.mjs
       - name: Compare original upload recovery, cleanup and audit decisions
         run: node scripts/verify-source-upload-maintenance-rust.mjs
       - name: Compare the actual Node and Rust S3 lifecycle

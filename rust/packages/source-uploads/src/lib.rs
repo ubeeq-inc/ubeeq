@@ -6,12 +6,14 @@ pub use lifecycle::{Originals, Recovery, Seal, UploadStore, purge_cancelled, rec
 mod journal;
 mod removal;
 mod repair;
+mod settlement;
 pub use cleanup::{
     Cleanup, CleanupStore, RETRY_MESSAGE, cleanup_due, cleanup_jobs, cleanup_records, run_cleanup,
 };
 pub use journal::{Phase, Session};
 pub use removal::{Absence, Removal};
 pub use repair::{Repair, RepairPage, RepairStore, repair_page, repair_turn};
+pub use settlement::{PhysicalWrite, Settlement};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

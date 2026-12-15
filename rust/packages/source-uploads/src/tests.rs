@@ -630,3 +630,68 @@ fn a_storage_grant_cannot_cross_tenants_with_the_same_object_key() {
         assert_eq!(target.verify_scope(other), Err(Error::Scope));
     }
 }
+
+#[test]
+fn settlement_cannot_be_acknowledged_under_another_home_or_fact() {
+    for is_close in [false, true] {
+        let mut row = journal("file", "closing");
+        row["dataHomeAssignedAt"] = json!(iso(0).unwrap());
+        row["routingRevision"] = json!(2);
+        let session = Session::read(scope(), &row).unwrap();
+        let seal = json!({"proofId":"physical-seal","closedAt":iso(16).unwrap(),"state":"sealed"});
+        let object = receipt(&session.value()["object"]);
+        let write = if is_close {
+            session.close_with(&seal)
+        } else {
+            session.retain(&object)
+        }
+        .unwrap();
+        let intent = write.intent();
+        let mut actual = intent.pending().clone();
+        assert!(intent.acknowledged(&actual).is_err());
+        actual["revision"] = json!(1);
+        assert_eq!(intent.acknowledged(&actual), Ok(false));
+        actual["value"] = intent.acknowledged_value(&actual).unwrap();
+        assert_eq!(intent.acknowledged(&actual), Ok(true));
+        for bad in [
+            "homeCellId",
+            "instanceId",
+            "scopeId",
+            "id",
+            "key",
+            "dataHomeRegion",
+            "dataHomeAssignedAt",
+            "routingRevision",
+            "namespace",
+        ] {
+            let mut other = actual.clone();
+            other[bad] = json!("different");
+            assert_eq!(intent.acknowledged(&other), Err(Error::Conflict));
+        }
+        for field in ["input", "fingerprint", "state"] {
+            let mut other = actual.clone();
+            other["value"][field] = json!("other");
+            assert_eq!(intent.acknowledged(&other), Err(Error::Conflict));
+        }
+        let mut next = row.clone();
+        next["value"] = write.journal().clone();
+        let committed = Session::read(scope(), &next).unwrap();
+        assert_eq!(
+            committed.durable_intent().unwrap().pending(),
+            intent.pending()
+        );
+        assert_eq!(committed.retain(&object).is_ok(), !is_close);
+        assert_eq!(committed.close_with(&seal).is_ok(), is_close);
+        next["value"][if is_close {
+            "closureIntentId"
+        } else {
+            "usageIntentId"
+        }] = json!("foreign");
+        assert!(
+            Session::read(scope(), &next)
+                .unwrap()
+                .durable_intent()
+                .is_err()
+        );
+    }
+}
