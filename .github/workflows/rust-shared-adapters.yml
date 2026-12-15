@@ -9,6 +9,10 @@ on:
       - adapters/aws/**
       - packages/storage/**
       - scripts/verify-upload-content-*.mjs
+      - scripts/verify-source-upload-maintenance-rust.mjs
+      - packages/runtime/src/source-file-uploads.ts
+      - packages/runtime/src/retained-source-files.ts
+      - packages/runtime/src/owned-object-writes.ts
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -26,6 +30,10 @@ on:
       - adapters/aws/**
       - packages/storage/**
       - scripts/verify-upload-content-*.mjs
+      - scripts/verify-source-upload-maintenance-rust.mjs
+      - packages/runtime/src/source-file-uploads.ts
+      - packages/runtime/src/retained-source-files.ts
+      - packages/runtime/src/owned-object-writes.ts
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -183,15 +191,21 @@ jobs:
       - name: Fetch locked storage dependencies
         run: |
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/storage/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/source-uploads/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
       - name: Test actual storage mechanisms and signing
         run: |
           cargo +1.100.0 fmt --check --manifest-path rust/packages/storage/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/source-uploads/Cargo.toml
           cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 test --locked --offline --manifest-path rust/packages/storage/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/source-uploads/Cargo.toml
           cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/storage/Cargo.toml -- -D warnings
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/source-uploads/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
+      - name: Compare original upload recovery, cleanup and audit decisions
+        run: node scripts/verify-source-upload-maintenance-rust.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:
