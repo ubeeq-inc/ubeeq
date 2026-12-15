@@ -695,3 +695,187 @@ fn settlement_cannot_be_acknowledged_under_another_home_or_fact() {
         );
     }
 }
+
+mod finalization_contract {
+    use super::*;
+    use crate::finalization::*;
+    struct Fixture {
+        revoked: Cell<bool>,
+        fault: &'static str,
+        checks: Cell<u32>,
+        calls: Cell<u32>,
+        writes: Cell<u32>,
+    }
+    fn observed(file: Value, guard: u32) -> Observation<u32> {
+        let creator = json!({"id":"creator","instanceId":"instance","homeCellId":"cell","dataHomeRegion":"region",
+            "dataHomeAssignedAt":iso(0).unwrap(),"routingRevision":1,"subjectId":"creator-user"});
+        let access = json!({"actorUserId":"creator-user","isAdmin":false,"expectedOwner":creator,"expectedRole":null,"expectedMember":null});
+        Observation {
+            creator,
+            file,
+            access,
+            guard,
+            grant: Grant::Reserved,
+        }
+    }
+    impl Host for Fixture {
+        type Guard = u32;
+        async fn observe(&self, s: &Session<'_>) -> Result<Option<Observation<u32>>> {
+            let n = self.checks.get() + 1;
+            self.checks.set(n);
+            if self.revoked.get() {
+                return Ok(None);
+            }
+            let mut file = source("file");
+            if !(n == 2 && self.fault == "cancel") {
+                file.as_object_mut().unwrap().remove("cancellation");
+                file["uploadState"] = json!("pending");
+            }
+            file["metadata"] = json!({"prior":"kept"});
+            let mut o = observed(file, n);
+            match self.fault {
+                "bad-admin" => {
+                    o.access = json!({"actorUserId":"creator-user","isAdmin":true,
+                    "expectedRole":{"userId":"creator-user","role":"reader","revision":1,
+                        "updatedAt":iso(0).unwrap(),"updatedByUserId":"test"}})
+                }
+                "inactive" => {
+                    o.access = json!({"actorUserId":"creator-user","isAdmin":false,
+                    "expectedMember":{"role":"editor","active":false,"userId":"creator-user","creatorId":"creator"}})
+                }
+                "wrong-tenant" => o.file["tenantId"] = json!("other"),
+                "unrelated" => o.file["storageKey"] = json!("other"),
+                _ => {}
+            }
+            if n == 2 {
+                let mut settled = s.durable_intent()?.pending().clone();
+                settled["value"]["state"] = json!("settled");
+                settled["revision"] = json!(2);
+                match self.fault {
+                    "foreign" => o.creator["homeCellId"] = json!("away"),
+                    "actor" => o.access["actorUserId"] = json!("another"),
+                    "edit" => o.file["revision"] = json!(3),
+                    "pending" => settled["value"]["state"] = json!("pending"),
+                    "tamper" => settled["value"]["input"]["storageBytesDelta"] = json!(6),
+                    _ => {}
+                }
+                o.grant = Grant::SettledUnderCurrentPolicy(settled);
+            }
+            Ok(Some(o))
+        }
+        async fn prepare(&self, s: &Session<'_>, _: &Value) -> Result<Value> {
+            assert_eq!(self.checks.get(), 1);
+            self.calls.set(self.calls.get() + 1);
+            if self.fault == "revoke" {
+                self.revoked.set(true);
+            }
+            let mut p = json!({"sizeBytes":5,"checksumSha256":s.value()["object"]["checksum"],"metadata":{"prior":"kept","verified":true}});
+            match self.fault {
+                "loss" => p["metadata"] = json!({}),
+                "nested" => p["metadata"]["bad"] = json!([]),
+                "unknown" => p["url"] = json!("unexpected"),
+                "wrong" => p["checksumSha256"] = json!(digest(b"other")),
+                _ => {}
+            }
+            Ok(p)
+        }
+        async fn accept(&self, _: &Session<'_>, guard: u32, change: &Ready) -> Result<()> {
+            assert_eq!(guard, 2);
+            assert_eq!(change.file()["metadata"]["prior"], "kept");
+            assert_eq!(change.file()["revision"], 3);
+            assert_eq!(change.audit()["actorRole"], "creator");
+            assert_eq!(change.journal()["phase"], "completed");
+            self.writes.set(self.writes.get() + 1);
+            if self.fault == "lost" {
+                Err(Error::Uncertain)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn untrusted_or_already_finished_inputs_never_start_byte_io() {
+        for fault in [
+            "bad-admin",
+            "inactive",
+            "wrong-tenant",
+            "unrelated",
+            "completed",
+            "issued",
+            "revoked",
+        ] {
+            let phase = match fault {
+                "completed" | "issued" => fault,
+                _ => "retained",
+            };
+            let mut row = journal("file", "issued");
+            row["dataHomeAssignedAt"] = json!(iso(0).unwrap());
+            row["routingRevision"] = json!(1);
+            if phase != "issued" {
+                let write = Session::read(scope(), &row)
+                    .unwrap()
+                    .retain(&receipt(&row["value"]["object"]))
+                    .unwrap();
+                row["value"] = write.journal().clone();
+                row["value"]["phase"] = json!(phase);
+            }
+            let host = Fixture {
+                fault,
+                revoked: Cell::new(fault == "revoked"),
+                checks: Cell::new(0),
+                calls: Cell::new(0),
+                writes: Cell::new(0),
+            };
+            let s = Session::read(scope(), &row).unwrap();
+            let result = finalize(&host, &s, || 120).await;
+            match fault {
+                "completed" => assert_eq!(result, Ok(Outcome::Completed)),
+                "inactive" | "revoked" => assert_eq!(result, Ok(Outcome::Retained)),
+                "unrelated" | "issued" => assert_eq!(result, Err(Error::Conflict), "{fault}"),
+                _ => assert_eq!(result, Err(Error::Scope), "{fault}"),
+            }
+            assert_eq!(host.checks.get(), u32::from(phase == "retained"));
+            assert_eq!(host.calls.get(), 0);
+            assert_eq!(host.writes.get(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn acceptance_rechecks_access_and_facts_after_preparation() {
+        let mut row = journal("file", "issued");
+        row["dataHomeAssignedAt"] = json!(iso(0).unwrap());
+        row["routingRevision"] = json!(1);
+        let physical = Session::read(scope(), &row)
+            .unwrap()
+            .retain(&receipt(&row["value"]["object"]))
+            .unwrap();
+        row["value"] = physical.journal().clone();
+        let s = Session::read(scope(), &row).unwrap();
+        for fault in [
+            "normal", "revoke", "actor", "cancel", "edit", "foreign", "pending", "tamper", "loss",
+            "nested", "wrong", "unknown", "lost",
+        ] {
+            let host = Fixture {
+                fault,
+                revoked: Cell::new(false),
+                checks: Cell::new(0),
+                calls: Cell::new(0),
+                writes: Cell::new(0),
+            };
+            let result = finalize(&host, &s, || 120).await;
+            match fault {
+                "normal" => assert_eq!(result, Ok(Outcome::Activated)),
+                "revoke" | "cancel" => assert_eq!(result, Ok(Outcome::Retained)),
+                "lost" => assert_eq!(result, Err(Error::Uncertain)),
+                _ => assert!(result.is_err(), "{fault}"),
+            }
+            assert_eq!(
+                host.writes.get(),
+                u32::from(matches!(fault, "normal" | "lost"))
+            );
+            assert_eq!(host.calls.get(), 1);
+            assert_eq!(s.phase(), Phase::Retained);
+        }
+    }
+}
