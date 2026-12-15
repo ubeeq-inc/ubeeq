@@ -8,10 +8,15 @@ use ubeeq_source_uploads::{
     admission::{self, Actor, Change, Current, Decision, Failure, Host},
 };
 
+#[path = "upload-admission/completion_fixture.rs"]
+mod completion_fixture;
+
 struct Fixture<'a> {
     input: &'a Value,
     file: RefCell<Value>,
     row: RefCell<Option<Value>>,
+    intent: RefCell<Value>,
+    reads: Cell<u64>,
     at: Cell<usize>,
     guard: Cell<u64>,
     revoked: Cell<bool>,
@@ -40,7 +45,11 @@ impl Fixture<'_> {
             file_id: self.input["file"]["fileId"].as_str().unwrap(),
         };
         let clock = || step["now"].as_i64().unwrap();
-        let response = if step["action"] == "cancel" {
+        let response = if step["action"] == "complete" {
+            ubeeq_source_uploads::completion::complete(self, actor, step["currentPolicy"] == true)
+                .await
+                .map(admission::Outcome::into_value)
+        } else if step["action"] == "cancel" {
             admission::cancel(self, actor, step["revision"].as_u64().unwrap(), clock)
                 .await
                 .map(admission::Outcome::into_value)
@@ -166,7 +175,15 @@ impl UploadStore for Fixture<'_> {
     }
     async fn complete(&self, s: &Session<'_>, object: &Value) -> Result<()> {
         let write = s.retain(object)?;
-        self.replace_value(write.journal());
+        if self.intent.borrow().is_null() {
+            let mut pending = write.intent().pending().clone();
+            pending["revision"] = json!(1);
+            self.intent.replace(pending);
+        }
+        write.intent().acknowledged(&self.intent.borrow())?;
+        if write.journal() != s.value() {
+            self.replace_value(write.journal());
+        }
         Ok(())
     }
     async fn closed(&self, s: &Session<'_>, seal: &Value) -> Result<()> {
@@ -179,6 +196,11 @@ impl UploadStore for Fixture<'_> {
         if self.step()["pending"] == true {
             return Err(Error::AccountingPending);
         }
+        if !self.intent.borrow().is_null() {
+            let mut i = self.intent.borrow().clone();
+            i["value"] = s.durable_intent()?.acknowledged_value(&i)?;
+            self.intent.replace(i);
+        }
         Ok(())
     }
     async fn settle_removal(&self, _: &Session<'_>, _: &Value) -> Result<()> {
@@ -186,8 +208,14 @@ impl UploadStore for Fixture<'_> {
     }
 }
 impl Originals for Fixture<'_> {
-    async fn recover_completion(&self, _: &Session<'_>) -> Result<Option<Value>> {
-        unreachable!()
+    async fn recover_completion(&self, s: &Session<'_>) -> Result<Option<Value>> {
+        self.record("recover", &completion_fixture::request(s));
+        let step = self.step();
+        let after_submit = self.calls.borrow().iter().any(|r| r[0] == "complete");
+        Ok(
+            (step["existing"] == true || (after_submit && step["absent"] != true))
+                .then(|| step["physical"].clone()),
+        )
     }
     async fn seal(&self, s: &Session<'_>) -> Result<Seal> {
         self.record("seal",&json!({"uploadId":s.value()["provider"]["uploadId"],"cellId":s.scope().cell,"creatorId":s.scope().creator}));
@@ -220,6 +248,8 @@ async fn main() -> io::Result<()> {
         };
         let fixture = Fixture {
             input: case,
+            reads: Cell::default(),
+            intent: RefCell::new(case["intent"].clone()),
             at: Cell::default(),
             file: RefCell::new(case["file"].clone()),
             row: RefCell::new(case.get("row").cloned()),
@@ -232,6 +262,7 @@ async fn main() -> io::Result<()> {
         let mut steps = vec![];
         for (i, step) in case["steps"].as_array().unwrap().iter().enumerate() {
             fixture.at.set(i);
+            fixture.reads.set(0);
             fixture.revoked.set(false);
             fixture
                 .conflicts

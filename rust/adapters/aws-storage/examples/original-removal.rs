@@ -82,6 +82,39 @@ impl Originals for Fixture<'_> {
     }
 }
 
+// Exercise the private command binding without ever returning a provider
+// URL, signed request, authorization header or raw SDK diagnostics.
+async fn command(storage: &OriginalStorage<'_>, scope: Scope<'_>, input: &Value) -> Result<Value> {
+    let at = time::OffsetDateTime::from_unix_timestamp(1_699_999_900)
+        .map_err(|_| Error::InvalidRecord)?;
+    let upload = storage.issue("file", &input["request"], at).await?;
+    let part = &upload["parts"][0];
+    let url = part["url"].as_str().ok_or(Error::InvalidRecord)?;
+    if !url.starts_with("http://127.0.0.1:")
+        || !url.contains("X-Amz-Expires=700")
+        || !url.contains("X-Amz-Signature=")
+        || part["headers"]["if-none-match"] != "*"
+        || part["headers"]["x-amz-meta-scope"] != "private"
+        || part["headers"]["x-amz-checksum-sha256"].as_str().is_none()
+    {
+        return Err(Error::Conflict);
+    }
+    let mut journal = input["journal"].clone();
+    journal["value"]["provider"] = upload;
+    let issuing = Session::read(scope, &journal)?;
+    let completed = storage.finish_provider(&issuing).await?;
+    let write = issuing.retain(&completed)?;
+    journal["value"] = write.journal().clone();
+    journal["value"]["phase"] = json!("completed");
+    if input["otherVersion"] == true {
+        journal["value"]["completedObject"]["versionId"] = json!("other");
+    }
+    storage
+        .read_version(&Session::read(scope, &journal)?)
+        .await?
+        .ok_or(Error::Conflict)
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut input = String::new();
@@ -129,6 +162,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }),
     )
     .map_err(|_| "storage")?;
+    if c["mode"] == "command" {
+        let result = command(&storage, scope, &c).await;
+        println!("{}", json!({"ok":result.is_ok(),"receipt":result.ok()}));
+        return Ok(());
+    }
     let host = Fixture {
         storage,
         row: RefCell::new(c["journal"].clone()),

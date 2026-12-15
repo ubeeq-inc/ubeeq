@@ -457,3 +457,107 @@ console.log(
   cases.length +
     " S3 removal traces matched both SDKs. Seven additional Rust scope and recovery cases passed.",
 );
+
+// Use the real offline SDK signer, followed only by loopback HEAD requests.
+// A matching checksum on another version cannot establish the saved receipt.
+const commands = [
+  "issued",
+  "missing",
+  "otherVersion",
+  "wrongPrefix",
+  "wrongTenant",
+  "foreignFile",
+  "algorithm",
+  "wrongBucket",
+  "public",
+  "expired",
+  "tooLong",
+  "oneMillisecond",
+  "extraVersion",
+  "uppercase",
+  "control",
+  "empty",
+  "journal",
+];
+for (const name of commands) {
+  const f = wire(name === "missing" ? "recover-missing" : "recover-present");
+  await new Promise((resolve, reject) =>
+    f.server.once("error", reject).listen(0, "127.0.0.1", resolve),
+  );
+  try {
+    const input = fixture("recover-present");
+    const request = {
+      object: structuredClone(object),
+      expiresAt,
+      checksumAlgorithm: "sha256",
+      idempotencyKey: input.journal.id,
+    };
+    switch (name) {
+      case "otherVersion":
+      case "wrongPrefix":
+      case "wrongTenant":
+        input[name] = true;
+        break;
+      case "foreignFile":
+        request.object.key += "-other";
+        break;
+      case "algorithm":
+        request.checksumAlgorithm = "md5";
+        break;
+      case "wrongBucket":
+        request.object.bucket = "other";
+        break;
+      case "public":
+        request.object.scope = "public";
+        break;
+      case "expired":
+        request.expiresAt = new Date(1699999900000).toISOString();
+        break;
+      case "tooLong":
+        request.expiresAt = new Date(1699999900000 + 900001).toISOString();
+        break;
+      case "oneMillisecond":
+        request.expiresAt = new Date(1699999900001).toISOString();
+        break;
+      case "extraVersion":
+        request.object.versionId = "forged";
+        break;
+      case "uppercase":
+        request.object.checksum = "A".repeat(64);
+        break;
+      case "control":
+        request.object.contentType = "text/plain\n";
+        break;
+      case "empty":
+        request.object.byteLength = 0;
+        break;
+      case "journal":
+        request.idempotencyKey += "0";
+        break;
+    }
+    const result = await rust(f.server.address().port, {
+      ...input,
+      mode: "command",
+      request,
+    });
+    assert.deepEqual(f.violations, [], name);
+    assert.equal(result.ok, name === "issued", name);
+    assert.deepEqual(result.receipt, name === "issued" ? receipt : null, name);
+    const reads =
+      name === "missing"
+        ? 1
+        : ["issued", "otherVersion"].includes(name)
+          ? 2
+          : 0;
+    assert.deepEqual(
+      f.calls,
+      Array.from({ length: reads }, () => ["HEAD", null]),
+      name,
+    );
+  } finally {
+    await new Promise((resolve) => f.server.close(resolve));
+  }
+}
+console.log(
+  commands.length + " local capability and completion checks passed.",
+);
