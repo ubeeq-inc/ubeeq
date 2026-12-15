@@ -1,0 +1,55 @@
+name: Announcement template parity
+
+on:
+  pull_request:
+    paths:
+      - rust/packages/announcement-templates/**
+      - packages/core/src/**announcement*.ts
+      - packages/core/src/collection-release-readiness.ts
+      - packages/core/src/index.ts
+      - scripts/verify-announcement-template-rust-parity.mjs
+      - .github/workflows/rust-announcement-templates.yml
+      - package-lock.json
+  push:
+    branches: [main]
+    paths:
+      - rust/packages/announcement-templates/**
+      - packages/core/src/**announcement*.ts
+      - packages/core/src/collection-release-readiness.ts
+      - packages/core/src/index.ts
+      - scripts/verify-announcement-template-rust-parity.mjs
+      - .github/workflows/rust-announcement-templates.yml
+      - package-lock.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: announcement-templates-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  template-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.0
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - run: npm ci --workspace @ubeeq/core --include-workspace-root
+      - run: npm run build --workspace @ubeeq/core
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Validate the renderer
+        working-directory: rust/packages/announcement-templates
+        run: |
+          cargo fetch --locked
+          cargo fmt --check
+          cargo clippy --locked --offline --all-targets -- -D warnings
+          cargo test --locked --offline
+      - run: node scripts/verify-announcement-template-rust-parity.mjs
