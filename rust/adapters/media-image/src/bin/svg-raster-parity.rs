@@ -62,7 +62,45 @@ fn main() -> Result<(), Error> {
                 max_output_pixels: c["maxOutputPixels"].as_u64().unwrap_or(40_000_000),
                 max_output_bytes: c["maxOutputBytes"].as_u64().unwrap_or(50 * 1024 * 1024) as usize,
             };
-            let output = if c.get("bytes").is_some() && c["format"] == "webp" {
+            if let Some(max) = c.get("maxPages") {
+                use ubeeq_media_image::vips::rendition::verify_pages;
+                let bytes = serde_json::from_value::<Vec<u8>>(c["bytes"].clone())?.into();
+                let info = verify_pages(
+                    &vips,
+                    bytes,
+                    limits,
+                    max.as_u64().ok_or("Expected a page limit")?.try_into()?,
+                )?;
+                return Ok(
+                    json!({"id":c["id"],"ok":true,"width":info.width,"height":info.height,"pages":info.pages,"pixels":info.pixels()?}),
+                );
+            }
+            let output = if c["fit"] == "exact" {
+                use ubeeq_media_image::vips::rendition::{self, Encoding, Options};
+                let source: std::sync::Arc<[u8]> =
+                    serde_json::from_value::<Vec<u8>>(c["bytes"].clone())?.into();
+                let encoding = match c["format"].as_str() {
+                    Some("webp") => Encoding::Webp {
+                        quality: c["quality"].as_u64().unwrap_or(85).try_into()?,
+                    },
+                    Some("png") => Encoding::Png {
+                        compression: c["compressionLevel"].as_u64().unwrap_or(9).try_into()?,
+                    },
+                    _ => return Err("Expected explicit encoding".into()),
+                };
+                let overlay = c
+                    .get("overlay")
+                    .map(|v| serde_json::from_value::<Vec<u8>>(v.clone()))
+                    .transpose()?
+                    .map(Into::into);
+                let options = Options {
+                    width: c["width"].as_u64().ok_or("Expected width")?.try_into()?,
+                    height: c["height"].as_u64().ok_or("Expected height")?.try_into()?,
+                    encoding,
+                };
+                rendition::verify_still(&vips, source.clone(), limits)?;
+                rendition::render(&vips, source, overlay, options, limits)?
+            } else if c.get("bytes").is_some() && c["format"] == "webp" {
                 ubeeq_media_image::vips::preparation::prepare_webp(
                     &vips,
                     serde_json::from_value(c["bytes"].clone())?,

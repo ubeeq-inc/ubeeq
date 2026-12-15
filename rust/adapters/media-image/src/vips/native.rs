@@ -330,6 +330,7 @@ impl Drop for Image {
 #[derive(Clone, Copy)]
 pub(super) enum Preload {
     None,
+    Pages(i32),
     Jpeg(i32),
     Scale(f64),
     Svg { density: f64, scale: f64 },
@@ -367,6 +368,18 @@ impl Vips {
         } else {
             unsafe {
                 match preload {
+                    Preload::Pages(count) => (self.0.new_buffer)(
+                        source.as_ptr().cast(),
+                        source.len(),
+                        c"".as_ptr(),
+                        c"access".as_ptr(),
+                        1 as c_int,
+                        c"fail_on".as_ptr(),
+                        fail_on,
+                        c"n".as_ptr(),
+                        count as c_int,
+                        ptr::null::<c_char>(),
+                    ),
                     Preload::None => (self.0.new_buffer)(
                         source.as_ptr().cast(),
                         source.len(),
@@ -787,6 +800,14 @@ impl Image {
         self.png_compressed(maximum, 6)
     }
     pub(super) fn png_compressed(&self, maximum: usize, level: u8) -> Result<Vec<u8>, Error> {
+        self.png_filtered(maximum, level, false)
+    }
+    pub(super) fn png_filtered(
+        &self,
+        maximum: usize,
+        level: u8,
+        adaptive: bool,
+    ) -> Result<Vec<u8>, Error> {
         let mut buffer = ptr::null_mut();
         let mut length = 0;
         let status = unsafe {
@@ -801,7 +822,8 @@ impl Image {
                 c"compression".as_ptr(),
                 level as c_int,
                 c"filter".as_ptr(),
-                8 as c_int,
+                // libpng NONE, or ALL_FILTERS for adaptive scanline selection.
+                if adaptive { 0xf8 as c_int } else { 8 as c_int },
                 c"palette".as_ptr(),
                 0 as c_int,
                 c"bitdepth".as_ptr(),
@@ -935,6 +957,19 @@ impl Image {
     fn has_field(&self, key: &CStr) -> bool {
         unsafe { (self.api.field_type)(self.raw(), key.as_ptr()) != 0 }
     }
+    pub(super) fn pages(&self) -> Result<u32, Error> {
+        if !self.has_field(c"n-pages") {
+            return Ok(1);
+        }
+        let mut out = 0;
+        self.api
+            .check(unsafe { (self.api.field)(self.raw(), c"n-pages".as_ptr(), &mut out) })?;
+        if out < 1 {
+            return Err("Invalid image page count".into());
+        }
+        Ok(out as u32)
+    }
+
     pub(super) fn orientation(&self) -> Result<i32, Error> {
         if !self.has_field(c"orientation") {
             return Ok(1);
