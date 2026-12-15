@@ -1,0 +1,17 @@
+[package]
+name = "ubeeq-source-uploads"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+icu_collator = "=2.4.1"
+icu_locale_core = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+time = { version = "0.3", features = ["parsing"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
