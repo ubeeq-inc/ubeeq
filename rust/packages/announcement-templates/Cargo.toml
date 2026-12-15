@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-announcement-templates"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+ryu-js = "1"
+regex = "1"
+url = "2"
+percent-encoding = "2"
