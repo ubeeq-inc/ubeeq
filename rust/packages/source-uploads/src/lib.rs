@@ -1,5 +1,6 @@
-//! Recovery of retained source uploads with durable, scoped host adapters.
+//! Admission and recovery of retained source uploads with durable, scoped host adapters.
 //! Provider capabilities and private object receipts never become job output.
+pub mod admission;
 mod cleanup;
 pub mod finalization;
 mod lifecycle;
