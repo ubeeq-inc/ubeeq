@@ -10101,3 +10101,588 @@ fn reg_26_redaction_r14_v1_chain_surrogate_cross_nl_opp_sq_u0022_key_opener_and_
         }
     }
 }
+
+#[test]
+fn reg_27_redaction_r15_clusters_abc_witnesses_fuzz_replays_and_scaling() {
+    use serde_json::Value;
+    use std::time::{Duration, Instant};
+
+    let check_case = |id: &str,
+                      input: &str,
+                      is_json: bool,
+                      min_depth_json: usize,
+                      leaked: &[&str],
+                      preserved: &[&str]| {
+        let out = redact_sensitive_text(input);
+        for &l in leaked {
+            assert!(!out.contains(l), "reg_27 {id}: leaked {l:?} in {out:?}");
+        }
+        for &p in preserved {
+            assert!(
+                out.contains(p),
+                "reg_27 {id}: failed to preserve {p:?} in {out:?}"
+            );
+        }
+        let out2 = redact_sensitive_text(&out);
+        assert_eq!(
+            out2, out,
+            "reg_27 {id}: not idempotent!\nin={input:?}\nout={out:?}\nout2={out2:?}"
+        );
+        if is_json {
+            let mut parsed: Value = serde_json::from_str(&out)
+                .unwrap_or_else(|e| panic!("reg_27 {id}: invalid JSON: {e}\nout={out:?}"));
+            let round = serde_json::to_string(&parsed).unwrap();
+            assert_eq!(
+                redact_sensitive_text(&round),
+                round,
+                "reg_27 {id}: JSON roundtrip not idempotent"
+            );
+            for d in 1..min_depth_json {
+                let next_str = match &parsed {
+                    Value::Object(obj) => obj.values().find_map(|v| v.as_str().map(str::to_owned)),
+                    _ => None,
+                };
+                if let Some(inner) = next_str {
+                    parsed = serde_json::from_str::<Value>(&inner).unwrap_or_else(|e| {
+                        panic!("reg_27 {id}: invalid JSON at depth {d}: {e}\ninner={inner:?}")
+                    });
+                }
+            }
+        }
+    };
+
+    // Part A: All Iteration 15 minimal witnesses, verbatim fuzz captures & controls
+    type R27Case<'a> = (&'a str, &'a str, bool, usize, &'a [&'a str], &'a [&'a str]);
+    let cases: &[R27Case<'_>] = &[
+        // Auditor R15 (Cluster A: closing-quote SplitAt / v1.)
+        (
+            "MIN_8",
+            r#"{"b":"\\'v1.a.b.webhooksecret=Authorization:Bearer \\'x"}"#,
+            true,
+            1,
+            &["v1.a.b.webhooksecret"],
+            &["v1.[REDACTED]"],
+        ),
+        (
+            "MIN_8_DQ",
+            r#"{"b":"\"v1.a.b.webhooksecret=Authorization:Bearer \"x"}"#,
+            true,
+            1,
+            &["v1.a.b.webhooksecret"],
+            &["v1.[REDACTED]"],
+        ),
+        (
+            "MIN_8_SQ_WRAP",
+            r#"{'b': '\'v1.a.b.webhooksecret=Authorization:Bearer \'x'}"#,
+            false,
+            0,
+            &["v1.a.b.webhooksecret"],
+            &["v1.[REDACTED]"],
+        ),
+        (
+            "MIN_8_TOP",
+            r#""v1.a.b.webhooksecret=Authorization:Bearer "x"#,
+            false,
+            0,
+            &["v1.a.b.webhooksecret"],
+            &["v1.[REDACTED]"],
+        ),
+        (
+            "UNSEEN_R15_B_25K_ITER_10998",
+            "{\"a\":{\"b\":\"\\\\'Proxy-Authorization:v1.a.b.v1.a.b.c\\nwebhooksecret=Bearer v1.a.b.webhooksecret=Authorization:Bearer \\\\'don't=\\\\&][REDACTED]uBasic \"}}",
+            true,
+            2,
+            &["v1.a.b.webhooksecret", "v1.a.b.v1.a.b.c"],
+            &["[REDACTED]"],
+        ),
+        (
+            "MIN_3_CTRL",
+            r#"{"b":"\\'v1.a.b.webhooksecret=Authorization:Bearer \\'"}"#,
+            true,
+            1,
+            &["v1.a.b.webhooksecret"],
+            &["v1.[REDACTED]"],
+        ),
+        // Reviewer R15_1 (Cluster C opp-quote + Step 5, Cluster A Token \", Cluster B v1.'{Authorization)
+        (
+            "UNSEEN_R15_S0_ITER_10737",
+            "\rAPI-Key:\\u005c\\u000d\r\"=X-API-Key:Authorization:'\"\\\"}\\u000dwebhooksecret=\\u0022\\\r\\u0022",
+            false,
+            0,
+            &[],
+            &["[REDACTED]"],
+        ),
+        (
+            "UNSEEN_R15_S1_ITER_33966",
+            "{\"a\":\"{\\\"b\\\":\\\"{\\\\\\\"c\\\\\\\":\\\\\\\"v1.aaaa.bbbb.cccc\\\\\\\\tdon'tProxy-Authorization:u\\\\\\\\\\\\\\\\uD83D\\\\\\\\\\\\\\\\uDE80}\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"API-Key:\\\\\\\\\\\\\\\\u0027API-Key:X-Authorization=API-Key:Basic Token \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"API-Key:}\\\\\\\"}\\\"}\"}",
+            true,
+            3,
+            &["aaaa.bbbb.cccc"],
+            &["v1.[REDACTED]", "[REDACTED]"],
+        ),
+        (
+            "ADV_V1_SQ_BRACE_AUTH",
+            r#"{"msg":"\\\"v1.aaaa.bbbb.cccc'{Authorization: SECRET_V1B\\\""}"#,
+            true,
+            1,
+            &["SECRET_V1B", "aaaa.bbbb.cccc"],
+            &["v1.[REDACTED]"],
+        ),
+        // Reviewer R15_2 (Cluster B newlines/v1.+key_opener, Cluster A SplitAt+[REDACTED])
+        (
+            "CASE_C_CHAIN_4_JSON",
+            r#"{"msg":"accesstoken=X-Authorization:\n\"SECRET_CH4\""}"#,
+            true,
+            1,
+            &["SECRET_CH4"],
+            &["[REDACTED]"],
+        ),
+        (
+            "MIN_R15_S0_37814",
+            r#"{"msg":"\"[REDACTED]\":v1.a.b.c_\"[REDACTED]\":apikey=\\n"}"#,
+            true,
+            1,
+            &["a.b.c"],
+            &["v1.[REDACTED]"],
+        ),
+        (
+            "MIN_R15_S2_8692",
+            r#"{"msg":"\"[REDACTED]\":v1.a.b.v1.a.b.c\"[REDACTED]\":Proxy-Authorization=\\n"}"#,
+            true,
+            1,
+            &["a.b.c"],
+            &["v1.a.b.v1.[REDACTED]"],
+        ),
+        (
+            "MIN_R15_S3_12225",
+            r#"{"msg":"\"[REDACTED]\":v1.a.b.v1.a.b.c\"[REDACTED]\":X-API-Key:u\"{"}"#,
+            true,
+            1,
+            &["a.b.c"],
+            &["v1.a.b.v1.[REDACTED]"],
+        ),
+        (
+            "MIN_R15_S4_32077",
+            r#"{"msg":"\"[REDACTED]\":v1.a.b.v1.a.b.c\"[REDACTED]\":access_token=\\u0027"}"#,
+            true,
+            1,
+            &["a.b.c"],
+            &["v1.a.b.v1.[REDACTED]"],
+        ),
+        (
+            "MIN_R15_S2_26497",
+            r#"\"apikey=[REDACTED]X-API-Key:X-Authorization=Bearer \"\u003d"#,
+            false,
+            0,
+            &[],
+            &["[REDACTED]"],
+        ),
+        (
+            "MIN_R15_S3_39852",
+            r#""apikey=\uD83D\uDE80webhooksecret=Proxy-Authorization:Bearer "\n"#,
+            false,
+            0,
+            &[],
+            &["[REDACTED]"],
+        ),
+        // Challenger R15_2_r2 (Bug 1: chained schemes, Bug 2: clamp/Case C swallow, Bug 3: Step 2&3 cross-NL, Bug 4: Case C->A brace)
+        (
+            "WB15_CASE_C_XAPI_BASIC",
+            r#"accesstoken=X-API-Key: Basic "SECRET_C2""#,
+            false,
+            0,
+            &["SECRET_C2"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CASE_C_AUTH_BASIC",
+            r#"accesstoken=Authorization: Basic "SECRET_C6""#,
+            false,
+            0,
+            &["SECRET_C6"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CASE_C_AUTH_BEARER_BASIC",
+            r#"accesstoken=Authorization: Bearer Basic "SECRET_C4""#,
+            false,
+            0,
+            &["SECRET_C4"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CASE_C_AUTH_XAUTH_BASIC_JSON",
+            r#"{"msg":"accesstoken=Authorization: Basic \"SECRET_C7\""}"#,
+            true,
+            1,
+            &["SECRET_C7"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_PAIRED_XAPI_BEARER",
+            r#""x X-API-Key: Bearer "SECRET_XAB""#,
+            false,
+            0,
+            &["SECRET_XAB"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_PAIRED_XAPI_BASIC",
+            r#""x X-API-Key: Basic "SECRET_XAB2""#,
+            false,
+            0,
+            &["SECRET_XAB2"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_PAIRED_BEARER_XAPI_BASIC",
+            r#""Bearer X-API-Key: Basic "SECRET_XAB3""#,
+            false,
+            0,
+            &["SECRET_XAB3"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CLAMP_V1_SWALLOW_AUTH",
+            r#"{"msg":"\\\" { v1.aaaa.bbbb.cccc\"\\\"Authorization: SECRET_WB15_A"}"#,
+            true,
+            1,
+            &["SECRET_WB15_A", "aaaa.bbbb.cccc"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CLAMP_ACC_SWALLOW_AUTH",
+            r#"{"msg":"\\\" { accesstoken=foo\"\\\"Authorization: SECRET_WB15_B"}"#,
+            true,
+            1,
+            &["SECRET_WB15_B"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CLAMP_V1_SWALLOW_BEARER",
+            r#"{"msg":"\\\" { v1.aaaa.bbbb.cccc\"\\\"Bearer SECRET_WB15_C"}"#,
+            true,
+            1,
+            &["SECRET_WB15_C", "aaaa.bbbb.cccc"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CLAMP_V1_SWALLOW_QUOTED",
+            r#"{"msg":"\\\" { v1.aaaa.bbbb.cccc\"\\\"\"Authorization: SECRET_WB15_D\""}"#,
+            true,
+            1,
+            &["SECRET_WB15_D", "aaaa.bbbb.cccc"],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_CLAMP_SQ_RAW",
+            r#"\' { accesstoken=foo\'Authorization: SECRET_WB15_E"#,
+            false,
+            0,
+            &["SECRET_WB15_E"],
+            &["[REDACTED]"],
+        ),
+        (
+            "ACC_NO_PENDING_SWALLOW",
+            r#"{"msg":"accesstoken=foo\"Authorization: SECRET"}"#,
+            true,
+            1,
+            &["SECRET"],
+            &["[REDACTED]"],
+        ),
+        (
+            "V1_NO_PENDING_SWALLOW",
+            r#"{"msg":"v1.aaaa.bbbb.cccc\"Authorization: SECRET"}"#,
+            true,
+            1,
+            &["SECRET", "aaaa.bbbb.cccc"],
+            &["v1.[REDACTED]"],
+        ),
+        (
+            "EXACT_S4_12086",
+            "{\"msg\":\"apikey={Proxy-Authorization:Bearer 'accesstoken=\\r[\\\\u0027\\\\u005cX-Authorization='\\\\u0027:don't;\"}",
+            true,
+            1,
+            &[],
+            &["[REDACTED]"],
+        ),
+        (
+            "MIN5_S4_12086",
+            "{\"msg\":\"apikey={Proxy-Authorization:Bearer 'x\\r\\\\u0027\\\\u005cX-Authorization='\\\\u0027:don't\"}",
+            true,
+            1,
+            &[],
+            &["[REDACTED]"],
+        ),
+        (
+            "WB15_UNCLOSED_CA_BRACE",
+            r#"{accesstoken=Authorization:"SECRET_B2} keep_me"#,
+            false,
+            0,
+            &["SECRET_B2"],
+            &["[REDACTED]", "} keep_me"],
+        ),
+        (
+            "AUTH_UNCLOSED_BRACE_CTRL",
+            r#"Authorization:"SECRET_B2} keep_me"#,
+            false,
+            0,
+            &["SECRET_B2"],
+            &["[REDACTED]", "} keep_me"],
+        ),
+        // R16 Unseen Fuzz Witnesses (F1-F5)
+        (
+            "F1_B515_14307",
+            "{\"outer\":\"{\\\"inner\\\":\\\"'{Authorization:]token=\\\\\\\"'v1.a.b.v1.a.b.cAPI-Key:\\\\\\\\'\\\\\\\"{API-Key:x':x\\\\\\\\u0022\\\"}\"}",
+            true,
+            2,
+            &["v1.a.b.cAPI-Key"],
+            &["[REDACTED]"],
+        ),
+        (
+            "F2_F15A4_13402",
+            "{\"m\":\"{\\\"m\\\":\\\"{\\\\\\\"m\\\\\\\":\\\\\\\"{\\\\\\\\\\\\\\\"m\\\\\\\\\\\\\\\":\\\\\\\\\\\\\\\"{\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"leaf\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\":\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"v1.a.b.v1.a.b.c,Bearer \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\ntoken=];Token ]accesstoken=u\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\'\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\uD800v1.a.b.v1.a.b.c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\u0022\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\':u\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"}\\\\\\\\\\\\\\\"}\\\\\\\"}\\\"}\"}",
+            true,
+            5,
+            &["a.b.c"],
+            &["[REDACTED]"],
+        ),
+        (
+            "F3_F15A6_18718",
+            "{\"outer\":\"{\\\"inner\\\":\\\"\\\\\\\"v1.a.b.v1.a.b.c\\\\\\\\u003d\\\\rProxy-Authorization:\\\\\\\\\\\\\\\"API-Key:\\\\\\\"apikey= X-API-Key:\\\\\\\\u000dAPI-Key:\\\\\\\\\\\"}\"}",
+            true,
+            2,
+            &["a.b.c"],
+            &["[REDACTED]"],
+        ),
+        (
+            "F4_F15A8_15725",
+            "{\"msg\":\"X-API-Key:[API-Key:\\\"API-Key:[REDACTED]\\n\\\\u005c\\\\uDE80 =\\\\\\\\u000dv1.a.b.webhooksecret\\\\uDE80'\\\\u003dAuthorization:\\\\u000aToken \\t\"}",
+            true,
+            1,
+            &[],
+            &["[REDACTED]"],
+        ),
+        (
+            "F5_F15A2_11089",
+            "{\"outer\":\"{\\\"inner\\\":\\\"\\\\\\\\u000d\\\\\\\\=]uX-Authorization=\\\\\\\"\\\\\\\"[REDACTED]\\\\\\\":\\\\\\\\u000d\\\\n\\\\\\\\u005cBearer ;X-API-Key:\\\\\\\\u000aX-API-Key:\\\\\\\\\\\\\\\"u\\\\\\\"\\\"}\"}",
+            true,
+            2,
+            &[],
+            &["[REDACTED]"],
+        ),
+        (
+            "F6_B515_20818",
+            "{\"msg\":\"Token \\\\u000d]v1.a.b.webhooksecret:u\\\\\\\";don't,u\\\"[REDACTED]\\nv1.a.b.webhooksecret\\\\\\\\\\\"[REDACTED]\\\":\\\\u0022X-Authorization=\\\\u0022\\t\"}",
+            true,
+            1,
+            &["a.b.webhooksecret"],
+            &["[REDACTED]"],
+        ),
+        (
+            "F7_15152_19591",
+            "{\"a\":\"{\\\"b\\\":\\\"{\\\\\\\"c\\\\\\\":\\\\\\\"v1.a.b.\\\\\\\\rBearer \\\\\\\\\\\\\\\"Token \\\\\\\\\\\\\\\\u003d'v1.a.b.v1.a.b.c'x\\\\\\\\nu Bearer Basic X-Authorization=\\\\\\\\\\\\\\\"[REDACTED]\\\\\\\\\\\\\\\":token=Bearer \\\\\\\"}\\\"}\"}",
+            true,
+            3,
+            &["a.b.c"],
+            &["[REDACTED]"],
+        ),
+    ];
+
+    for &(id, input, is_json, min_depth, leaked, preserved) in cases {
+        check_case(id, input, is_json, min_depth, leaked, preserved);
+    }
+
+    // Benign prose non-false-positive check
+    for benign in [
+        r#"{"msg":"Status v1.2.3.4 completed without credentials; don't retry my-api-key or basic \"info\"."}"#,
+        r#"err="unclosed, invalid token "info" and this is basic "text""#,
+    ] {
+        let out = redact_sensitive_text(benign);
+        assert_eq!(out, benign, "reg_27 benign prose mutated: {benign}");
+        assert_eq!(redact_sensitive_text(&out), out);
+    }
+
+    // Part B: Structural depth-1..8 chained-scheme matrix (STRUCT_JSON_6K)
+    for i in 0..6_000usize {
+        let depth = 1 + (i % 8);
+        let canary = format!("CANARY_S15_{i}");
+        let outer = ["accesstoken=", "token=", "apikey="][i % 3];
+        let leaf = match i % 6 {
+            0 => format!("{outer}X-API-Key: Basic \"{canary}\""),
+            1 => format!("{outer}Authorization: Basic \"{canary}\""),
+            2 => format!("{outer}Authorization: Bearer Basic \"{canary}\""),
+            3 => format!("{outer}X-Authorization:\n\"{canary}\""),
+            4 => format!("\\\"v1.aaaa.bbbb.cccc'{{Authorization: {canary}\\\""),
+            _ => format!("\\\" {{ {outer}foo\\\"\\\"Authorization: {canary}"),
+        };
+        let mut s = serde_json::json!({ "msg": leaf }).to_string();
+        for _ in 1..depth {
+            s = serde_json::json!({ "msg": s }).to_string();
+        }
+        check_case(
+            &format!("STRUCT_JSON_6K_{i}"),
+            &s,
+            true,
+            depth,
+            &[&canary],
+            &["[REDACTED]"],
+        );
+    }
+
+    // Part C: O(N) scaling probes for Cluster A/B/C fixes (INV-5)
+    let assert_linear_scaling_r27 = |name: &str, make: &dyn Fn(usize) -> String| {
+        let s2 = make(2_000);
+        let s3 = make(8_000);
+        let t0 = Instant::now();
+        let o2 = redact_sensitive_text(&s2);
+        let t2 = t0.elapsed();
+        let t0 = Instant::now();
+        let o3 = redact_sensitive_text(&s3);
+        let t3 = t0.elapsed();
+        assert_eq!(
+            redact_sensitive_text(&o2),
+            o2,
+            "reg_27 {name} n=2000 not idempotent"
+        );
+        assert_eq!(
+            redact_sensitive_text(&o3),
+            o3,
+            "reg_27 {name} n=8000 not idempotent"
+        );
+        assert!(
+            t3 <= t2.max(Duration::from_millis(12)).mul_f64(8.5)
+                && t3 < Duration::from_millis(2_500),
+            "reg_27 {name} scaling exceeded linear bound: t2000={t2:?}, t8000={t3:?}"
+        );
+    };
+    assert_linear_scaling_r27("R15-PERF-STEP23-CROSS-NL-SQ", &|n| {
+        format!(
+            "{{\"msg\":\"{}\"}}",
+            "'[REDACTED]\\r\\u005cX-Authorization='a ".repeat(n)
+        )
+    });
+    assert_linear_scaling_r27("R15-PERF-STEP23-CROSS-NL-DQ", &|n| {
+        format!(
+            "{{\"msg\":\"{}\"}}",
+            "\"[REDACTED]\\rX-Authorization=\"a ".repeat(n)
+        )
+    });
+    assert_linear_scaling_r27("R15-PERF-UNCLOSED-CA-BRACE", &|n| {
+        "accesstoken=Authorization:\"SECRET} ".repeat(n)
+    });
+    assert_linear_scaling_r27("R15-PERF-OPP-UNCLOSED-TAIL", &|n| {
+        "\"=X-API-Key:Authorization:'\"\\\"".repeat(n)
+    });
+
+    // Part D: Verbatim failing seed replays across Cluster A/B/C token alphabet
+    fn next_u64_r27(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+    let toks = [
+        "\"",
+        "'",
+        "\\\"",
+        "\\'",
+        "\\\\",
+        "\\",
+        ":",
+        "=",
+        " ",
+        "\n",
+        "\r",
+        "\t",
+        ",",
+        ";",
+        "&",
+        "{",
+        "}",
+        "[",
+        "]",
+        "Authorization:",
+        "Proxy-Authorization:",
+        "X-Authorization=",
+        "X-API-Key:",
+        "API-Key:",
+        "Bearer ",
+        "Basic ",
+        "Token ",
+        "accesstoken=",
+        "webhooksecret=",
+        "apikey=",
+        "token=",
+        "v1.a.b.",
+        "v1.a.b.v1.a.b.c",
+        "v1.a.b.webhooksecret",
+        "\\uD800",
+        "\\u0022",
+        "\\u0027",
+        "\\u005c",
+        "\\u000d",
+        "\\u003d",
+        "[REDACTED]",
+        "\"[REDACTED]\":",
+        "don't",
+        "x",
+        "u",
+    ];
+    let seeds = [
+        0xB515_2222_CAFE_BABEu64, // auditor_r15_1 UNSEEN_R15_B_25K
+        0xf15a00019e3779b9u64,    // reviewer_r15_2 seed 0
+        0xf15a0002bb67ae85u64,    // reviewer_r15_2 seed 1
+        0xf15a00033c6ef372u64,    // reviewer_r15_2 seed 2
+        0xf15a0004a54ff53au64,    // reviewer_r15_2 seed 3
+        0xf15a0005510e527fu64,    // reviewer_r15_2 seed 4
+        0x1515_0001_CAFE_BABEu64, // reviewer_r15_1 seed 0 family
+        0x1515_0002_DEAD_BEEFu64, // reviewer_r15_1 seed 1 family
+        0xC415_0004_2026_0004u64, // challenger_r15_2_r2 seed 4 family
+    ];
+    for (si, &seed) in seeds.iter().enumerate() {
+        let mut rng = seed;
+        for i in 0..4_000usize {
+            let len = 4 + (next_u64_r27(&mut rng) % 16) as usize;
+            let mut inner = String::with_capacity(len * 8);
+            for _ in 0..len {
+                inner.push_str(toks[(next_u64_r27(&mut rng) as usize) % toks.len()]);
+            }
+            let mode = next_u64_r27(&mut rng) % 4;
+            let s = match mode {
+                0 => inner,
+                1 => serde_json::json!({ "msg": inner }).to_string(),
+                2 => {
+                    let mid = serde_json::json!({ "inner": inner }).to_string();
+                    serde_json::json!({ "outer": mid }).to_string()
+                }
+                _ => {
+                    let c = serde_json::json!({ "c": inner }).to_string();
+                    let b = serde_json::json!({ "b": c }).to_string();
+                    serde_json::json!({ "a": b }).to_string()
+                }
+            };
+            let out = redact_sensitive_text(&s);
+            let out2 = redact_sensitive_text(&out);
+            assert_eq!(
+                out2, out,
+                "reg_27 fuzz seed={si} iter={i} mode={mode} not idempotent:\nin={s:?}\nout={out:?}\nout2={out2:?}"
+            );
+            if mode >= 1 {
+                let mut cur: Value = serde_json::from_str(&out).unwrap_or_else(|e| {
+                    panic!("reg_27 fuzz seed={si} iter={i} invalid JSON: {e}\nout={out:?}")
+                });
+                for d in 1..mode as usize {
+                    let next_str = cur
+                        .as_object()
+                        .and_then(|m| m.values().next())
+                        .and_then(|v| v.as_str())
+                        .unwrap();
+                    cur = serde_json::from_str::<Value>(next_str).unwrap_or_else(|e| {
+                        panic!("reg_27 fuzz seed={si} iter={i} invalid depth-{d} JSON: {e}\nnext={next_str:?}")
+                    });
+                }
+            }
+        }
+    }
+}
