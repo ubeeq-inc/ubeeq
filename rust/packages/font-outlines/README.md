@@ -62,3 +62,17 @@ position each glyph using its scaled advance, tracking and pair kerning in
 that order. The entire run shares the configured command budget. Non-finite
 inputs, widths and generated positions are rejected. Existing APIs and
 serialized command shapes are unchanged.
+
+## Visible outline bounds
+
+`bounds::path(&commands)` returns the minimum and maximum coordinates of
+a laid-out glyph run. Call it on the output from `Font::path` or
+`Font::tracked_path` before SVG rounding. It includes the interior extrema
+of quadratic and cubic curves. Coordinates are in the run's output units.
+An empty path gives a zero-sized box at the origin. Invalid coordinates
+and overflowing curve calculations return an error.
+
+These are geometric bounds. Callers still apply their own margins, stroke
+widths and visual effects. Advance widths include spacing and serve a
+separate layout purpose. The existing command format and font APIs are
+unchanged. Consumers must pin a revision containing this module to use it.
