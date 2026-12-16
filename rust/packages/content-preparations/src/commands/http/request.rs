@@ -7,6 +7,8 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     List,
+    Export,
+    Restore,
     Get,
     Contents,
     Collections,
@@ -70,6 +72,8 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
     let target = parts[2].to_ascii_lowercase();
     let tail = parts.get(4).map(|s| s.to_ascii_lowercase());
     let route = match (verb.as_str(), target.as_str(), parts.len(), tail.as_deref()) {
+        ("GET", "export", 3, _) => Route::Export,
+        ("POST", "restore", 3, _) => Route::Restore,
         ("GET", "workflows", 3, _) => Route::List,
         ("GET", "workflows", 4, _) => Route::Get,
         ("GET", "workflows", 5, Some("contents")) => Route::Contents,
@@ -264,7 +268,8 @@ mod tests {
     use super::*;
     #[test]
     fn paths_have_single_decoding_and_narrow_ownership() {
-        assert!(select("GET", "/api/studio/content/export").is_none());
+        assert!(select("POST", "/api/studio/content/export").is_none());
+        assert!(select("GET", "/api/studio/content/restore").is_none());
         assert!(select("POST", "/studio/content/workflows/work/release").is_none());
         assert!(
             select(

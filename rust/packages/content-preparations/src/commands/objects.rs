@@ -12,7 +12,7 @@ pub struct Inspection {
     pub checksum: String,
 }
 
-fn file_ok(view: &impl Editor, id: &str, file: &Value) -> bool {
+pub(super) fn file_ok(view: &impl Editor, id: &str, file: &Value) -> bool {
     file["fileId"] == id
         && file["creatorId"] == view.scope().creator
         && file

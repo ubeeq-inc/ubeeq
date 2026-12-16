@@ -38,7 +38,7 @@ pub enum Preset<'a> {
     },
 }
 
-fn owned(view: &impl Editor, row: &Value) -> Result<()> {
+pub(super) fn owned(view: &impl Editor, row: &Value) -> Result<()> {
     if row["creatorId"] != view.scope().creator
         || row
             .get("tenantId")
@@ -134,7 +134,7 @@ fn key(settings: &Value) -> Value {
         a["collectionType"]
     ])
 }
-fn normalize(view: &impl Setups, row: &mut Value) -> Result<()> {
+pub(super) fn normalize(view: &impl Setups, row: &mut Value) -> Result<()> {
     let name = row["name"].as_str().unwrap_or_default();
     let a = &row["applicability"];
     if super::choices::blank(name)
@@ -338,7 +338,7 @@ fn match_settings(
     Ok(())
 }
 
-fn version(changes: &mut Vec<Effect>, value: Value) -> Result<()> {
+pub(super) fn version(changes: &mut Vec<Effect>, value: Value) -> Result<()> {
     let key = format!(
         "{}:{}",
         identifier(text(&value["id"])?)?,

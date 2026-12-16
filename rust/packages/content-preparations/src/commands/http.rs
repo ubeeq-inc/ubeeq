@@ -23,6 +23,10 @@ pub trait Studio: Catalogue + Setups {
     fn durable_drafts(&self) -> bool;
     fn uploads_enabled(&self) -> bool;
     fn capabilities(&self) -> super::super::Result<Capabilities>;
+    /// All historical versions in stable storage order, including archived setups.
+    fn preset_versions(&self) -> super::super::Result<Vec<Value>> {
+        Err(Error::Unavailable)
+    }
     fn drafts(&self) -> super::super::Result<Vec<Value>>;
     /// At most one active save may own this draft. Validate the scoped
     /// operation inventory before returning it. Re-read after any conflict.
@@ -57,6 +61,8 @@ fn capabilities(view: &impl Studio, full: bool) -> Result<Value> {
 /// descriptor must be freshly authorized. These outcomes are disjoint.
 pub enum Plan {
     Ready(Transaction),
+    /// A multi-command import. Only Step::Finished is a response.
+    Restore(super::archive::Restore),
     Recover {
         transaction: Transaction,
         draft_id: String,
@@ -131,6 +137,14 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         expected_revision: body["expectedRevision"].as_u64().unwrap_or(u64::MAX),
     };
     let action = match route {
+        Route::Export => return Ok(read(super::archive::export(view)?)),
+        Route::Restore => {
+            return Ok(Plan::Restore(super::archive::restore(
+                view,
+                body["restoreId"].as_str().unwrap_or_default(),
+                &body["archive"],
+            )?));
+        }
         Route::List => return Ok(read(json!({"items":summaries(view,&view.drafts()?)?}))),
         Route::Get => return Ok(read(detail(view, id)?)),
         Route::Contents => return Ok(read(contents(view, id)?)),

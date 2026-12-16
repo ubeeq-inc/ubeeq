@@ -123,8 +123,48 @@ The original workflow, receipt and preset-version key formats are retained.
 The comparison sends synthetic requests through the original Node adapter,
 records its guarded effects and compares the Rust response or continuation.
 It also compares setup history, default changes and replay. Live uploads,
-release authorization, archive transfers and product routes require their
+release authorization and product routes require their
 own qualification.
+
+## Moving private working copies
+
+The private editor handles `GET /studio/content/export` and
+`POST /studio/content/restore`. The shared API prefix and HEAD responses
+follow the other Studio routes. Supply all saved setup versions in stable
+storage order through `Studio::preset_versions`. A host without the complete
+inventory reports an unavailable export.
+
+Version one preserves authored content, selected file identifiers, draft
+references and setup history. It removes the saved review and operation
+history, resets defaults, clears exact release time, commerce offers,
+destination accounts, targets, template customizations and follow-ups.
+Announcement mode can only be off or draft. Treat the bundle as private.
+References, preview selections and embedded content still need current
+validation before use. The host validates its own templates and authored
+data. Never put credentials or storage capabilities in a draft.
+
+Require a stable restore ID, a bounded body and the exact reviewed archive
+on retry. Import accepts up to 1,000 drafts and 1,000 setup versions from
+a single source scope. Rebind each draft to the new Creator and actor.
+The destination needs active canonical content and current management
+permission for Collections. A missing, restricted or mismatched original
+leaves a failed object requiring explicit replacement. The planner also
+rechecks referenced child Collections and returns their hierarchy to draft
+for fresh review. No prior grouping or delivery authorization carries over.
+
+`Plan::Restore` is a continuation. Call `Restore::next` with a fresh
+authorized read set and clock. For each `Step::Commit`, conditionally insert
+the row, any version history and receipt together. Recheck every input,
+including current authority, target versions, stored file checksum,
+and the absence of the command and any new record. Repeat after a
+successful commit. Resolve ambiguous writes using a fresh consistent read.
+Only `Step::Finished` is a successful client response. Bound the work per
+request. If interrupted, re-open the same request with the original ID.
+Completed items survive a later failure. No cursor needs to survive a restart.
+
+Hosts matching the public Route and Plan enums must handle the added
+archive variants before adopting this revision. The original receipt hashes,
+per-item keys and portable schema version are unchanged.
 
 ## Verification
 
