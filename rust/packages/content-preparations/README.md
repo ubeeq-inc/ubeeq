@@ -421,3 +421,17 @@ The local comparison covers selection order, overrides, scheduled
 follow-ups, shared and distinct media, source identity, scoped baselines,
 private projections and stale or ambiguous bindings. The template and
 release coordinator run locally. There are no provider writes.
+
+### Shared review images
+
+Each rendered destination can reference the same staged image. A release
+may retain one entry per destination document, including a follow-up.
+A GET or HEAD must resolve the requested document and block uniquely.
+Repeated staged file entries must be identical and match the number of
+documents using the image. Each such document must have one corresponding
+destination in its step. The host still verifies one immutable receipt
+under the current authority and the response never exposes it.
+
+The single-entry and unstaged image formats remain supported. Ambiguous
+selectors, extra copies and changed custody fail closed before storage I/O.
+No stored format, URL or response contract changes.
