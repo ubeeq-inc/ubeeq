@@ -167,6 +167,67 @@ pub(super) fn select(
     })
 }
 
+// A targeted release stores the same immutable file once for each
+// destination document using it. Only coalesce these entries when the
+// reviewed destinations account for every copy. A single staged entry
+// remains compatible with historical drafts that shared the file list.
+fn staged_image<'a>(release: &'a Value, key: &str) -> Result<Option<&'a Value>> {
+    let mut files = release["announcementMediaFiles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|file| file["mediaKey"] == key);
+    let Some(first) = files.next() else {
+        return Ok(None);
+    };
+    let mut copies = 1;
+    for file in files {
+        if file != first {
+            return Err(unavailable());
+        }
+        copies += 1;
+    }
+    if copies == 1 {
+        return Ok(Some(first));
+    }
+    let trigger = &release["announcementTrigger"];
+    let mut uses = 0;
+    for (step, documents) in release["announcementMedia"]
+        .as_object()
+        .ok_or_else(unavailable)?
+    {
+        let selected = match step.as_str() {
+            "initial" => trigger,
+            "follow_up" => &trigger["followUp"],
+            _ => return Err(unavailable()),
+        };
+        for (destination, blocks) in documents.as_object().ok_or_else(unavailable)? {
+            if !blocks
+                .as_array()
+                .ok_or_else(unavailable)?
+                .iter()
+                .any(|block| block["type"] == "image" && block["mediaKey"] == key)
+            {
+                continue;
+            }
+            let bindings = selected["destinations"]
+                .as_array()
+                .ok_or_else(unavailable)?;
+            unique(
+                bindings
+                    .iter()
+                    .filter(|b| b["settings"]["destinationId"] == *destination),
+            )?
+            .ok_or_else(unavailable)?;
+            uses += 1;
+        }
+    }
+    if uses != copies {
+        return Err(unavailable());
+    }
+    Ok(Some(first))
+}
+
 fn announcement(
     view: &impl Studio,
     release: &Value,
@@ -207,7 +268,7 @@ fn announcement(
             media_key: key.to_owned(),
             filename: block["filename"].as_str().map(str::to_owned),
         }),
-        Some("image") => match named(&release["announcementMediaFiles"], "mediaKey", key)? {
+        Some("image") => match staged_image(release, key)? {
             Some(file) => {
                 if !in_home(view, file) {
                     return Err(unavailable());

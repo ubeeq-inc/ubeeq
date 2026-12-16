@@ -361,6 +361,34 @@ export async function compareReviewMedia({ fixture, check }) {
     assert(!JSON.stringify(res.reply).includes("private/"));
     check("review media " + name, current, { reply: res.reply, writes: [] });
   }
+  function shared(v) {
+    const row = v.release.review;
+    const binding = (destinationId) => ({ settings: { destinationId } });
+    row.announcementTrigger = {
+      destinations: [binding("news/board"), binding("second")],
+      followUp: { enabled: true, destinations: [binding("news/board")] },
+    };
+    const image = copy(row.announcementMedia.initial["news/board"][0]);
+    row.announcementMedia.initial.second = [
+      { ...image, alt: "Other destination" },
+    ];
+    row.announcementMedia.follow_up = {
+      "news/board": [{ ...image, caption: "Reminder" }],
+    };
+    const file = row.announcementMediaFiles[0];
+    row.announcementMediaFiles.push(copy(file), copy(file));
+  }
+  for (const id of [
+    announcement,
+    "announcement-initial-second",
+    "announcement-follow_up-news/board",
+  ]) {
+    await compare("shared staged image " + id, id, "staged", shared);
+    await compare("shared staged HEAD " + id, id, "staged", (v) => {
+      shared(v);
+      v.method = "HEAD";
+    });
+  }
   for (const [label, id, part] of [
     ["original", output, "image"],
     ["document", output, "document"],
@@ -453,6 +481,45 @@ export async function compareReviewMedia({ fixture, check }) {
   // Deliberately fail closed on damaged retained records and on races
   // after host I/O. These are additional Rust invariants.
   for (const [label, patch, expected = hidden] of [
+    ...[
+      [
+        "different receipt",
+        (r) => (r.announcementMediaFiles[2].checksum = "0".repeat(64)),
+      ],
+      [
+        "other private key",
+        (r) => (r.announcementMediaFiles[0].privateKey = "private/known"),
+      ],
+      ["other cell", (r) => (r.announcementMediaFiles[1].cellId = "elsewhere")],
+      ["missing use", (r) => delete r.announcementMedia.initial.second],
+      ["missing copy", (r) => r.announcementMediaFiles.pop()],
+      ["unbound use", (r) => r.announcementTrigger.destinations.pop()],
+      [
+        "ambiguous binding",
+        (r) =>
+          r.announcementTrigger.destinations.push(
+            copy(r.announcementTrigger.destinations[0]),
+          ),
+      ],
+      [
+        "wrong type",
+        (r) => (r.announcementMedia.initial.second[0].type = "file"),
+      ],
+      [
+        "duplicate block",
+        (r) =>
+          r.announcementMedia.initial["news/board"].push(
+            copy(r.announcementMedia.initial["news/board"][0]),
+          ),
+      ],
+    ].map(([label, alter]) => [
+      "shared staged " + label,
+      (v) => {
+        v.path = path(d.id, "review", announcement, "staged");
+        shared(v);
+        alter(v.release.review);
+      },
+    ]),
     ["lost home", (v) => (v.home = "other"), denied],
     ["draft moved", (v) => (v.draft[d.id].cellId = "other"), stale],
     [
