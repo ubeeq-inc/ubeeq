@@ -342,3 +342,41 @@ Hosts matching `Route` or `Plan` must implement both authoring paths.
 The local comparison covers field-level document inputs, release records,
 rendered previews, unsent claims, access changes and retry behavior.
 Host storage, policy and media verification require separate evidence.
+
+## Native release review
+
+`POST /studio/content/workflows/{id}/review` (also with the `/api` prefix)
+retains its existing `Plan::ReleaseReview` result for publication requests.
+Pass the authorized request to `commands::release::review::prepare` with
+a fresh server ID, clock, Creator, policy revision and host evidence. Use
+`review_save` only for a private save. The publication planner supports
+free native full and preview representations with announcements disabled
+or a single unsent announcement draft. Connected delivery, protected
+offering resolution and automatic announcement plans remain unavailable.
+Reject the whole request if any required part cannot be prepared.
+
+* Read complete native publication history and the current membership of
+  included groupings in canonical order. Verify holds, original file
+  custody, preview permissions, saved representations and rules in the
+  same scope. Resolve the saved local clock time in its named zone using
+  the selected occurrence and UTC offset. An instant on its own cannot
+  establish that this is the reviewed release time.
+* On `Review::Draft`, use the supplied request and exact prepared outputs
+  to stage private media. Resolve links under the original authority and
+  call `Draft::finish` with the guarded announcement context and documents.
+  A failed continuation has no release to commit. Keep any materialized
+  bytes and their usage records covered by the host's recovery protocol.
+* For a ready result, compare the complete read set, insert the new
+  release if absent and update the draft together in one transaction.
+  This coalesces the intermediate preview and review updates, preventing
+  a partial review from surviving a rejected request. Save the audited
+  outcome and return only `Prepared::response`. File custody, full
+  representations, prior exposure and publication fingerprints belong
+  in the private record. The five-minute review cannot authorize delivery.
+
+Run `node scripts/verify-content-preparations-rust.mjs` after building
+the packages. The local fixtures compare complete private records and
+HTTP projections against the original coordinator, normalizing the
+server-generated release timestamp to the same fixed clock. Additional
+failure cases exercise stale authority, conflicting IDs and unavailable
+evidence. No provider or queue is active during these checks.

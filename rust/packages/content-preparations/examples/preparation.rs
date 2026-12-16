@@ -405,6 +405,107 @@ fn announce(
     Ok((body, writes, Value::Array(host.trace.into_inner())))
 }
 
+impl commands::release::review::Evidence for Fixture<'_> {
+    fn is_native(&self, destination: &str) -> bool {
+        destination == "native"
+    }
+    fn connected_runtime(&self) -> bool {
+        self.0["connectedRuntime"] == true
+    }
+    fn publications(&self, id: &str) -> AuthoringResult<Vec<Value>> {
+        Ok(self.0["publications"][id]
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+    fn validate_release_time(&self, civil: &Value) -> AuthoringResult<()> {
+        if civil
+            == &json!({"instant":"2099-06-06T18:00:00.000Z","localDateTime":"2099-06-06T18:00:00","offsetMinutes":0,"timeZone":"Etc/UTC"})
+        {
+            Ok(())
+        } else {
+            Err(Error::InvalidInput.into())
+        }
+    }
+    fn publish_allowed(&self, work: &Value) -> AuthoringResult<bool> {
+        Ok(self.0["held"] != work["workId"])
+    }
+    fn members(&self, id: &str) -> AuthoringResult<Vec<Value>> {
+        Ok(self.0["children"][id]
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+    fn verify_live_preview(&self, _work: &Value, _publication: &Value) -> AuthoringResult<()> {
+        if self.0["stalePreview"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(())
+    }
+    fn validate_trigger(&self, trigger: &Value) -> AuthoringResult<()> {
+        if self.0["invalidTrigger"] == true || trigger["behaviour"] != "off" {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(())
+    }
+}
+
+fn native_review(
+    v: &Value,
+    view: &Fixture<'_>,
+    request: &commands::http::Request,
+) -> AuthoringResult<commands::release::review::Prepared> {
+    let ctx = commands::release::review::Context {
+        creator: &v["creator"],
+        rules_revision: &v["rulesRevision"],
+        activation: v["activation"] == true,
+        destinations: v["destinations"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+    };
+    use commands::release::review::Review;
+    let facts = commands::announcement::Context {
+        primary: v.get("primary"),
+        origin: v["origin"].as_str(),
+        creator: ctx.creator,
+        rules_revision: ctx.rules_revision,
+        destinations: ctx.destinations,
+        activation: ctx.activation,
+        draft_provider: "local",
+    };
+    match commands::release::review::prepare(
+        view,
+        request,
+        v["nonce"].as_str().unwrap_or("fresh"),
+        v["at"].as_str().unwrap(),
+        ctx,
+        view,
+    )? {
+        Review::Ready(record) => Ok(*record),
+        Review::Draft(continuation) => {
+            assert_eq!(
+                continuation.request().review().unwrap()["action"],
+                v["actionName"]
+            );
+            let docs = Documents {
+                fixture: v,
+                trace: std::cell::RefCell::default(),
+            };
+            let staged = commands::announcement::Staged {
+                blocks: v["blocks"].as_array().cloned().unwrap_or_default(),
+                files: v["files"].as_array().cloned().unwrap_or_default(),
+            };
+            let result = continuation.finish(view, facts, &docs, staged)?;
+            assert_eq!(
+                docs.trace.into_inner(),
+                v["expectedTrace"].as_array().unwrap().clone()
+            );
+            Ok(result)
+        }
+    }
+}
+
 fn web(v: &Value) -> Value {
     use commands::http::{Plan, Session, plan, select};
     let view = Fixture(v);
@@ -418,16 +519,23 @@ fn web(v: &Value) -> Value {
         _ => Session::Creator("owner"),
     };
     let body = v["payload"].as_str().unwrap_or_default().as_bytes();
-    let outcome = selected
-        .parse(session, v["query"].as_str(), body, 32768)
-        .and_then(|request| {
-            plan(
-                &view,
-                &request,
-                v["nonce"].as_str().unwrap_or("fresh"),
-                v["at"].as_str().unwrap_or("2026-11-14T00:00:00.000Z"),
-            )
-        });
+    let parsed = selected.parse(session, v["query"].as_str(), body, 32768);
+    if v["nativeReview"] == true {
+        return match parsed.and_then(|request| native_review(v, &view, &request)) {
+            Ok(tx) => {
+                json!({"reply":selected.reply(Ok(tx.response)),"writes":[{"draft":tx.draft},{"release":tx.release}]})
+            }
+            Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        };
+    }
+    let outcome = parsed.and_then(|request| {
+        plan(
+            &view,
+            &request,
+            v["nonce"].as_str().unwrap_or("fresh"),
+            v["at"].as_str().unwrap_or("2026-11-14T00:00:00.000Z"),
+        )
+    });
     match outcome {
         Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
         Ok(Plan::Announcement(request)) => match announce(v, *request) {

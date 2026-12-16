@@ -164,7 +164,7 @@ fn hierarchy(
 
 // The editor accepts only ASCII identifiers. Match its punctuation ordering
 // and compare case only after comparing the complete folded identifier.
-fn collation(s: &str) -> (Vec<u8>, Vec<bool>) {
+pub(in crate::commands) fn collation(s: &str) -> (Vec<u8>, Vec<bool>) {
     (
         s.bytes()
             .map(|b| match b {

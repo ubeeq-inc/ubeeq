@@ -601,7 +601,16 @@ pub fn review_save(
 ) -> Result<Transaction> {
     access(view, false)?;
     identifier(review_id)?;
-    let mut draft = editable(view, edit)?;
+    review_snapshot(view, editable(view, edit)?, review_id, "save", at)
+}
+
+fn review_snapshot(
+    view: &impl Editor,
+    mut draft: Value,
+    review_id: &str,
+    action: &str,
+    at: &str,
+) -> Result<Transaction> {
     if let Some(r) = draft["entry"].get("target") {
         bound_target(view, r)?;
     }
@@ -633,7 +642,7 @@ pub fn review_save(
         draft["units"].clone()
     };
     let review = json!({"id":review_id,"workflowRevision":draft["revision"],"fingerprint":fingerprint(&draft),
-        "expiresAt":expires,"action":"save","targets":targets,"blockers":blockers(&draft)?});
+        "expiresAt":expires,"action":action,"targets":targets,"blockers":blockers(&draft)?});
     draft["review"] = review.clone();
     let mut writes = vec![];
     put(view, &draft, &mut writes)?;

@@ -88,8 +88,9 @@ pub enum Plan {
         operation_id: String,
     },
     DescribeUpload(Transaction),
-    /// Only a configured release driver may process this review. A private
-    /// save review can never be presented as a publication review.
+    /// Pass the same authorized request to [`super::release::review::prepare`]
+    /// with the configured release driver. A private save review can never
+    /// be presented as a publication review.
     ReleaseReview,
 }
 

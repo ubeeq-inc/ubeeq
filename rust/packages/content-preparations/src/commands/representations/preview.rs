@@ -37,7 +37,7 @@ fn reusable(row: &Value, id: &str, current: u64) -> Result<bool> {
             )
         }))
 }
-pub(super) fn verified(manifest: &Value, id: &str) -> Result<()> {
+pub(in crate::commands) fn verified(manifest: &Value, id: &str) -> Result<()> {
     let mut value = manifest.clone();
     if value
         .as_object_mut()

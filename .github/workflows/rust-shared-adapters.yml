@@ -26,6 +26,7 @@ on:
       - scripts/verify-content-representations-rust.mjs
       - scripts/verify-review-media-rust.mjs
       - scripts/verify-announcement-draft-rust.mjs
+      - scripts/verify-native-release-review-rust.mjs
       - packages/runtime/src/content-releases.ts
       - packages/runtime/src/content-representations.ts
       - packages/runtime/src/content-preparation-http.ts
@@ -77,6 +78,7 @@ on:
       - scripts/verify-content-representations-rust.mjs
       - scripts/verify-review-media-rust.mjs
       - scripts/verify-announcement-draft-rust.mjs
+      - scripts/verify-native-release-review-rust.mjs
       - packages/runtime/src/content-releases.ts
       - packages/runtime/src/content-representations.ts
       - packages/runtime/src/content-preparation-http.ts

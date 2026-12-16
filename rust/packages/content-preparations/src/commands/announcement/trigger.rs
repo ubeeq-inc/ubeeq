@@ -71,7 +71,7 @@ fn default_for(v: &Value, key: &str, otherwise: Value) -> Value {
         .unwrap_or(otherwise)
 }
 
-pub(super) fn draft(announce: &Value, options: &[Value]) -> Result<Value> {
+pub(in crate::commands) fn draft(announce: &Value, options: &[Value]) -> Result<Value> {
     let selected = bind(announce, options)?;
     let template = template(announce);
     let timing = default_for(

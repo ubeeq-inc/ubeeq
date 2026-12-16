@@ -40,6 +40,50 @@ fn capture(view: &impl Studio, sources: &mut Value, block: &Value) -> Result<()>
     Ok(())
 }
 
+// Publication review also freezes the selected sources before resolving
+// destinations. An unsent draft has no delivery destinations.
+pub(super) fn selection(
+    view: &impl Studio,
+    draft: &Value,
+    media: &Value,
+    release: &mut Value,
+) -> Result<()> {
+    let sources = &mut release["announcementMediaSources"];
+    match media["mode"].as_str() {
+        Some("managed_previews") => {
+            for asset in list(&media["assets"])? {
+                let id = text(&asset["assetId"])?;
+                capture(view, sources, &json!({"sourceAssetId":id}))?;
+            }
+        }
+        Some("cover") => {
+            let id = list(&draft["previews"])?
+                .iter()
+                .find_map(|p| p["previewCollectionId"].as_str())
+                .or_else(|| {
+                    draft["units"]
+                        .as_array()?
+                        .iter()
+                        .find(|u| u["kind"] == "collection")?["id"]
+                        .as_str()
+                })
+                .ok_or_else(unavailable)?;
+            let row = view.read(Record::Collection, id)?.ok_or_else(unavailable)?;
+            if row["collectionId"] != id || !scoped(view, &row) || wrong_home(view, &row) {
+                return Err(unavailable());
+            }
+            let cover = row
+                .get("coverImage")
+                .filter(|v| !v.is_null())
+                .or_else(|| row.get("coverAssetId"))
+                .ok_or_else(unavailable)?;
+            sources[format!("collection:{id}")] = json!(fingerprint(cover));
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
 pub(super) fn freeze(
     view: &impl Studio,
     host: &impl Documents,

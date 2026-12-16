@@ -9,7 +9,13 @@ use super::{
 };
 use std::collections::HashSet;
 mod preview;
-mod trigger;
+pub(super) mod trigger;
+
+struct Document<'a> {
+    primary: Option<Value>,
+    selected: Vec<&'a Value>,
+    content: Value,
+}
 
 pub struct Request {
     draft: Value,
@@ -72,7 +78,7 @@ fn changed(message: &'static str) -> Failure {
 fn unavailable() -> Failure {
     Error::Unavailable.into()
 }
-fn wrong_home(view: &impl Studio, v: &Value) -> bool {
+pub(super) fn wrong_home(view: &impl Studio, v: &Value) -> bool {
     v.get("tenantId").is_some_and(|t| t != view.scope().tenant)
         || v.get("creatorId")
             .is_some_and(|c| c != view.scope().creator)
@@ -87,6 +93,31 @@ pub(super) fn begin(
     edit: Edit<'_>,
     review: Option<&str>,
     at: &str,
+) -> Result<Request> {
+    select(view, edit, review, at, None)
+}
+
+pub(super) fn for_release(view: &impl Studio, reviewed: &Value, at: &str) -> Result<Request> {
+    let draft = &reviewed["draft"];
+    let edit = Edit {
+        id: text(&draft["id"])?,
+        expected_revision: revision(&draft["revision"])?,
+    };
+    select(
+        view,
+        edit,
+        Some(text(&reviewed["review"]["id"])?),
+        at,
+        Some(reviewed),
+    )
+}
+
+fn select(
+    view: &impl Studio,
+    edit: Edit<'_>,
+    review: Option<&str>,
+    at: &str,
+    prepared: Option<&Value>,
 ) -> Result<Request> {
     access(view, false)?;
     let draft = get_current(view, edit.id)?;
@@ -147,9 +178,13 @@ pub(super) fn begin(
             works.push(text(&unit["id"])?.to_owned());
         }
     }
-    let reviewed = review
-        .map(|id| review_save(view, edit, id, at).map(|v| v.result))
-        .transpose()?;
+    let reviewed = if let Some(prepared) = prepared {
+        Some(prepared.clone())
+    } else {
+        review
+            .map(|id| review_save(view, edit, id, at).map(|v| v.result))
+            .transpose()?
+    };
     Ok(Request {
         draft,
         subject,
@@ -323,17 +358,13 @@ impl Request {
         Ok(input)
     }
 
-    /// A missing publication must be an authoritative read miss. Any
-    /// existing row comes from the host under the exact publication ID.
-    /// Never accept media, links or an earlier review ID from a request body.
-    pub fn finish(
-        self,
+    fn compose<'a>(
+        &self,
         view: &impl Studio,
-        ctx: Context<'_>,
+        ctx: &Context<'a>,
         host: &impl Documents,
-        staged: Staged,
-        existing: Option<Value>,
-    ) -> Result<Change> {
+        staged: &Staged,
+    ) -> Result<Document<'a>> {
         access(view, false)?;
         if view.actor() != self.actor
             || !scoped(view, &self.draft)
@@ -359,7 +390,7 @@ impl Request {
             }
         }
         let announce = self.announcement();
-        let primary = self.primary(&ctx)?;
+        let primary = self.primary(ctx)?;
         let selected = if self.reviewed.is_some() {
             trigger::selected(announce, ctx.destinations)?
         } else {
@@ -381,7 +412,7 @@ impl Request {
         {
             return Err(unavailable());
         }
-        let input = self.document_input(&ctx, host, &selected, primary.as_ref(), &staged)?;
+        let input = self.document_input(ctx, host, &selected, primary.as_ref(), staged)?;
         let content = host.parse(&input, &self.works)?;
         if content["document"]["version"] != 1
             || !content["document"]["blocks"].is_array()
@@ -390,6 +421,63 @@ impl Request {
         {
             return Err(unavailable());
         }
+        Ok(Document {
+            primary,
+            selected,
+            content,
+        })
+    }
+
+    pub(super) fn freeze_unsent(
+        self,
+        view: &impl Studio,
+        ctx: Context<'_>,
+        host: &impl Documents,
+        staged: Staged,
+        release: &mut Value,
+    ) -> Result<Vec<Value>> {
+        if self.review().is_none_or(|review| {
+            review["id"] != release["reviewId"] || review["fingerprint"] != release["fingerprint"]
+        }) || self.announcement()["mode"] != "draft"
+            || !list(&self.announcement()["destinationIds"])?.is_empty()
+            || release["creatorFingerprint"] != fingerprint(ctx.creator)
+            || release["blockRulesRevision"] != *ctx.rules_revision
+            || ctx.activation != (release["announcementActivationProtocol"] == 1)
+            || view.release(text(&release["id"])?)?.is_some()
+        {
+            return Err(conflict());
+        }
+        let Document {
+            primary,
+            selected,
+            content,
+        } = self.compose(view, &ctx, host, &staged)?;
+        let url = text(&primary.as_ref().ok_or_else(unavailable)?["url"])?;
+        host.validate(&content, &selected, ctx.rules_revision)?;
+        let previews = preview::freeze(view, host, &selected, &content, url, release)?;
+        preview::selection(view, &self.draft, &self.announcement()["media"], release)?;
+        release["announcementDraftContent"] = content;
+        release["announcementMediaFiles"] = json!(staged.files);
+        Ok(previews)
+    }
+
+    /// A missing publication must be an authoritative read miss. Any
+    /// existing row comes from the host under the exact publication ID.
+    /// Never accept media, links or an earlier review ID from a request body.
+    pub fn finish(
+        self,
+        view: &impl Studio,
+        ctx: Context<'_>,
+        host: &impl Documents,
+        staged: Staged,
+        existing: Option<Value>,
+    ) -> Result<Change> {
+        let Document {
+            primary,
+            selected,
+            content,
+        } = self.compose(view, &ctx, host, &staged)?;
+        let announce = self.announcement();
         if let Some(publication) = existing {
             let id = self.publication_id().ok_or_else(conflict)?;
             if publication["announcementPublicationId"] != id
