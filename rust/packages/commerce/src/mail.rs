@@ -1,4 +1,4 @@
-//! Proof delivery. The host supplies a trusted deployment signer and a relay
+//! Commerce mail delivery. The host supplies a trusted deployment signer and a relay
 //! that deduplicates by idempotencyKey, including after an uncertain response.
 use super::*;
 use member::Repository;
@@ -147,17 +147,106 @@ fn prepare(
     ))
 }
 
-fn finish(tx: &impl Transaction, job: &V, outcome: Outcome, now: OffsetDateTime) -> Result<()> {
-    let Some(mut current) = tx.get("job", string(&job["id"])?)? else {
-        return Err(Error::StaleRevision);
+// Select the latest scoped offer, including a withdrawn one. If it has no
+// contact, never fall back to the recipient of a different offer.
+fn notice(tx: &impl Transaction, job: &V, base: &str) -> Result<Option<V>> {
+    string(&job["referenceId"])?;
+    string(&job["ownerId"])?;
+    if job["deploymentId"] != tx.deployment()
+        || !matches!(job["environment"].as_str(), Some("live" | "sandbox"))
+    {
+        return Err(Error::ForeignScope);
+    }
+    let mut latest = None;
+    for offer in tx.list("offer")?.into_iter().filter(|o| same(o, job)) {
+        let created = instant(&offer["createdAt"])?;
+        if latest
+            .as_ref()
+            .is_none_or(|(previous, _)| created > *previous)
+        {
+            latest = Some((created, offer));
+        }
+    }
+    let Some((_, offer)) = latest else {
+        return Ok(None);
     };
-    if &current != job {
+    let address = match offer.get("supportEmail") {
+        None | Some(V::Null) => return Ok(None),
+        Some(V::String(s)) if s.is_empty() => return Ok(None),
+        Some(V::String(s)) => s,
+        _ => return Err(Error::InvalidEmail),
+    };
+    validate_email(address)?;
+    if address.chars().any(char::is_control) {
+        return Err(Error::InvalidEmail);
+    }
+    Ok(Some(json!({
+        "to":address,
+        "subject":"Creator delivery needs attention",
+        "text":format!("A delivery could not be completed. Review its status and retry at {base}/commerce/creator"),
+        "idempotencyKey":job["id"],
+    })))
+}
+
+// A relay may already have accepted the first attempt. Bind the command
+// before any I/O so an expired lease can never redirect the same key.
+fn prepare_notice(
+    tx: &impl Transaction,
+    job: &V,
+    base: &str,
+    at: OffsetDateTime,
+    sign: impl FnOnce(&[u8]) -> String,
+) -> Result<(V, Option<V>)> {
+    delivery::current(tx, job, at)?;
+    let mut bound = job.clone();
+    let message = notice(tx, job, base)?;
+    if let Some(ref payload) = message {
+        let signature = sign(
+            json!([
+                tx.deployment(),
+                job["ownerId"],
+                job["environment"],
+                "delivery-notice-v1",
+                job["id"],
+                payload["to"],
+                payload["subject"],
+                payload["text"],
+            ])
+            .to_string()
+            .as_bytes(),
+        );
+        if signature.len() != 43
+            || !signature
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        {
+            return Err(Error::InvalidCredentials);
+        }
+        let fingerprint = digest(signature.as_bytes());
+        if let Some(saved) = job.get("noticeFingerprint") {
+            if !bool::from(fingerprint.as_bytes().ct_eq(string(saved)?.as_bytes())) {
+                return Err(Error::StaleRevision);
+            }
+        } else {
+            bound["noticeFingerprint"] = json!(fingerprint);
+            tx.update("job", &bound)?;
+        }
+    } else if job.get("noticeFingerprint").is_some() {
         return Err(Error::StaleRevision);
     }
+    Ok((bound, message))
+}
+
+fn finish(tx: &impl Transaction, job: &V, outcome: Outcome, now: OffsetDateTime) -> Result<()> {
+    delivery::current(tx, job, now)?;
+    let mut current = job.clone();
     let fields = current.as_object_mut().ok_or(Error::InvalidRecord)?;
     fields.remove("leaseUntil");
     if outcome == Outcome::Accepted {
         fields.remove("lastError");
+        if job["kind"] == "creator_notice" {
+            fields.remove("noticeFingerprint");
+        }
         current["state"] = json!("done");
     } else {
         let attempts = job["attempts"].as_u64().ok_or(Error::InvalidRecord)?;
@@ -173,7 +262,7 @@ fn finish(tx: &impl Transaction, job: &V, outcome: Outcome, now: OffsetDateTime)
     tx.update("job", &current)
 }
 
-/// Process only proof mail, without claiming other worker kinds. Returns a job
+/// Process proof and gift mail, without claiming other worker kinds. Returns a job
 /// identifier, never the message. External delivery runs outside transactions.
 /// The relay must enforce durable idempotency across attempts and worker crashes.
 pub fn run_next(
@@ -183,6 +272,31 @@ pub fn run_next(
     clock: impl Fn() -> OffsetDateTime,
     sign: impl FnOnce(&[u8]) -> String,
     send: impl FnOnce(V) -> Outcome,
+) -> Result<Option<String>> {
+    process(repo, worker, public_base, clock, sign, send, false)
+}
+
+/// Opt into creator delivery notices alongside proof and gift mail. Only
+/// use this with a relay that deduplicates delivery by the stable job ID.
+pub fn run_next_with_notices(
+    repo: &mut impl Repository,
+    worker: &str,
+    public_base: &str,
+    clock: impl Fn() -> OffsetDateTime,
+    sign: impl FnOnce(&[u8]) -> String,
+    send: impl FnOnce(V) -> Outcome,
+) -> Result<Option<String>> {
+    process(repo, worker, public_base, clock, sign, send, true)
+}
+
+fn process(
+    repo: &mut impl Repository,
+    worker: &str,
+    public_base: &str,
+    clock: impl Fn() -> OffsetDateTime,
+    sign: impl FnOnce(&[u8]) -> String,
+    send: impl FnOnce(V) -> Outcome,
+    notices: bool,
 ) -> Result<Option<String>> {
     let base = url::Url::parse(public_base).map_err(|_| Error::InvalidRecord)?;
     if worker.trim().is_empty()
@@ -198,19 +312,35 @@ pub fn run_next(
     }
     let Some(job) = repo.transaction(|tx| {
         crate::delivery::claim(tx, worker, clock(), |job| {
-            job["kind"] == "gift_email" || template(&job["kind"]).is_some()
+            job["kind"] == "gift_email"
+                || template(&job["kind"]).is_some()
+                || (notices && job["kind"] == "creator_notice")
         })
     })?
     else {
         return Ok(None);
     };
-    let message = repo
-        .transaction(|tx| prepare(tx, &job, base.as_str().trim_end_matches('/'), clock(), sign));
-    let outcome = match message {
-        Ok(Some(message)) => send(message),
-        Ok(None) => Outcome::Accepted,
+    let prepared = repo.transaction(|tx| {
+        let origin = base.as_str().trim_end_matches('/');
+        if job["kind"] == "creator_notice" {
+            prepare_notice(tx, &job, origin, clock(), sign)
+        } else {
+            Ok((job.clone(), prepare(tx, &job, origin, clock(), sign)?))
+        }
+    });
+    let (job, outcome) = match prepared {
+        Ok((bound, Some(message))) => (bound, send(message)),
+        Ok((bound, None)) => (bound, Outcome::Accepted),
         Err(error) => {
-            repo.transaction(|tx| finish(tx, &job, Outcome::Rejected, clock()))?;
+            // Preparation can fail after another attempt lost its reply.
+            // A changed recipient cannot resolve that earlier uncertainty.
+            let disposition =
+                if job["kind"] == "creator_notice" && job.get("noticeFingerprint").is_some() {
+                    Outcome::Unknown
+                } else {
+                    Outcome::Rejected
+                };
+            repo.transaction(|tx| finish(tx, &job, disposition, clock()))?;
             return Err(error);
         }
     };

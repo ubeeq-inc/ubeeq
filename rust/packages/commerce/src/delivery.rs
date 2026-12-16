@@ -43,9 +43,8 @@ fn instant(value: &V) -> Result<OffsetDateTime> {
     OffsetDateTime::parse(string(value)?, &Rfc3339).map_err(|_| Error::InvalidRecord)
 }
 
-pub(super) fn claim(
+pub(super) fn due(
     tx: &impl Transaction,
-    worker: &str,
     now: OffsetDateTime,
     accepts: impl Fn(&V) -> bool,
 ) -> Result<Option<V>> {
@@ -64,7 +63,16 @@ pub(super) fn claim(
             candidate = Some((due, job));
         }
     }
-    let Some((_, mut job)) = candidate else {
+    Ok(candidate.map(|(_, job)| job))
+}
+
+pub(super) fn claim(
+    tx: &impl Transaction,
+    worker: &str,
+    now: OffsetDateTime,
+    accepts: impl Fn(&V) -> bool,
+) -> Result<Option<V>> {
+    let Some(mut job) = due(tx, now, accepts)? else {
         return Ok(None);
     };
     if job["deploymentId"] != tx.deployment() {

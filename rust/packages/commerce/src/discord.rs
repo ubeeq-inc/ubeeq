@@ -362,9 +362,24 @@ pub fn tick<R: member::Repository>(
 where
     for<'a> R::Tx<'a>: Erasure,
 {
+    Ok(run_next(repo, provider, worker, clock)?.map_or(Outcome::Idle, |(_, v)| v))
+}
+
+/// Report the identifier that was actually claimed, including a scheduled retry.
+/// Never infer the job ID from an earlier queue observation.
+pub fn run_next<R: member::Repository>(
+    repo: &mut R,
+    provider: &mut impl Provider,
+    worker: &str,
+    clock: impl Fn() -> OffsetDateTime,
+) -> Result<Option<(String, Outcome)>>
+where
+    for<'a> R::Tx<'a>: Erasure,
+{
     let Some(job) = repo.transaction(|tx| claim(tx, worker, clock()))? else {
-        return Ok(Outcome::Idle);
+        return Ok(None);
     };
+    let id = string(&job.row["id"])?.to_owned();
     let mut failure = None;
     let mut wait = 0;
     for target in job.targets() {
@@ -396,7 +411,10 @@ where
         }
     }
     repo.transaction(|tx| job.finish(tx, clock(), failure, wait))?;
-    Ok(failure.map_or(Outcome::Delivered, Outcome::Retry))
+    Ok(Some((
+        id,
+        failure.map_or(Outcome::Delivered, Outcome::Retry),
+    )))
 }
 
 /// A deployment-bound lock source paired with the repository used for tick.
