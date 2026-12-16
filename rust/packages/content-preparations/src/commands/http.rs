@@ -70,6 +70,7 @@ fn capabilities(view: &impl Studio, full: bool) -> Result<Value> {
 /// A plain response, a private save continuation, or an upload whose
 /// descriptor must be freshly authorized. These outcomes are disjoint.
 pub enum Plan {
+    Previews(super::representations::Preparation),
     Control(super::release::Control),
     Ready(Transaction),
     /// A multi-command import. Only Step::Finished is a response.
@@ -156,6 +157,13 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         expected_revision: body["expectedRevision"].as_u64().unwrap_or(u64::MAX),
     };
     let action = match route {
+        Route::Previews => {
+            return Ok(Plan::Previews(super::representations::start(
+                view,
+                edit,
+                &body["recipes"],
+            )?));
+        }
         Route::ReleaseStatus => return Ok(read(super::release::status(view, id)?)),
         Route::CancelRelease => return super::release::cancel(view, edit, at),
         Route::ResumeRelease => return Ok(Plan::Control(super::release::resume(view, id)?)),

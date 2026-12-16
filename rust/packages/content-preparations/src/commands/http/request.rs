@@ -26,6 +26,7 @@ pub enum Route {
     Stage,
     Complete,
     Review,
+    Previews,
     Save,
     Resume,
     Refresh,
@@ -98,6 +99,7 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
         ("POST", "workflows", 7, Some("objects")) if parts[6].eq_ignore_ascii_case("complete") => {
             Route::Complete
         }
+        ("POST", "workflows", 5, Some("previews")) => Route::Previews,
         ("POST", "workflows", 5, Some("review")) => Route::Review,
         ("POST", "workflows", 5, Some("save")) => Route::Save,
         ("POST", "workflows", 5, Some("resume")) => Route::Resume,

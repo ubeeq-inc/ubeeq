@@ -227,6 +227,44 @@ impl commands::http::Studio for Fixture<'_> {
     }
 }
 
+impl commands::representations::Media for Fixture<'_> {
+    fn native_binding(
+        &self,
+        work: &Value,
+    ) -> std::result::Result<Option<Value>, commands::Failure> {
+        Ok(self.0["bindings"]
+            .get(work["workId"].as_str().unwrap())
+            .cloned())
+    }
+    fn representation(&self, id: &str) -> std::result::Result<Option<Value>, commands::Failure> {
+        Ok(self.0["representations"].get(id).cloned())
+    }
+    fn full_file(&self, _: &Value, asset: &Value) -> std::result::Result<Value, commands::Failure> {
+        self.0["fullFiles"]
+            .get(asset["assetId"].as_str().unwrap())
+            .cloned()
+            .ok_or(Error::Unavailable.into())
+    }
+    fn uploaded(&self, source: &Value) -> std::result::Result<Value, commands::Failure> {
+        self.0["uploadsById"]
+            .get(source["fileId"].as_str().unwrap())
+            .cloned()
+            .ok_or(Error::Unavailable.into())
+    }
+    fn generated(
+        &self,
+        _: &Value,
+        asset: &Value,
+        recipe: &Value,
+    ) -> std::result::Result<Value, commands::Failure> {
+        let result = &self.0["renders"][asset["assetId"].as_str().unwrap()];
+        if result["recipe"] != *recipe {
+            return Err(Error::RevisionConflict.into());
+        }
+        Ok(result["file"].clone())
+    }
+}
+
 fn web(v: &Value) -> Value {
     use commands::http::{Plan, Session, plan, select};
     let view = Fixture(v);
@@ -252,6 +290,14 @@ fn web(v: &Value) -> Value {
         });
     match outcome {
         Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        Ok(Plan::Previews(plan)) => match plan.next(
+            &view,
+            &view,
+            v["at"].as_str().unwrap_or("2026-11-14T00:00:00.000Z"),
+        ) {
+            Ok(step) => json!({"preview":step}),
+            Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        },
         Ok(Plan::Control(control)) => json!({"control":control}),
         Ok(Plan::Ready(tx)) => json!({"reply":selected.reply(Ok(tx.result)),"writes":tx.writes}),
         Ok(Plan::Recover {
@@ -278,6 +324,17 @@ fn authoring(v: &Value, action: &str) -> Value {
         return web(v);
     }
     let view = Fixture(v);
+    if action == "fullRepresentation" {
+        return match commands::representations::full(
+            &view,
+            &view,
+            &v["reference"],
+            v["protected"] == true,
+        ) {
+            Ok(output) => json!({"output":output}),
+            Err(e) => json!({"code":e.code,"message":e.message,"status":e.status}),
+        };
+    }
     if action == "acknowledgeCleanup" {
         return match commands::release::acknowledge_cleanup(&view, &v["pending"]) {
             Ok(next) => json!({"release":next}),

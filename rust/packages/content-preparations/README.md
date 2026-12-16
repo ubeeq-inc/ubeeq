@@ -239,3 +239,44 @@ The latter interrupts real Node saves after acceptance and compares Rust
 steps with the observed calls and records. The example binary uses synthetic
 permissions and an in-memory test fixture. Durable commit behavior must be
 verified separately by each storage adapter.
+
+## Private previews and full manifests
+
+Use `POST /studio/content/workflows/{id}/previews` with
+`expectedRevision` and optional `recipes` keyed by Work ID. An authenticated
+editor can select prepared files, independent Works or generated previews.
+A premium gallery also requires current collection management authority.
+A successful request advances the draft revision and clears the old review.
+It never publishes content or modifies an existing published gallery.
+
+Hosts matching `Route` and `Plan` must support the new `Previews` variant.
+Call `Preparation::next` on a fresh scoped snapshot for each step. Verify
+the actor, home and every read as commit conditions, including absence.
+
+* Insert a private `Step::Store` representation under its canonical digest
+  only if absent. An identical stored output can survive an interruption
+  or a later gallery conflict. Never return its file keys to the caller.
+* Commit `Step::Apply` as one transaction with the draft, optional
+  organization revision, gallery and ordered membership. Reauthorize
+  retries and read current state after an uncertain commit.
+* Use `representations::full` only with the protection decision from the
+  host. Its output is private. Creating a manifest conveys no audience
+  or delivery rights.
+
+The `Media` adapter supplies current native placements, verified source
+descriptors, immutable private PNG receipts and complete stored manifests.
+It must verify scope, custody, bytes and permission to reuse every input.
+For image requests, apply the current Creator watermark policy, honor
+orientation, enforce the 100 million pixel input bound and reject animated
+sources before rendering. Bind the stored file to the source digest,
+recipe, watermark and renderer version. Never substitute the original.
+If the host cannot verify an input or supply a processor, hold the request.
+
+Text ranges count UTF-16 code units including line separators. Ranges
+that split a surrogate pair are rejected so stored text remains valid.
+Unknown native bindings and inconsistent stored digests also fail closed.
+
+The preparation comparison suite runs the existing image processor and
+checks the Rust plan with the resulting file receipts. It covers real
+PNG bytes, manifests, gallery transactions, scope changes and retries.
+A host must qualify its renderer and storage adapter separately.

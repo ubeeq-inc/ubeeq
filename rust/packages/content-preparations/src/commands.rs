@@ -13,6 +13,7 @@ pub mod changes;
 pub mod http;
 mod presets;
 pub mod release;
+pub mod representations;
 pub use presets::{Preset, Setups, preset, presets, versions};
 mod blocks;
 mod choices;
