@@ -102,6 +102,7 @@ has the actual features, offerings and destinations bound.
 | `Ready` | Commit all effects or verify the read guards before sending the result. |
 | `Recover` | Commit acceptance, run recovery by the returned IDs and read the resulting draft. Never send the internal accepted operation as a saved draft. |
 | `DescribeUpload` | Commit source admission, reauthorize access to the pending file and add a fresh upload descriptor. |
+| `Announcement` | Resolve authorized document inputs and commit a private review or an unsent draft. |
 | `ReleaseReview` | Use the authorized release driver with its own reviewed evidence. |
 
 Use `Matched::reply` for JSON and HEAD response handling. All replies are
@@ -312,3 +313,32 @@ The comparison suite uses the existing HTTP handler, release service
 and private representation reader with synthetic in-memory storage.
 Additional Rust cases exercise damaged rows, lost scope, expiry during
 I/O, response limits and header safety.
+
+## Private announcement authoring
+
+Two POST operations share `Plan::Announcement`. They live under
+`/studio/content/workflows/{id}/announcement-draft` and the same path
+with `/review` appended. Both forms also accept the API prefix. The only
+client precondition is the expected workflow revision. The server chooses
+the actor, review ID, clock, template data, source links and media.
+
+* Resolve the subject, all current targets, Creator, available destinations
+  and public links inside the same guarded read. Use the actual template
+  renderer, normalization rules and destination-specific documents through
+  `announcement::Documents`. A text-only authoring template can omit a
+  public URL. The default template and linked reviews require a durable URL.
+* For reviews, provide the rules revision and only media staged under current
+  authority. Keep immutable file receipts and source fingerprints in the
+  private release. Return just the response projection. Recheck the entire
+  read set and atomically save the reviewed draft and its matching release.
+  A failed review never creates a publication.
+* For direct drafts, reject selected media, load the existing publication
+  by the server-derived ID and verify the original idempotency binding.
+  Claim the ID and key with the unsent authoring row and its projection in
+  one transaction. On replay return the stored row after current access
+  checks. Neither operation approves a release or contacts a provider.
+
+Hosts matching `Route` or `Plan` must implement both authoring paths.
+The local comparison covers field-level document inputs, release records,
+rendered previews, unsent claims, access changes and retry behavior.
+Host storage, policy and media verification require separate evidence.

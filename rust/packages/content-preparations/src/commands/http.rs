@@ -73,6 +73,8 @@ pub enum Plan {
     /// A private byte response. A host must verify the sealed selection
     /// and recheck its read guards before returning the bytes.
     ReviewMedia(super::review_media::Read),
+    /// Unsent authoring or private review. Every input is supplied by the host.
+    Announcement(Box<super::announcement::Request>),
     Previews(super::representations::Preparation),
     Control(super::release::Control),
     Ready(Transaction),
@@ -160,6 +162,14 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         expected_revision: body["expectedRevision"].as_u64().unwrap_or(u64::MAX),
     };
     let action = match route {
+        Route::AnnouncementReview | Route::AnnouncementDraft => {
+            return Ok(Plan::Announcement(Box::new(super::announcement::begin(
+                view,
+                edit,
+                (route == Route::AnnouncementReview).then_some(new_id),
+                at,
+            )?)));
+        }
         Route::ReviewMedia => {
             let (output, component) = request.media.as_ref().ok_or(Error::InvalidInput)?;
             return Ok(Plan::ReviewMedia(super::review_media::select(

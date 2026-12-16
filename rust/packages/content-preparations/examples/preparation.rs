@@ -312,6 +312,99 @@ fn review_media(
     Ok(json!({"status":200,"headers":reply.headers,"body":reply.body}))
 }
 
+// Each callback records what Rust sent the host. The oracle records the
+// corresponding inputs independently while running the real coordinator.
+struct Documents<'a> {
+    fixture: &'a Value,
+    trace: std::cell::RefCell<Vec<Value>>,
+}
+type AuthoringResult<T> = std::result::Result<T, commands::Failure>;
+impl commands::announcement::Documents for Documents<'_> {
+    fn render(&self, spec: &Value) -> AuthoringResult<Vec<Value>> {
+        self.trace.borrow_mut().push(json!(["render", spec]));
+        let key = spec["destinationKey"].as_str().unwrap_or("base");
+        self.fixture["rendered"][key]
+            .as_array()
+            .cloned()
+            .ok_or_else(|| Error::Unavailable.into())
+    }
+    fn parse(&self, document: &Value, works: &[String]) -> AuthoringResult<Value> {
+        self.trace
+            .borrow_mut()
+            .push(json!(["parse", document, works]));
+        let mut content = document.clone();
+        content["text"] = json!("Saved announcement text");
+        if document["url"].is_string() {
+            content["primary"] = json!({"url":document["url"]});
+        }
+        Ok(content)
+    }
+    fn for_destination(&self, document: &Value, id: &str) -> AuthoringResult<Value> {
+        self.trace
+            .borrow_mut()
+            .push(json!(["destination", document, id]));
+        Ok(document.clone())
+    }
+    fn validate(&self, content: &Value, options: &[&Value], rules: &Value) -> AuthoringResult<()> {
+        self.trace
+            .borrow_mut()
+            .push(json!(["validate", content, options, rules]));
+        if self.fixture["reject"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(())
+    }
+    fn validate_trigger(&self, trigger: &Value) -> AuthoringResult<()> {
+        self.trace.borrow_mut().push(json!(["trigger", trigger]));
+        if self.fixture["invalidTrigger"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(())
+    }
+}
+
+fn announce(
+    v: &Value,
+    request: commands::announcement::Request,
+) -> AuthoringResult<(Value, Value, Value)> {
+    use commands::announcement::{Change, Context, Staged};
+    let f = &v["host"];
+    let host = Documents {
+        fixture: f,
+        trace: Default::default(),
+    };
+    let ctx = Context {
+        creator: &f["creator"],
+        primary: f.get("link"),
+        origin: f["origin"].as_str(),
+        destinations: f["destinations"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+        rules_revision: &f["rulesRevision"],
+        activation: f["activation"] == true,
+        draft_provider: f["provider"].as_str().unwrap_or_default(),
+    };
+    let staged = Staged {
+        blocks: f["blocks"].as_array().cloned().unwrap_or_default(),
+        files: f["files"].as_array().cloned().unwrap_or_default(),
+    };
+    let view = Fixture(v.get("finalView").unwrap_or(v));
+    let (body, writes) =
+        match request.finish(&view, ctx, &host, staged, f.get("existing").cloned())? {
+            Change::Create { publication } => {
+                (publication.clone(), json!([{"publication":publication}]))
+            }
+            Change::Existing { publication } => (publication, json!([])),
+            Change::Review {
+                draft,
+                release,
+                response,
+            } => (response, json!([{"draft":draft},{"release":release}])),
+        };
+    Ok((body, writes, Value::Array(host.trace.into_inner())))
+}
+
 fn web(v: &Value) -> Value {
     use commands::http::{Plan, Session, plan, select};
     let view = Fixture(v);
@@ -337,6 +430,12 @@ fn web(v: &Value) -> Value {
         });
     match outcome {
         Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        Ok(Plan::Announcement(request)) => match announce(v, *request) {
+            Ok((body, writes, trace)) => {
+                json!({"reply":selected.reply(Ok(body)),"writes":writes,"trace":trace})
+            }
+            Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        },
         Ok(Plan::ReviewMedia(read)) => match review_media(v, read) {
             Ok(reply) => json!({"reply":reply,"writes":[]}),
             Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
