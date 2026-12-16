@@ -37,7 +37,13 @@ Child and completion keys use the runtime's canonical JSON fingerprint.
 Recovery reconstructs progress from the ordered receipts, including shared
 Work revisions, existing references, supporting attachments and nested
 collections. A missing earlier receipt, changed content, wrong identity or
-conflicting result stops the command. A completed replay returns no writes.
+conflicting result stops the command. While a draft is unfinished, recovery
+also checks the latest committed revision of every participating Work before
+advancing another child or completing the draft. This intentionally tightens
+the reference service's receipt replay. A concurrent edit, removal or loss of
+draft status on a newly assembled Work requires review. Referenced Works
+retain their original publication status rules. A completed replay returns
+no writes and permits later edits.
 No new persisted format or separate queue is required.
 
 ## Verification

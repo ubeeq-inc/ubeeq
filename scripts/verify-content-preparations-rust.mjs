@@ -408,6 +408,44 @@ fault(authored[1], "moved work", (data) => {
 fault(authored[1], "published work", (data) => {
   Object.values(data.work)[0].status = "published";
 });
+// The reference service does not reopen every completed child. Recovery
+// tightens that behavior while the operation is still in progress.
+fault(annotated[1], "single Work edited before completion", (data) => {
+  Object.values(data.work)[0].revision++;
+});
+fault(separate[1], "unrelated next child cannot hide stale Work", (data) => {
+  Object.values(data.work)[0].revision++;
+});
+fault(group[2], "first Work changed before membership commit", (data) => {
+  const [first] = data.draft[data.id].units;
+  data.work[first.id].revision++;
+});
+fault(images[2], "latest shared Work edited", (data) => {
+  Object.values(data.work)[0].revision++;
+});
+fault(existing[1], "existing reference changed during recovery", (data) => {
+  data.work[work.id].revision++;
+});
+fault(annotated[1], "new Work published before completion", (data) => {
+  Object.values(data.work)[0].status = "published";
+});
+fault(annotated[1], "new Work archived before completion", (data) => {
+  Object.values(data.work)[0].managementState = "archived";
+});
+fault(
+  annotated[1],
+  "missing committed Work",
+  (data) => {
+    data.work = {};
+  },
+  "not_found",
+);
+const editedAfterCompletion = copy(annotated.at(-1));
+Object.values(editedAfterCompletion.work)[0].revision++;
+check("completed replay after later edit", editedAfterCompletion, {
+  finished: true,
+  writes: [],
+});
 fault(authored.at(-1), "wrong completion receipt", (data) => {
   data.receipt[digest(["save", "complete"])].result.title = "wrong";
 });

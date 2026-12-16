@@ -168,6 +168,9 @@ pub(super) fn reconstruct<'a>(
         return Err(InvalidInput);
     }
     let single = originals.len() == 1;
+    // Several originals may deliberately advance the same Work. Only its
+    // final receipt in the committed prefix identifies its current revision.
+    let mut committed = std::collections::BTreeMap::new();
     let mut ids = vec![];
     let mut pending = None;
     for original in originals {
@@ -188,6 +191,8 @@ pub(super) fn reconstruct<'a>(
             require(pending.is_none() && done["digest"] == child.digest)?;
             child.project(&mut expected, done.get("result"), updated)?;
             if let Some(id) = child.work_id {
+                let created = original["existingWork"].is_null();
+                committed.insert(id.clone(), (done["result"].clone(), created));
                 ids.push(id)
             }
         } else if pending.is_none() {
@@ -204,5 +209,14 @@ pub(super) fn reconstruct<'a>(
         }
     }
     require(expected == *current)?;
+    for (id, (reference, created)) in committed {
+        if created {
+            let row = view.read(Record::Work, &id)?.ok_or(Error::NotFound)?;
+            assemble::require_draft(view, &row, &id)?;
+            require(row["revision"] == reference["revision"])?;
+        } else {
+            target(view, &reference)?;
+        }
+    }
     Ok(Replay { ids, pending })
 }

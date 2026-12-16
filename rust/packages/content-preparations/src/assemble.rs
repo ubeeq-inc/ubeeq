@@ -77,13 +77,7 @@ impl<'a, T: View> Assembly<'a, T> {
                 value
             }
         };
-        require(
-            scoped(view, &work)
-                && work["workId"] == id
-                && work["status"] == "draft"
-                && work["deletedAt"].is_null()
-                && work["archivedAt"].is_null(),
-        )?;
+        require_draft(view, &work, id)?;
         if let Some(expected) = list(&progress["units"])?
             .iter()
             .find(|u| u["kind"] == "work" && u["id"] == id)
@@ -288,4 +282,15 @@ impl<'a, T: View> Assembly<'a, T> {
             json!({"kind":"work","id":self.work["workId"],"revision":revision(&self.work["revision"])?}),
         )
     }
+}
+
+pub(super) fn require_draft(view: &impl View, work: &Value, id: &str) -> Result<()> {
+    require(
+        scoped(view, work)
+            && work["workId"] == id
+            && work["status"] == "draft"
+            && work["deletedAt"].is_null()
+            && work["archivedAt"].is_null()
+            && work["managementState"] != "archived",
+    )
 }
