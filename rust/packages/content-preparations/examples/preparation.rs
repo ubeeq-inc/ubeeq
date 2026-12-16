@@ -2,7 +2,7 @@
 //! fixtures only. Hosts must bind transactions to actual regional authority.
 use serde_json::{Value, json};
 use std::io::{self, Read};
-use ubeeq_content_preparations::{Error, Record, Result, Scope, View, next};
+use ubeeq_content_preparations::{Error, Record, Result, Scope, View, commands, next};
 
 struct Fixture<'a>(&'a Value);
 impl View for Fixture<'_> {
@@ -74,6 +74,146 @@ impl View for Fixture<'_> {
     }
 }
 
+impl commands::Editor for Fixture<'_> {
+    fn actor(&self) -> &str {
+        self.0["actor"].as_str().unwrap_or("owner")
+    }
+    fn context(&self, _: &Value) -> Result<commands::Context> {
+        let c = &self.0["context"];
+        Ok(commands::Context {
+            prior: self.0["draft"]
+                .as_object()
+                .unwrap()
+                .values()
+                .cloned()
+                .collect(),
+            creator_preference: c["creatorPreference"].clone(),
+            unit_preference: c["unitPreference"].clone(),
+            discovery: c["discovery"].clone(),
+            resolved: serde_json::from_value(c["resolved"].clone()).unwrap_or_default(),
+            direct: serde_json::from_value(c["direct"].clone()).unwrap_or_default(),
+            collections: serde_json::from_value(c["collections"].clone()).unwrap_or_default(),
+        })
+    }
+    fn components(&self, work_id: &str) -> Result<Vec<Value>> {
+        self.assets(work_id)
+    }
+    fn asset(&self, id: &str) -> Result<Option<Value>> {
+        Ok(self.0["asset"].get(id).cloned())
+    }
+    fn inspection(&self, id: &str) -> Result<Option<commands::Inspection>> {
+        Ok(self.0["inspected"].get(id).map(|f| commands::Inspection {
+            file: f.clone(),
+            checksum: f["checksumSha256"].as_str().unwrap_or_default().to_string(),
+        }))
+    }
+    fn prepare_upload(&self, id: &str, _: &Value, _: &str) -> Result<Value> {
+        assert_eq!(self.0["prepared"]["fileId"], id);
+        Ok(self.0["prepared"].clone())
+    }
+    fn default_settings(&self) -> Result<Value> {
+        Ok(self.0["defaults"].clone())
+    }
+    fn presets(&self) -> Result<Vec<Value>> {
+        if self.0["failRead"] == "preset" {
+            return Err(Error::Unavailable);
+        }
+        Ok(self.0["presets"].as_array().cloned().unwrap_or_default())
+    }
+}
+
+impl commands::Catalogue for Fixture<'_> {
+    fn works(&self) -> Result<Vec<Value>> {
+        Ok(self.0["work"]
+            .as_object()
+            .unwrap()
+            .values()
+            .cloned()
+            .collect())
+    }
+    fn collections(&self) -> Result<Vec<Value>> {
+        Ok(self.0["context"]["collections"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+    fn member_ids(&self, _: &str) -> Result<Vec<String>> {
+        Ok(serde_json::from_value(self.0["context"]["direct"].clone()).unwrap_or_default())
+    }
+}
+
+fn authoring(v: &Value, action: &str) -> Value {
+    let view = Fixture(v);
+    let id = v["id"].as_str().unwrap();
+    let request = commands::Edit {
+        id,
+        expected_revision: v["expectedRevision"].as_u64().unwrap_or(0),
+    };
+    if action == "review" {
+        return match commands::review_save(
+            &view,
+            request,
+            v["reviewId"].as_str().unwrap(),
+            "2026-11-14T00:00:00.000Z",
+        ) {
+            Ok(tx) => json!(tx),
+            Err(e) => json!({"failure":e}),
+        };
+    }
+    let project = match action {
+        "detail" => Some(commands::detail(&view, id)),
+        "choices" => Some(commands::collection_choices(&view)),
+        "standalone" => Some(commands::standalone_images(&view)),
+        "contents" => Some(commands::contents(&view, id)),
+        _ => None,
+    };
+    if let Some(result) = project {
+        return result.unwrap_or_else(|e| json!({"failure":e}));
+    }
+    if action == "blockers" {
+        return json!(commands::blockers(&v["draft"][id]).unwrap());
+    }
+    if action == "get" {
+        return match commands::get(&view, id) {
+            Ok(d) => {
+                json!({"draft":d,"inference":commands::inference(&d["entry"],d["objects"].as_array().unwrap())})
+            }
+            Err(e) => json!({"failure":e}),
+        };
+    }
+    if action == "list" {
+        let drafts = v["draft"]
+            .as_object()
+            .unwrap()
+            .values()
+            .cloned()
+            .collect::<Vec<Value>>();
+        return match commands::summaries(&view, &drafts) {
+            Ok(items) => json!({"items":items}),
+            Err(e) => json!({"failure":e}),
+        };
+    }
+    let op = v["op"].as_str().unwrap_or("save");
+    let action = match action {
+        "save" => commands::Action::Save(request),
+        "begin" => commands::Action::Begin {
+            entry: &v["entry"],
+            new_id: id,
+        },
+        "revise" => commands::Action::Revise(request, &v["patch"]),
+        "object" => commands::Action::Object(request, &v["input"]),
+        "stage" => commands::Action::StageUpload(request, &v["input"]),
+        "complete" => commands::Action::CompleteUpload(request, v["objectId"].as_str().unwrap()),
+        "refresh" => commands::Action::Refresh(request),
+        "cancel" => commands::Action::Cancel(request),
+        _ => panic!("Unexpected test action"),
+    };
+    match commands::command(&view, op, "2026-11-14T00:00:00.000Z", action) {
+        Ok(tx) => json!(tx),
+        Err(e) => json!({"failure":e}),
+    }
+}
+
 fn main() {
     let mut s = String::new();
     io::stdin().read_to_string(&mut s).unwrap();
@@ -81,6 +221,9 @@ fn main() {
     let replies = inputs
         .iter()
         .map(|v| {
+            if let Some(action) = v["action"].as_str() {
+                return authoring(v, action);
+            }
             let outcome = next(
                 &Fixture(v),
                 v["id"].as_str().unwrap(),

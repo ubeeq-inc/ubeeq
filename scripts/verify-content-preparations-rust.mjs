@@ -5,6 +5,32 @@ import { execFileSync } from "node:child_process";
 import { publicationIdentityHash as digest } from "@ubeeq/persistence";
 import { fixture } from "../packages/runtime/test/content-preparation-fixture.mjs";
 
+import { contentWorkflowBlockers, inferContentArrangement } from "@ubeeq/core";
+import { compareCommands } from "./verify-content-draft-commands-rust.mjs";
+
+// Ask the existing service to choose the save transaction. Capture each
+// logical effect in order, including the receipt for an incomplete draft.
+function recordCommand(service, atomic) {
+  const writes = [];
+  const put = atomic.put.bind(atomic);
+  atomic.put = async (kind, id, value) => {
+    await put(kind, id, value);
+    const name =
+      kind === service.kind("creator")
+        ? "putDraft"
+        : kind === service.kind("creator", "operation")
+          ? "insertOperation"
+          : kind === service.kind("creator", "receipt")
+            ? "insertReceipt"
+            : undefined;
+    assert.ok(name, kind);
+    writes.push(
+      copy({ kind: name, ...(name === "insertReceipt" ? { id } : {}), value }),
+    );
+  };
+  return writes;
+}
+
 const built = execFileSync(
   "cargo",
   [
@@ -207,10 +233,29 @@ async function scenario(
       },
     });
   };
+  const request = {
+    action: "save",
+    expectedRevision: draft.revision,
+    defaults: host.defaultSettings(),
+    presets: await service.presets("creator"),
+  };
+  const input = { ...read(), ...request };
+  const writes = recordCommand(service, atomic);
+  const captureAcceptance = atomic.put;
+  check(
+    name + " blockers",
+    { ...input, action: "blockers" },
+    contentWorkflowBlockers(draft),
+  );
+  check(
+    name + " inference",
+    { ...input, action: "get" },
+    { draft, inference: inferContentArrangement(draft.entry, draft.objects) },
+  );
   // Revoke after the accepted parent commits. The next child must recheck
   // authority, preserving the entire parent command for the worker.
   atomic.put = async (kind, id, value) => {
-    await put(kind, id, value);
+    await captureAcceptance(kind, id, value);
     if (kind === service.kind("creator", "receipt") && id === "save")
       f.afterCommit(() => f.revoke());
   };
@@ -222,6 +267,13 @@ async function scenario(
   f.allow();
   let before = read();
   assert.equal(before.draft[draft.id].state, "accepted", name);
+  const result = before.operation.save;
+  check(name + " save decision", input, { result, writes });
+  check(
+    name + " accepted replay",
+    { ...before, ...request },
+    { result, writes: [] },
+  );
   const frames = [before];
   capture = true;
   atomic.put = async (kind, id, value) => {
@@ -247,6 +299,11 @@ async function scenario(
   assert.deepEqual(events, []);
   assert.equal(await service.recoverNext(), undefined);
   check(name + " replay", read(), { finished: true, writes: [] });
+  check(
+    name + " completed save replay",
+    { ...read(), ...request },
+    { result, writes: [] },
+  );
   return frames;
 }
 
@@ -586,6 +643,7 @@ for (const [label, edit] of [
     "invalid_input",
   );
 }
+await compareCommands({ fixture, check, recordCommand });
 const actual = JSON.parse(
   execFileSync(binary, [], {
     input: JSON.stringify(inputs),
