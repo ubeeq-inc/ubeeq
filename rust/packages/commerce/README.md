@@ -665,3 +665,31 @@ Run `cargo test --locked --manifest-path rust/adapters/local-commerce/Cargo.toml
 after the Node build. The local comparison uses the Node service and
 SQLite with a simulated relay. It covers recipient selection, ordering,
 disabled jobs, replay, lost replies, expired leases and contact changes.
+
+## Periodic Commerce maintenance
+
+With the `access` feature, call `queue::maintenance::schedule` in one
+transaction before selecting a job. Use a trusted UTC clock. The default
+reconciliation batch admits up to 100 new jobs, with a 30-day payment
+window. Enable optional role scheduling only when supported by the host.
+Role checks use a separate batch of up to 100. Run credential revocation
+outside this transaction and retain the reference until revocation succeeds.
+
+A non-completed job older than 15 minutes triggers an audit at most once
+per hour per owner and environment, with one creator notice per UTC day.
+Use `mail::run_next_with_notices` to deliver it. The queue and rate windows
+are durable across retries. No new record type is needed.
+
+The scheduler removes expired sessions and logins, expired or used email
+proofs, claims and OAuth state, and system rate counters older than 24
+hours. It strips expired raw event bodies while retaining the receipt.
+It deliberately preserves historical audits past the previous 365-day
+cutoff. Hosts must account for this storage and apply any separately
+approved retention policy outside the scheduler.
+
+Adapters implement `queue::maintenance::Store` alongside ephemeral
+erasure. Verify the expiry receipt against the same transaction before
+deleting a counter and its unique keys. A conflict rolls back the entire
+pass. Run `cargo test --locked --manifest-path rust/adapters/local-commerce/Cargo.toml --test maintenance`
+after the Node build to compare independent SQLite stores, including
+cutoffs, mixed scopes, repeat runs and transaction rollback.
