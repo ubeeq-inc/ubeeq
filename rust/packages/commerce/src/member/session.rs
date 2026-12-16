@@ -5,11 +5,11 @@ pub mod credentials;
 pub mod customer_profile;
 #[cfg(feature = "access")]
 pub mod discord;
+#[cfg(feature = "access")]
+pub mod download;
 pub mod email;
 #[cfg(feature = "access")]
 pub mod library;
-#[cfg(feature = "access")]
-pub mod download;
 mod password;
 pub mod recovery;
 /// Unsupported is only for providers without a receipt lookup.

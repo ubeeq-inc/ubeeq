@@ -92,6 +92,12 @@ pub fn validate(v: &V) -> std::result::Result<(), Failure> {
     }
     Ok(())
 }
+pub(super) fn accepts_checkouts(app: &V) -> bool {
+    app["drainingUntil"].is_null()
+        && app["acceptsCheckouts"] == true
+        && matches!(app["state"].as_str(), Some("configured" | "verified"))
+}
+
 impl Manager<'_> {
     /// Resolve the connection before media preparation. Publication checks
     /// the pinned ID again against the transaction's current connection map.
@@ -115,9 +121,7 @@ impl Manager<'_> {
             .filter(|(id, a)| {
                 a["id"] == id.as_str()
                     && same(a, &scope)
-                    && a["drainingUntil"].is_null()
-                    && a["acceptsCheckouts"] == true
-                    && matches!(a["state"].as_str(), Some("configured" | "verified"))
+                    && accepts_checkouts(a)
                     && (v["connectionId"].is_null() || a["id"] == v["connectionId"])
             });
         let Some((_, app)) = apps.next() else {

@@ -576,3 +576,18 @@ length. This applies to direct uploads and initial reviewed collections.
 An uncertain write leaves the reservation pending until verified. A retry
 returns the original receipt and cannot switch the asset to another version.
 Content-addressed stores can continue using `Manager::confirm_upload`.
+
+## Creator offer review
+
+Use `management::Manager::review_offer` after checking the actor's current
+Creator permissions. Select the exact published version. The returned
+`OfferReview` separates the payment projection used in a private review
+fingerprint from the private asset records needed for eligibility checks.
+Verify the deployment environment, Creator status, holds, file safety and
+current collection relationships before accepting the review. The host must
+guard this read and those checks through any dependent write and repeat them
+before activation. Never use this internal evidence as a storefront response.
+
+A missing, retired or inaccessible offer returns no evidence. An unavailable
+connection, a merchant mismatch or an invalid private file blocks the review.
+No payment credentials enter the connection projection. No record is changed.
