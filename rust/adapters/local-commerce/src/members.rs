@@ -410,10 +410,10 @@ pub fn customer_library(
 #[cfg(all(test, feature = "access"))]
 mod subscription;
 
-#[cfg(all(test,feature="access"))]
+#[cfg(all(test, feature = "access"))]
 mod submission;
 
-#[cfg(all(test,feature="access"))]
+#[cfg(all(test, feature = "access"))]
 mod storefront;
 
 #[cfg(all(test, feature = "access"))]

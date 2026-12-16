@@ -506,13 +506,7 @@ pub fn package_size(tx: &impl Transaction, offer: &V) -> Result<u64> {
         }
         let label = asset["label"].as_str().ok_or(Error::InvalidAsset)?;
         let name = id.len() + 1 + label.encode_utf16().take(100).count();
-        if name > 65535 {
-            return Err(Error::InvalidAsset);
-        }
-        total += amount(&asset["byteLength"])? + 76 + 2 * name as u64;
-        if total > u32::MAX as u64 {
-            return Err(Error::InvalidAsset);
-        }
+        total = crate::package::add_size(total, amount(&asset["byteLength"])?, name)?;
     }
     Ok(total)
 }

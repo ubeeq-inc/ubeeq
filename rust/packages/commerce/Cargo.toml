@@ -7,9 +7,10 @@ license-file = "LICENSE"
 
 [features]
 default = ["access"]
-access = ["serde_json/preserve_order","dep:base64","dep:ring"]
+access = ["serde_json/preserve_order","dep:base64","dep:ring","dep:crc32fast"]
 
 [dependencies]
+crc32fast = { version = "1.5", optional = true }
 ring = { version = "0.17", optional = true }
 base64 = { version = "0.22", optional = true }
 url = "2"
