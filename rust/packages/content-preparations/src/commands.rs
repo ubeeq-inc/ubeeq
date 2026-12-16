@@ -12,6 +12,7 @@ pub mod archive;
 mod begin;
 pub mod changes;
 pub mod http;
+pub mod participation;
 mod presets;
 pub mod release;
 pub mod representations;
