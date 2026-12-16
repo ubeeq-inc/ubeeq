@@ -322,13 +322,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.100.0 --profile minimal
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
       - name: Test locked shared crates with all features
         run: |
           export CARGO_TARGET_DIR="$RUNNER_TEMP/ubeeq-rust-adapters-target"
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-ffmpeg/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/adapters/media-image/Cargo.toml
           cargo +1.100.0 test --locked --all-features --manifest-path rust/integrations/vimeo/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/integrations/announcement-links/Cargo.toml
+          cargo +1.100.0 test --locked --all-features --manifest-path rust/integrations/announcement-links/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/integrations/announcement-links/Cargo.toml -- -D warnings
 
   processor-parity:
     runs-on: ubuntu-latest
