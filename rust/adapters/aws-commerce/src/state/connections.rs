@@ -4,6 +4,51 @@ use ubeeq_commerce::management::{
     connections::{Command, Decision, Receipt},
 };
 impl Records<'_> {
+    /// Snapshot membership for the host's private credential scan.
+    /// Do not expose the references. An absent reference alone never authorizes
+    /// deletion. Restrict the scan to the deployment's immutable keys and
+    /// recheck against a fresh transaction before any conditional removal.
+    pub fn retained_credentials(&self, deployment: &str) -> Result<impl Fn(&str) -> bool + use<>> {
+        if deployment.is_empty() || deployment != self.deployment {
+            return Err(Error::ForeignScope);
+        }
+        let state = self.state.borrow();
+        let mut keep = std::collections::BTreeSet::new();
+        let mut retain = |reference: &V| {
+            let value = reference
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or(Error::InvalidRecord)?;
+            keep.insert(value.to_owned());
+            Ok(())
+        };
+        for (id, row) in state["connections"]
+            .as_object()
+            .ok_or(Error::InvalidRecord)?
+        {
+            self.validate(row, id)?;
+            for field in ["credentialReference", "pendingCredentialReference"] {
+                if let Some(value) = row.get(field) {
+                    retain(value)?;
+                }
+            }
+            for value in row["retiredCredentialReferences"]
+                .as_array()
+                .ok_or(Error::InvalidRecord)?
+            {
+                retain(value)?;
+            }
+        }
+        let records = state["records"].as_object().ok_or(Error::InvalidRecord)?;
+        if let Some(setups) = records.get("discordSetup") {
+            for (id, row) in setups.as_object().ok_or(Error::InvalidRecord)? {
+                self.validate(row, id)?;
+                retain(&row["credentialReference"])?;
+            }
+        }
+        Ok(move |reference: &str| keep.contains(reference))
+    }
+
     /// Background work is derived exclusively from persisted ownership.
     pub fn paypal_maintenance(
         &self,
@@ -75,6 +120,61 @@ mod tests {
             state: RefCell::new(json!({"connections":{},"audits":[],"records":{}})),
         }
     }
+    #[test]
+    fn credential_scan_includes_every_owner_environment_and_pending_cleanup() {
+        let tx = db();
+        {
+            let mut data = tx.state.borrow_mut();
+            data["connections"]["app"] = json!({"id":"app","deploymentId":"tenant","ownerId":"owner","environment":"live","credentialReference":"current","pendingCredentialReference":"next","retiredCredentialReferences":["old","older"]});
+            data["connections"]["disabled"] = json!({"id":"disabled","deploymentId":"tenant","ownerId":"other","environment":"sandbox","state":"disconnected","retiredCredentialReferences":["retired"]});
+            data["records"]["discordSetup"]["setup"] = json!({"id":"setup","deploymentId":"tenant","ownerId":"owner","environment":"sandbox","credentialReference":"setup-reference","expiresAt":"2020-01-01T00:00:00Z"});
+        }
+        let snapshot = tx.retained_credentials("tenant").unwrap();
+        for reference in [
+            "current",
+            "next",
+            "old",
+            "older",
+            "retired",
+            "setup-reference",
+        ] {
+            assert!(snapshot(reference));
+        }
+        assert!(!snapshot("late"));
+        tx.state.borrow_mut()["connections"]["app"]["pendingCredentialReference"] = json!("late");
+        assert!(tx.retained_credentials("tenant").unwrap()("late"));
+        assert!(!snapshot("late"));
+        assert!(matches!(
+            tx.retained_credentials("other"),
+            Err(Error::ForeignScope)
+        ));
+    }
+
+    #[test]
+    fn credential_scan_rejects_incomplete_or_untrusted_ownership() {
+        let tx = db();
+        let app = json!({"id":"id","deploymentId":"tenant","ownerId":"owner","environment":"live","retiredCredentialReferences":[]});
+        for (field, value) in [
+            ("deploymentId", json!("elsewhere")),
+            ("id", json!("other")),
+            ("ownerId", json!("")),
+            ("retiredCredentialReferences", json!([1])),
+            ("retiredCredentialReferences", V::Null),
+            ("pendingCredentialReference", json!("  ")),
+            ("credentialReference", json!({})),
+        ] {
+            let mut row = app.clone();
+            row[field] = value;
+            tx.state.borrow_mut()["connections"]["id"] = row;
+            assert!(tx.retained_credentials("tenant").is_err(), "{field}");
+        }
+        tx.state.borrow_mut()["connections"] = json!({});
+        for setups in [V::Null, json!([]), json!({"id":app})] {
+            tx.state.borrow_mut()["records"]["discordSetup"] = setups;
+            assert!(tx.retained_credentials("tenant").is_err());
+        }
+    }
+
     fn manager(owner: &'static str) -> Manager<'static> {
         Manager::authorize(
             Actor {
