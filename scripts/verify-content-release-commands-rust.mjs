@@ -66,6 +66,14 @@ const unneeded = [
   "readOrchestrationValue",
 ];
 
+export const unusedReleaseOperations = () =>
+  Object.fromEntries(
+    [...unneeded, "contentPublishing", "communityActorAllowed"].map((k) => [
+      k,
+      unavailable,
+    ]),
+  );
+
 async function setup(fixture, overrides = {}) {
   const { service, store, atomic } = fixture();
   atomic.active = () => true;
@@ -106,7 +114,7 @@ async function setup(fixture, overrides = {}) {
   await atomic.put(rkey, release.id, release);
   const state = { authorized: true, manager: true, pause: true, calls: [] };
   const host = {
-    ...Object.fromEntries(unneeded.map((k) => [k, unavailable])),
+    ...unusedReleaseOperations(),
     communityActorAllowed: async (a, c) =>
       state.authorized && a === actor && c === creator,
     contentPublishing: () => ({

@@ -20,6 +20,9 @@ on:
       - scripts/verify-content-archives-rust.mjs
       - scripts/verify-reviewed-edits-rust.mjs
       - scripts/verify-content-release-commands-rust.mjs
+      - scripts/verify-content-representations-rust.mjs
+      - packages/runtime/src/content-releases.ts
+      - packages/runtime/src/content-representations.ts
       - packages/runtime/src/content-preparation-http.ts
       - packages/runtime/src/content-preparation-node.ts
       - packages/core/src/content-blocks.ts
@@ -63,6 +66,9 @@ on:
       - scripts/verify-content-archives-rust.mjs
       - scripts/verify-reviewed-edits-rust.mjs
       - scripts/verify-content-release-commands-rust.mjs
+      - scripts/verify-content-representations-rust.mjs
+      - packages/runtime/src/content-releases.ts
+      - packages/runtime/src/content-representations.ts
       - packages/runtime/src/content-preparation-http.ts
       - packages/runtime/src/content-preparation-node.ts
       - packages/core/src/content-blocks.ts
