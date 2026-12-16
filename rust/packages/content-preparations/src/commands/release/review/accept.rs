@@ -1,6 +1,7 @@
 //! Admission of one reviewed intent. Hosts must guard the complete read set,
 //! write all three rows atomically, and drive the saved release separately.
 //! An admitted intent is never proof of execution or delivery.
+pub mod collection;
 mod current;
 pub mod work;
 use super::{

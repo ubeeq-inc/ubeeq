@@ -522,3 +522,34 @@ access, connected destinations and announcement plans with their own
 coordinators. The local comparison exercises the original coordinator using
 only local publication ports. It covers immediate and scheduled execution,
 repeats between outputs, changed policy, prior edits and completion.
+
+### Native collection and Volume execution
+
+Use `commands::release::review::accept::collection::plan` for an accepted
+native release with at least one gallery and announcements disabled.
+The host must provide the same actor, Creator, tenant and cell on every
+turn. Recheck management authority, current Work rights, the reviewed
+offer for protected content and every publication decision. The collection
+destination comes from the host. A request cannot select it.
+
+A `Work` result follows the transaction rules above. A collection
+`Publish` advances exactly one gallery. Guard the entire read set and
+atomically store its collection, organization, optional replacement
+preview placements, draft, release and private checkpoint. Preserve
+existing members when the preview is absent. Keep full premium outputs
+private. A preview placement needs the exact reviewed live representation.
+
+Use the release identity in the scoped host journal to read and guard
+`collection_checkpoint`. Store the opaque digest returned by the planner.
+It binds the expected collection revisions, ordered membership, affected
+publications, draft and release after our own transaction. Keep this
+evidence separate from the public representations. A new release has no
+checkpoint. Never synthesize one from current data for a partially saved
+legacy command. Hold a missing or conflicting checkpoint for review.
+
+After an uncertain result reload all rows. The accepted draft may now
+contain higher collection revisions. The planner checks the ordered
+completion prefix and reconstructs the original review before accepting
+those revisions. The comparison suite captures each commit of the reference
+coordinator and tests continuation from those snapshots. It also exercises
+lost replies, disallowed members, changed offers and competing edits.

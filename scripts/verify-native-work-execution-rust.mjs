@@ -3,6 +3,12 @@
 // output commits. No live provider, scheduler or external store is used.
 import assert from "node:assert/strict";
 import { mock } from "node:test";
+import {
+  bindGallery,
+  galleries,
+  galleryTransition,
+  galleryGuards,
+} from "./verify-native-gallery-execution-rust.mjs";
 const clone = structuredClone;
 export async function compareWorkSteps({
   name,
@@ -37,7 +43,8 @@ export async function compareWorkSteps({
     )
   ) {
     test("unsupported", initial, unavailable);
-    return;
+    if (!galleries.has(name)) return;
+    initial.gallery = true;
   }
   const key = reserved.id;
   const stale = failure(
@@ -102,6 +109,9 @@ export async function compareWorkSteps({
     release,
     policy;
   const store = service.store;
+  const gallery = initial.gallery
+    ? bindGallery({ v, host, store, atomic, initial })
+    : undefined;
   Object.assign(host, {
     nativeWorkDestination: () => "native",
     communityActorAllowed: async (actor, creator) =>
@@ -156,12 +166,15 @@ export async function compareWorkSteps({
       release = clone(value);
       committed.push({
         release: clone(value),
+        draft: clone(draft),
+        gallery: gallery?.snapshot(),
         publications: clone(publications),
       });
     }
     await put(kind, k, value);
   };
   const run = async (label, seed, expectedState) => {
+    gallery?.reset(seed);
     publications = clone(seed.publications ?? {});
     intents = {};
     discovery = {};
@@ -194,6 +207,16 @@ export async function compareWorkSteps({
     for (const [i, txn] of committed.entries()) {
       const next = txn.release;
       const prior = step.release[id];
+      if (
+        next.collectionsCompleted?.length >
+        (prior.collectionsCompleted?.length ?? 0)
+      ) {
+        if (i === 1) checkpoint = clone(step);
+        step = galleryTransition(test, label, step, txn);
+        if (label === "publish")
+          galleryGuards(test, step, id, stale, denied, unavailable);
+        continue;
+      }
       const expected = { writes: [{ release: next }] };
       if (next.state === "completed") {
         assert.equal(draft.state, "completed");
@@ -271,7 +294,11 @@ export async function compareWorkSteps({
     const step = await run("publish", initial, "completed");
     assert.equal(saved.length, accepted.outputs.length);
     if (name === "existing") assert.equal(saved[0].publicationId, "preserved");
-    if (name === "two works") {
+    if (gallery) {
+      assert(step);
+      await run("lost Work reply", step, "completed");
+      assert.equal(saved.length, accepted.outputs.length - 1);
+    } else if (name === "two works") {
       assert.deepEqual(Object.keys(discovery), ["one", "two"]);
       const prior = step.release[id];
       await run("restart after one", step, "completed");
