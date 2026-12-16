@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use ubeeq_runtime_contracts::identity::fingerprint;
 
 mod assemble;
+pub mod commands;
 mod discovery;
 pub use discovery::{Candidate, candidates};
 mod finish;
@@ -146,7 +147,7 @@ fn scoped(view: &impl View, row: &Value) -> bool {
     let scope = view.scope();
     row["tenantId"] == scope.tenant && row["creatorId"] == scope.creator
 }
-fn target(view: &impl View, reference: &Value) -> Result<()> {
+fn target(view: &impl View, reference: &Value) -> Result<Value> {
     let (kind, key) = match text(&reference["kind"])? {
         "work" => (Record::Work, "workId"),
         "collection" => (Record::Collection, "collectionId"),
@@ -166,7 +167,8 @@ fn target(view: &impl View, reference: &Value) -> Result<()> {
     require(
         revision(&reference["revision"])?
             == revision(row.get("revision").unwrap_or(&Value::from(0)))?,
-    )
+    )?;
+    Ok(row)
 }
 
 fn receipt(writes: &mut Vec<Write>, id: String, digest: String, result: Option<Value>, at: &str) {

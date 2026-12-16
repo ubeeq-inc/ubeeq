@@ -1,4 +1,4 @@
-# Private draft recovery
+# Private drafts and save recovery
 
 This crate resumes a previously accepted save in the same content preparation
 journal as the TypeScript runtime. It has no provider, billing, scheduling or
@@ -45,6 +45,42 @@ draft status on a newly assembled Work requires review. Referenced Works
 retain their original publication status rules. A completed replay returns
 no writes and permits later edits.
 No new persisted format or separate queue is required.
+
+## Private editor commands
+
+`commands::command` plans a guarded transaction for opening, changing,
+staging, completing, refreshing, saving or cancelling a private preparation.
+Use a server-generated draft ID for a new command. A retry has the same
+operation ID and input even when that proposed draft ID differs. Trust
+the result of a matching receipt only after reauthorizing the actor.
+
+* Bind `Editor` to the current tenant, Creator, cell and authenticated actor.
+  Guard the complete read set, including absent rows and the membership of
+  any index used for prior drafts, preset defaults, child groupings,
+  direct and resolved Works, and attachment order. Return an error on an
+  incomplete read. The planner cannot detect a missing page.
+* Validate settings in the host, including announcement templates, timing
+  and product policy. Use a verified, immutable original for an inspection.
+  Bind it to the source record and digest observed while reading the bytes.
+  Reject changed custody, tampering, missing ownership or a checksum mismatch.
+* Prepare an upload without writing a row or issuing credentials. Apply
+  `InsertSource` with the existing source intake checks, quota and audit
+  evidence in the same transaction as the draft and receipt. After commit,
+  check current upload eligibility again before issuing a descriptor.
+  A replayed source snapshot never authorizes access to the original.
+* Execute all effects in order with conditional revisions. Re-read on a
+  conflict or unknown commit response. An accepted result starts private
+  recovery under the same operation ID. Use the completed result for the
+  save response. An incomplete save stays editable.
+* `review_save` issues a five-minute private review tied to the current
+  revision and draft digest. It grants no publication or schedule authority.
+  Pair suggestions do not change file roles or permissions.
+
+The old persisted schema is unchanged. A new consumer needs to implement the
+guarded editor and catalogue reads in its own storage adapter. The example
+uses a trusted synthetic fixture. The comparison exercises actual service
+commands and the resulting ordered writes. It does not exercise signed
+storage, release approval, external delivery or any installed HTTP route.
 
 ## Verification
 

@@ -14,6 +14,9 @@ on:
       - scripts/verify-source-upload-admission-rust.mjs
       - scripts/verify-retained-source-http-rust.mjs
       - scripts/verify-content-preparations-rust.mjs
+      - scripts/verify-content-draft-commands-rust.mjs
+      - packages/core/src/content-blocks.ts
+      - packages/core/src/content-asset-references.ts
       - packages/runtime/src/content-preparations.ts
       - packages/runtime/test/content-preparation-fixture.mjs
       - packages/runtime/test/content-preparations.test.mjs
@@ -47,6 +50,9 @@ on:
       - scripts/verify-source-upload-admission-rust.mjs
       - scripts/verify-retained-source-http-rust.mjs
       - scripts/verify-content-preparations-rust.mjs
+      - scripts/verify-content-draft-commands-rust.mjs
+      - packages/core/src/content-blocks.ts
+      - packages/core/src/content-asset-references.ts
       - packages/runtime/src/content-preparations.ts
       - packages/runtime/test/content-preparation-fixture.mjs
       - packages/runtime/test/content-preparations.test.mjs
@@ -248,7 +254,7 @@ jobs:
         run: node scripts/verify-source-upload-admission-rust.mjs
       - name: Compare Studio source file routes and streaming responses
         run: node scripts/verify-retained-source-http-rust.mjs
-      - name: Compare accepted draft recovery and receipt replay
+      - name: Compare private editor commands, recovery and receipt replay
         run: node scripts/verify-content-preparations-rust.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs

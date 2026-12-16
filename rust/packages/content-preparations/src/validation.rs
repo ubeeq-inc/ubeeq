@@ -19,7 +19,7 @@ fn strings(v: &Value, max: usize, min_len: usize, max_len: usize) -> bool {
     v.as_array()
         .is_some_and(|a| a.len() <= max && a.iter().all(|s| string(s, min_len, max_len)))
 }
-fn body(v: &Value) -> Result<()> {
+pub(super) fn body(v: &Value) -> Result<()> {
     let mut stack = vec![(v, 1)];
     let mut visited = 0;
     while let Some((node, depth)) = stack.pop() {
@@ -36,7 +36,7 @@ fn body(v: &Value) -> Result<()> {
     Ok(())
 }
 
-fn intake(items: &[Value]) -> Result<()> {
+pub(super) fn intake(items: &[Value]) -> Result<()> {
     check(items.len() <= 250)?;
     let mut ids = HashSet::new();
     for item in items {
