@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - rust/**
+      - packages/integrations/test/credential-envelope.test.mjs
+      - packages/integrations/src/credential-envelope.ts
+      - scripts/verify-credential-envelope-rust.mjs
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
       - adapters/aws/**
@@ -52,6 +55,9 @@ on:
     branches: [main]
     paths:
       - rust/**
+      - packages/integrations/test/credential-envelope.test.mjs
+      - packages/integrations/src/credential-envelope.ts
+      - scripts/verify-credential-envelope-rust.mjs
       - adapters/media-ffmpeg/**
       - adapters/media-sharp/**
       - adapters/aws/**
@@ -249,6 +255,13 @@ jobs:
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/source-http/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/content-preparations/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/integrations/credential-envelope/Cargo.toml
+      - name: Verify v1 credential compatibility in both directions
+        run: |
+          cargo +1.100.0 fmt --check --manifest-path rust/integrations/credential-envelope/Cargo.toml
+          cargo +1.100.0 test --locked --offline --all-features --manifest-path rust/integrations/credential-envelope/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/integrations/credential-envelope/Cargo.toml -- -D warnings
+          RUSTUP_TOOLCHAIN=1.100.0 node scripts/verify-credential-envelope-rust.mjs
       - name: Test actual storage mechanisms and signing
         run: |
           cargo +1.100.0 fmt --check --manifest-path rust/packages/storage/Cargo.toml

@@ -1,0 +1,11 @@
+[package]
+name = "ubeeq-credential-envelope"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+base64 = "0.22"
+ring = "0.17"
+zeroize = "1"
