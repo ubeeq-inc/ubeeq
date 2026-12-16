@@ -139,7 +139,22 @@ impl session::customer_profile::Erasure for Local<'_> {
         record: session::customer_profile::Ephemeral,
         id: &str,
     ) -> Result<()> {
-        let kind = record.kind();
+        self.remove_temporary(record.kind(), id)
+    }
+}
+
+#[cfg(feature = "access")]
+impl ubeeq_commerce::queue::maintenance::Store for Local<'_> {
+    fn remove_counter(
+        &self,
+        expired: &ubeeq_commerce::queue::maintenance::ExpiredCounter,
+    ) -> Result<()> {
+        self.remove_temporary("rate", expired.verify(self)?)
+    }
+}
+
+impl Local<'_> {
+    fn remove_temporary(&self, kind: &str, id: &str) -> Result<()> {
         self.db
             .execute(
                 "DELETE FROM commerce_records WHERE deployment=? AND kind=? AND id=?",

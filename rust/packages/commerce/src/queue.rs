@@ -3,6 +3,8 @@
 use super::{Result, Transaction, V, delivery};
 use time::OffsetDateTime;
 
+pub mod maintenance;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Mail,

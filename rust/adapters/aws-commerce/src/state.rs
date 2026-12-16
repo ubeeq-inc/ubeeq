@@ -174,7 +174,22 @@ impl Revocation for Records<'_> {
 }
 impl Erasure for Records<'_> {
     fn remove_ephemeral(&self, record: Ephemeral, id: &str) -> Result<()> {
-        let kind = record.kind();
+        self.remove_temporary(record.kind(), id)
+    }
+}
+
+#[cfg(feature = "management")]
+impl ubeeq_commerce::queue::maintenance::Store for Records<'_> {
+    fn remove_counter(
+        &self,
+        expired: &ubeeq_commerce::queue::maintenance::ExpiredCounter,
+    ) -> Result<()> {
+        self.remove_temporary("rate", expired.verify(self)?)
+    }
+}
+
+impl Records<'_> {
+    fn remove_temporary(&self, kind: &str, id: &str) -> Result<()> {
         let prefix = format!("{kind}:");
         if self.get(kind, id)?.is_none() {
             return Ok(());
@@ -495,3 +510,45 @@ impl Records<'_> {
 
 #[cfg(feature = "management")]
 mod connections;
+
+#[cfg(all(test, feature = "management"))]
+#[test]
+fn maintenance_only_expires_matching_temporary_rows_and_their_keys() {
+    use ubeeq_commerce::queue::maintenance::schedule;
+    let now = time::OffsetDateTime::from_unix_timestamp(1773483630).unwrap();
+    let tx = Records {
+        deployment: "tenant",
+        state: RefCell::new(json!({"records":{},"uniques":{}})),
+    };
+    let base = json!({"ownerId":"system","environment":"live","deploymentId":"tenant","id":"same","createdAt":"2025-03-13T10:20:30.000Z"});
+    let mut rate = base.clone();
+    rate["windowAt"] = json!("2026-03-13T10:20:29.999Z");
+    let mut claim = base.clone();
+    claim["expiresAt"] = json!("2026-03-14T10:20:30.000Z");
+    let mut current = rate.clone();
+    current["id"] = json!("current");
+    current["windowAt"] = json!("2026-03-13T10:20:30.000Z");
+    for (kind, row) in [("rate", &rate), ("claim", &claim), ("audit", &base)] {
+        tx.insert(kind, row, Some("key")).unwrap();
+    }
+    tx.insert("rate", &current, Some("current")).unwrap();
+    schedule(&tx, now, true).unwrap();
+    assert_eq!(tx.list("rate").unwrap(), [current]);
+    assert_eq!(tx.list("audit").unwrap(), [base]);
+    assert!(tx.list("claim").unwrap().is_empty());
+    assert_eq!(
+        tx.state.borrow()["uniques"],
+        json!({"audit:key":"same","rate:current":"current"})
+    );
+    for (field, value) in [
+        ("ownerId", "another"),
+        ("deploymentId", "foreign"),
+        ("environment", "sandbox"),
+    ] {
+        let mut invalid = rate.clone();
+        invalid[field] = json!(value);
+        tx.state.borrow_mut()["records"]["rate"]["same"] = invalid;
+        assert_eq!(schedule(&tx, now, false), Err(Error::ForeignScope));
+        assert!(tx.state.borrow()["records"]["rate"]["same"].is_object());
+    }
+}

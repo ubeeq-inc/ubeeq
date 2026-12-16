@@ -132,3 +132,18 @@ After building the workspace, run
 seeds an encrypted offer, accepts the first guarded write, disables the
 connection through the other adapter and verifies that the stale write leaves
 no record.
+
+## Retained credential checks
+
+With the `management` feature, `Records::retained_credentials` builds a
+membership check for one deployment. It covers current, pending and retired
+payment credentials and every persisted role setup, including expired
+records awaiting revocation. A missing ownership collection or malformed
+entry fails the check. Never expose the result as a public lookup.
+
+A host can skip protected objects during a vault sweep. An absent reference
+only identifies a candidate. Restrict scans to a private deployment prefix,
+use fresh, never-reassigned object IDs, verify age and body, recheck
+ownership in a new transaction and fence removal on the observed object.
+Leave uncertain cases in place for review. The adapter does not read or
+remove vault objects.
