@@ -35,3 +35,27 @@ node scripts/verify-profile-content-rust-parity.mjs
 
 The second command runs the built core and a local Rust example against
 the same deterministic cases. Its Cargo invocation uses the offline cache.
+
+## Stored post content
+
+The `posts` module shares the editor's original stored form with Rust hosts.
+Use `parse_stored_post_blocks(&input)` for the block tree. It accepts the
+portable and stored keys, retains opaque object payloads and preserves
+positions when generating IDs. Unsupported blocks are skipped. A preflight
+counts ignored fields and metadata against 10,000 values and 64 levels of
+containers. The Rust path also rejects a total of more than 10 MiB of
+generated IDs to bound repeated copies of supplied parent IDs. These
+limits return `invalid_content_structure`.
+
+`parse_stored_post_media_references(&input, default_discoverable)` retains
+comparison items, credits, order and explicit discovery choices. Hosts
+choose the default. `text_prefix` counts UTF-16 units and replaces a split
+surrogate with U+FFFD, as in the profile parser. Use it for display text.
+Never authorize storage, publication or URL access from normalized input
+alone. Hosts still need to check referenced assets, entitlement and
+renderer safety.
+
+Run `node scripts/verify-post-content-rust.mjs` from the repository root
+after building core and fetching the locked profile crate dependencies.
+The script compares TypeScript with the Rust example, including the text
+boundaries. The generated ID limit has a separate Rust test.
