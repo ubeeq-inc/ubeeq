@@ -20,7 +20,10 @@ fn rebind() -> Failure {
     )
 }
 
-pub(super) fn selected<'a>(announce: &Value, options: &'a [Value]) -> Result<Vec<&'a Value>> {
+pub(in crate::commands) fn selected<'a>(
+    announce: &Value,
+    options: &'a [Value],
+) -> Result<Vec<&'a Value>> {
     let ids = list(&announce["destinationIds"])?;
     let mut remaining = HashSet::new();
     for id in ids {

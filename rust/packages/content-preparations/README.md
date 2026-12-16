@@ -380,3 +380,44 @@ HTTP projections against the original coordinator, normalizing the
 server-generated release timestamp to the same fixed clock. Additional
 failure cases exercise stale authority, conflicting IDs and unavailable
 evidence. No provider or queue is active during these checks.
+
+### Native review with selected announcement destinations
+
+`release::review::prepare_with_targets` extends private review without
+changing the original `prepare` or `Review` contract. A host that has
+no destination authoring adapter can keep calling `prepare`. It will
+continue to hold a targeted review. The extended entry also accepts
+the original untargeted flows through `ReviewWithTargets::Untargeted`.
+
+For a `Targeted` continuation, retain the same authorized snapshot.
+The trigger preserves destination IDs in the author's order. Preview
+documents use the order of the current destination catalog within each
+step. A selected draft remains a draft. An automatic trigger after
+publication only records intent. Neither mode approves or sends a message.
+
+1. Read the subject, included Works, outputs, collection references and
+   steps from the continuation. Stage only the requested private media,
+   with the rendered alt text and caption for each step. Keep the immutable
+   receipt and storage accounting even after a later review conflict.
+2. Call `finish` with the same trusted context, configured public origin,
+   document adapter, guarded collection baseline lookup and staged inputs.
+   Every collection needs current evidence. Bind even a baseline miss to
+   the final transaction. The supplied value must come from the host's
+   baseline resolver. A client cannot supply a binding, baseline, media
+   alias, Work selection or destination document.
+   When a preview still needs storage, supply the complete staged blocks
+   and only the receipts already verified. Missing receipts still require
+   document validation. `Ok(None)` has no committable record. The host
+   can store its pending object under guarded authority and start a fresh
+   review. A missing receipt alone never authorizes a new write.
+3. Guard the current authority, Work and collection versions, source files,
+   catalog, rules, stage receipts, destination permissions and all read
+   misses. Commit only a complete, bounded result as for untargeted
+   review. Repeated private file references in the release identify uses
+   of one staged object. Claim its alias and charge storage only once.
+   Expose only `Prepared::response`. Delivery needs separate authorization.
+
+The local comparison covers selection order, overrides, scheduled
+follow-ups, shared and distinct media, source identity, scoped baselines,
+private projections and stale or ambiguous bindings. The template and
+release coordinator run locally. There are no provider writes.

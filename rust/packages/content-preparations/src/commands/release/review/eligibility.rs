@@ -40,7 +40,13 @@ pub(super) struct Selection {
     pub full: bool,
 }
 
-pub(super) fn select(host: &impl Evidence, d: &Value, action: &str, at: &str) -> Result<Selection> {
+pub(super) fn select(
+    host: &impl Evidence,
+    d: &Value,
+    action: &str,
+    at: &str,
+    targets: bool,
+) -> Result<Selection> {
     let s = &d["settings"];
     let destinations = list(&s["publishDestinations"])?;
     let announce = &s["announce"];
@@ -156,15 +162,12 @@ pub(super) fn select(host: &impl Evidence, d: &Value, action: &str, at: &str) ->
             "Choose announcement destinations, or prepare an unsent draft.",
         ));
     }
-    if connected
-        || !(announce["mode"] == "off"
-            || announce["mode"] == "draft"
-                && list(&announce["destinationIds"])?.is_empty()
-                && announce["followUp"]
-                    .get("destinationIds")
-                    .and_then(Value::as_array)
-                    .is_none_or(Vec::is_empty))
-    {
+    let primary = !list(&announce["destinationIds"])?.is_empty();
+    let follow = announce["followUp"]
+        .get("destinationIds")
+        .and_then(Value::as_array)
+        .is_some_and(|v| !v.is_empty());
+    if connected || (announce["mode"] != "off" && (primary || follow) && (!targets || !primary)) {
         return Err(unavailable());
     }
     Ok(selection)
