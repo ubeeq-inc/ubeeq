@@ -185,3 +185,29 @@ Run `node rust/adapters/media-image/test/verify-still-renditions.mjs` for
 byte comparisons with Sharp, multi-frame decoding and budget failures.
 Set `STILL_RENDITION_RECEIPT` to retain the library and fixture hashes.
 These additions do not change stored records or existing encodings.
+
+## Private image previews
+
+Use `vips::preview::render` with verified source bytes and the reviewed
+native build. The host chooses the bounding dimensions, blur, processing
+budgets and watermark, and runs the processor on a bounded worker pool.
+
+The renderer rejects animated and multi-page images, caps input at
+100 million pixels and never enlarges the source. Both dimensions are
+optional. The output is an oriented private PNG with the original
+metadata removed. If a watermark is required, pass a callback returning
+trusted, full-frame PNG bytes or host-generated SVG for the exact output
+dimensions. Failure to produce or apply that overlay stops processing.
+Never pass client markup or use an unmarked retry after a failure.
+
+The host still owns source custody, permission, object storage and the
+binding of a receipt to the source digest, recipe, applied watermark
+and renderer version. Store the result privately before recording the
+manifest. A successful render grants no delivery rights.
+
+Run `node rust/adapters/media-image/test/verify-preview.mjs` after
+installing the workspace dependencies. The comparison checks actual
+PNG bytes and dimensions against the installed Sharp build. Set
+`IMAGE_PREVIEW_RECEIPT` to write the test results, source digests and
+library versions for that platform. Qualify each deployment build
+independently.

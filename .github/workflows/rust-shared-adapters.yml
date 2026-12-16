@@ -307,6 +307,15 @@ jobs:
           name: native-image-preparation-parity
           path: ${{ runner.temp }}/image-preparation-parity.json
           if-no-files-found: error
+      - name: Compare private PNG previews with Sharp
+        run: node rust/adapters/media-image/test/verify-preview.mjs
+        env:
+          IMAGE_PREVIEW_RECEIPT: ${{ runner.temp }}/image-preview-parity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-image-preview-parity
+          path: ${{ runner.temp }}/image-preview-parity.json
+          if-no-files-found: error
       - name: Compare native SVG raster formats, density and alpha
         run: node rust/adapters/media-image/test/verify-svg-raster.mjs
         env:

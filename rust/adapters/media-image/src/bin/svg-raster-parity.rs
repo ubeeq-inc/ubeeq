@@ -75,7 +75,23 @@ fn main() -> Result<(), Error> {
                     json!({"id":c["id"],"ok":true,"width":info.width,"height":info.height,"pages":info.pages,"pixels":info.pixels()?}),
                 );
             }
-            let output = if c["fit"] == "exact" {
+            let output = if let Some(spec) = c.get("preview") {
+                use ubeeq_media_image::vips::preview::{Options, Overlay, render};
+                let generate = |_: u32, _: u32| -> Result<Vec<u8>, Error> {
+                    Ok(serde_json::from_value(c["overlay"].clone())?)
+                };
+                render(
+                    &vips,
+                    serde_json::from_value(c["bytes"].clone())?,
+                    Options {
+                        max_width: serde_json::from_value(spec["maxWidth"].clone())?,
+                        max_height: serde_json::from_value(spec["maxHeight"].clone())?,
+                        blur: serde_json::from_value(spec["blur"].clone())?,
+                    },
+                    limits,
+                    c.get("overlay").map(|_| &generate as &Overlay<'_>),
+                )?
+            } else if c["fit"] == "exact" {
                 use ubeeq_media_image::vips::rendition::{self, Encoding, Options};
                 let source: std::sync::Arc<[u8]> =
                     serde_json::from_value::<Vec<u8>>(c["bytes"].clone())?.into();

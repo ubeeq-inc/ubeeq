@@ -90,6 +90,30 @@ pub fn inspect(vips: &Vips, bytes: Arc<[u8]>, maximum: usize) -> Result<Header, 
     })
 }
 
+pub(super) fn decoder_shrink(format: SourceFormat, shrink: f64) -> Preload {
+    if shrink > 1.0 {
+        match format {
+            SourceFormat::Jpeg if shrink >= 2.0 => {
+                let mut factor = if shrink >= 8. {
+                    8
+                } else if shrink >= 4. {
+                    4
+                } else {
+                    2
+                };
+                if shrink as i32 == factor {
+                    factor /= 2;
+                }
+                Preload::Jpeg(factor)
+            }
+            SourceFormat::Webp => Preload::Scale(1. / shrink),
+            _ => Preload::None,
+        }
+    } else {
+        Preload::None
+    }
+}
+
 fn raw_limit(pixels: u64) -> Result<usize, Error> {
     pixels
         .checked_mul(4)
@@ -186,27 +210,7 @@ pub fn render(
     // Decode at the smaller shrink ratio so the higher-resolution axis
     // still has sufficient samples. Decoder rounding is independent per axis.
     let shrink = sx.min(sy);
-    let preload = if shrink > 1.0 {
-        match header.format {
-            SourceFormat::Jpeg if shrink >= 2.0 => {
-                let mut factor = if shrink >= 8. {
-                    8
-                } else if shrink >= 4. {
-                    4
-                } else {
-                    2
-                };
-                if shrink as i32 == factor {
-                    factor /= 2;
-                }
-                Preload::Jpeg(factor)
-            }
-            SourceFormat::Webp => Preload::Scale(1. / shrink),
-            _ => Preload::None,
-        }
-    } else {
-        Preload::None
-    };
+    let preload = decoder_shrink(header.format, shrink);
     let image = vips.open(source, 3, preload)?.prepare_colour()?;
     let (w, h) = image.dimensions()?;
     let (x, y) = shrinks(w, h);
