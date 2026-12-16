@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-content-preparations"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ubeeq-runtime-contracts = { path = "../runtime-contracts" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+icu_normalizer = "2"
+time = { version = "0.3", features = ["parsing"] }
