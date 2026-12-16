@@ -265,6 +265,53 @@ impl commands::representations::Media for Fixture<'_> {
     }
 }
 
+fn review_media(
+    v: &Value,
+    read: commands::review_media::Read,
+) -> std::result::Result<Value, commands::Failure> {
+    use commands::review_media::{File, Source, connected_missing, unavailable};
+    if v["deny"] == true {
+        return Err(unavailable());
+    }
+    let key = match read.source() {
+        Source::Representation { work, component } if work["workId"] == "one" => {
+            &component["file"]["objectKey"]
+        }
+        Source::Representation { .. } => return Err(unavailable()),
+        Source::Staged { file } => &file["privateKey"],
+        Source::Connected {
+            command,
+            component_id,
+        } => command["reviewed"]
+            .get(component_id)
+            .ok_or_else(connected_missing)?,
+        Source::AnnouncementFile { media_key, .. } | Source::AnnouncementImage { media_key } => {
+            &v["aliases"][media_key]
+        }
+    };
+    let raw = &v["files"][key.as_str().ok_or_else(unavailable)?];
+    let bytes = raw["bytes"]
+        .as_array()
+        .ok_or_else(unavailable)?
+        .iter()
+        .map(|b| {
+            b.as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or_else(unavailable)
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let reply = read.finish(
+        File {
+            bytes,
+            mime_type: raw["mime"].as_str().ok_or_else(unavailable)?.to_owned(),
+            filename: raw["filename"].as_str().map(str::to_owned),
+        },
+        v["after"].as_str().unwrap_or("2026-11-14T00:00:01.000Z"),
+        v["maximum"].as_u64().unwrap_or(4096) as usize,
+    )?;
+    Ok(json!({"status":200,"headers":reply.headers,"body":reply.body}))
+}
+
 fn web(v: &Value) -> Value {
     use commands::http::{Plan, Session, plan, select};
     let view = Fixture(v);
@@ -290,6 +337,10 @@ fn web(v: &Value) -> Value {
         });
     match outcome {
         Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        Ok(Plan::ReviewMedia(read)) => match review_media(v, read) {
+            Ok(reply) => json!({"reply":reply,"writes":[]}),
+            Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        },
         Ok(Plan::Previews(plan)) => match plan.next(
             &view,
             &view,
