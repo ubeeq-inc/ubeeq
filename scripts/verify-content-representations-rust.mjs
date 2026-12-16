@@ -246,8 +246,10 @@ async function setup(fixture, bytes, configure) {
       payload: JSON.stringify({ expectedRevision: d.revision, recipes }),
     });
   };
-  return { v, input, releases, representations };
+  return { v, input, releases, representations, service, atomic, store };
 }
+
+export { setup as representationFixture, addImage, upload };
 
 export async function compareRepresentations({ fixture, check }) {
   const bytes = await sharp({

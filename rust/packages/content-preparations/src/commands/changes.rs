@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 mod collection;
+pub(super) use collection::collation;
 #[cfg(test)]
 mod tests;
 mod work;

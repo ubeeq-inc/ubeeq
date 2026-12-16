@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 mod files;
 mod preview;
+pub(super) use preview::verified;
 mod recipes;
 mod stage;
 pub use recipes::validate_recipe;
@@ -66,6 +67,16 @@ pub(super) fn active(view: &impl Editor, work: &Value, id: &str) -> bool {
         && !matches!(work["status"].as_str(), Some("deleted" | "archived"))
         && work["deletedAt"].is_null()
 }
+pub(super) fn preview_source(view: &impl Editor, target: &Value) -> Result<Value> {
+    let id = identifier(text(&target["id"])?)?;
+    let work = view
+        .read(Record::Work, id)?
+        .filter(|w| active(view, w, id) && w["revision"] == target["revision"])
+        .ok_or_else(stale)?;
+    revision(&target["revision"])?;
+    Ok(work)
+}
+
 pub(super) fn reviewed_file(manifest: &Value, id: &str, file: &Value) -> Result<()> {
     preview::verified(manifest, id)?;
     files::descriptor(file)
@@ -208,11 +219,7 @@ pub fn previews(
         if !seen.insert(id) {
             return Err(conflict());
         }
-        let work = view
-            .read(Record::Work, id)?
-            .filter(|w| active(view, w, id) && w["revision"] == target["revision"])
-            .ok_or_else(stale)?;
-        revision(&target["revision"])?;
+        let work = preview_source(view, target)?;
         preview::append(view, media, draft, target, &work, &recipes[id], &mut output)?;
     }
     Ok(output)
