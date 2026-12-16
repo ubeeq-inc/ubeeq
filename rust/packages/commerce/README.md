@@ -633,3 +633,35 @@ deadlines, replay and failures. Additional cases cover lock loss, faults
 on either side of commit, changed source and offer records, denied policy
 and missing upload acknowledgements. Storage hosts must separately verify
 their own authorization, object service and deployment wiring.
+
+## Mixed Commerce queues
+
+Use `queue::next` with the current transaction, UTC time and enabled job
+kinds to select one worker per turn. It compares due times across all
+supported jobs and considers a running job only when its lease expires.
+Ties preserve the repository order. The result grants no authority. The
+selected worker must claim a current job under its own lease. Never record
+a job ID from an earlier observation. `discord::run_next` returns the
+actual ID with the outcome. The original `discord::tick` still returns
+the outcome only.
+
+`mail::run_next` keeps its proof and gift behavior. Use
+`mail::run_next_with_notices` to include creator delivery notices. This
+requires a deployment signer and an idempotent relay. The current support
+contact comes from the newest offer in the job's deployment, creator and
+environment. A missing contact means no message. The notice contains a
+creator dashboard link and no customer or purchase details.
+
+An outstanding notice can carry an optional `noticeFingerprint` on its
+job. This is the SHA-256 digest of the signed, scoped message identity.
+Persist it before sending. Never store the body or address on the job.
+A replay must match this fingerprint and use the same relay key. If the
+recipient, signing key or message changes, hold the retry for review.
+Preserve the original signing key while jobs are pending. An accepted
+completion removes the fingerprint. An expired lease cannot finish a job.
+Deploy hosts with the same writer rules before enabling this option.
+
+Run `cargo test --locked --manifest-path rust/adapters/local-commerce/Cargo.toml --test queue`
+after the Node build. The local comparison uses the Node service and
+SQLite with a simulated relay. It covers recipient selection, ordering,
+disabled jobs, replay, lost replies, expired leases and contact changes.

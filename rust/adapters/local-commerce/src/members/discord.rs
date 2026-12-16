@@ -89,8 +89,11 @@ fn discord_node_parity_and_membership() {
         let mut p = Mock::default();
         assert_eq!(repo.transaction(|tx| tx.list("job"))?[0], expected["job"]);
         assert_eq!(
-            tick(repo, &mut p, "worker", || at)?,
-            Outcome::Retry(Failure::Membership)
+            run_next(repo, &mut p, "worker", || at)?,
+            Some((
+                expected["job"]["id"].as_str().unwrap().to_owned(),
+                Outcome::Retry(Failure::Membership)
+            ))
         );
         repo.transaction(|tx| {
             assert_eq!(tx.list("job")?.len(), 1);

@@ -24,6 +24,8 @@ pub mod member;
 #[cfg(feature = "access")]
 pub mod package;
 #[cfg(feature = "access")]
+pub mod queue;
+#[cfg(feature = "access")]
 pub mod refresh;
 pub mod webhook;
 
