@@ -553,3 +553,22 @@ completion prefix and reconstructs the original review before accepting
 those revisions. The comparison suite captures each commit of the reference
 coordinator and tests continuation from those snapshots. It also exercises
 lost replies, disallowed members, changed offers and competing edits.
+
+## Editing Work discovery participation
+
+`commands::participation::Edit::plan` returns a complete replacement for
+the retained Work participation value. The caller supplies a verified
+actor, tenant, Creator, home cell, Work ID and timestamp. A required policy
+callback checks permission for the requested state and the host's current
+availability and consent rules. Read the Work and all authority evidence
+in the same conditional snapshot. Commit the replacement with its audit
+evidence and guard the prior record, including absence. Recheck on a stale
+snapshot. This command never edits a publication, visibility or a feed.
+
+The retained PUT accepts `eligible`, `opted_in`, `removed` and `none`.
+An unknown or absent state withdraws participation. Only a removal carries
+a reason, trimmed and bounded to 1,000 UTF-16 units. At the boundary a
+supplementary character is kept only if both units fit. The resulting
+record never contains an isolated surrogate. Validate transport, body
+limits and JSON before calling the planner. A malformed request must never
+be treated as an empty object.
