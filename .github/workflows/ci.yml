@@ -20,11 +20,11 @@ jobs:
     services:
       dynamodb:
         # Official DynamoDB Local 3.3.2 multi-platform manifest, pinned by digest.
-        image: amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
+        image: public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
         ports:
           - 127.0.0.1:8000:8000
       postgres:
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: ubeeq
           POSTGRES_PASSWORD: ubeeq
