@@ -110,3 +110,25 @@ The comparison uses synthetic prepared contents, tests lock contention,
 and checks two access responses and persisted records against the local
 service for refresh, restoration and invalid preparation. It does not
 exercise real object storage or an HTTP authentication boundary.
+
+## Checking a protected release
+
+With the `management` feature enabled, call `Store::review_offer` with the
+authorized Creator manager and the published version ID. The read includes the
+payment account and attached private files from one authenticated generation.
+Only the payment ID and optional merchant ID enter the connection projection.
+Keep policy input and the condition private.
+
+The returned DynamoDB condition binds the table and deployment HEAD to its
+revision, generation prefix, checksum and part count. Include it once in each
+transaction that relies on this evidence, together with the host's current
+Creator, cell, policy and gallery conditions. Re-read and reauthorize after
+any conflict. An absent result grants no permission. The read has no effect
+on checkout, entitlements or release state.
+
+After building the workspace, run
+`node adapters/aws/scripts/verify-commerce-offer.mjs` with
+`TEST_DYNAMODB_ENDPOINT` pointing to DynamoDB Local on 127.0.0.1. The fixture
+seeds an encrypted offer, accepts the first guarded write, disables the
+connection through the other adapter and verifies that the stale write leaves
+no record.

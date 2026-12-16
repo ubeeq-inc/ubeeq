@@ -1,4 +1,6 @@
 //! Encrypted DynamoDB Commerce transactions for one deployment.
+#[cfg(feature = "management")]
+mod offer;
 mod state;
 mod storage;
 use aws_sdk_dynamodb::{
@@ -168,11 +170,11 @@ impl Store {
         }
         Ok(out)
     }
-    async fn load(&self) -> Result<(u64, Value)> {
+    async fn load(&self) -> Result<(Option<Head>, Value)> {
         for _ in 0..4 {
             let Some(head) = self.head().await? else {
                 return Ok((
-                    0,
+                    None,
                     json!({"records":{},"uniques":{},"connections":{},"audits":[]}),
                 ));
             };
@@ -185,7 +187,7 @@ impl Store {
                 encoded.push_str(text(row, "value")?);
             }
             if valid && checksum(&encoded) == head.checksum {
-                return Ok((head.revision, self.cipher.open(&encoded)?));
+                return Ok((Some(head), self.cipher.open(&encoded)?));
             }
             if self
                 .head()
@@ -335,7 +337,8 @@ impl Store {
         if let Some(lease) = lease {
             lease.live()?;
         }
-        let (revision, state) = self.load().await?;
+        let (head, state) = self.load().await?;
+        let revision = head.map_or(0, |head| head.revision);
         let tx = Records {
             deployment: &self.deployment,
             state: state.clone().into(),
