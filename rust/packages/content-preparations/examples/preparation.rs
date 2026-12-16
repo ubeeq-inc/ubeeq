@@ -104,7 +104,12 @@ impl commands::Editor for Fixture<'_> {
     fn inspection(&self, id: &str) -> Result<Option<commands::Inspection>> {
         Ok(self.0["inspected"].get(id).map(|f| commands::Inspection {
             file: f.clone(),
-            checksum: f["checksumSha256"].as_str().unwrap_or_default().to_string(),
+            checksum: self.0["observations"]
+                .get(id)
+                .unwrap_or(&f["checksumSha256"])
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
         }))
     }
     fn prepare_upload(&self, id: &str, _: &Value, _: &str) -> Result<Value> {
@@ -137,7 +142,10 @@ impl commands::Catalogue for Fixture<'_> {
             .cloned()
             .unwrap_or_default())
     }
-    fn member_ids(&self, _: &str) -> Result<Vec<String>> {
+    fn member_ids(&self, id: &str) -> Result<Vec<String>> {
+        if let Some(members) = self.0["members"].get(id) {
+            return Ok(serde_json::from_value(members.clone()).unwrap());
+        }
         Ok(serde_json::from_value(self.0["context"]["direct"].clone()).unwrap_or_default())
     }
 }
@@ -187,6 +195,12 @@ impl commands::http::Studio for Fixture<'_> {
             .cloned()
             .ok_or(Error::Unavailable)
     }
+    fn release(&self, id: &str) -> Result<Option<Value>> {
+        Ok(self.0["release"].get(id).cloned())
+    }
+    fn release_actor_allowed(&self, actor: &str, manager: bool) -> Result<bool> {
+        Ok(self.0["originalActor"] == actor && (!manager || self.0["originalManager"] == true))
+    }
     fn drafts(&self) -> Result<Vec<Value>> {
         if let Some(order) = self.0["draftOrder"].as_array() {
             return Ok(order
@@ -233,11 +247,12 @@ fn web(v: &Value) -> Value {
                 &view,
                 &request,
                 v["nonce"].as_str().unwrap_or("fresh"),
-                "2026-11-14T00:00:00.000Z",
+                v["at"].as_str().unwrap_or("2026-11-14T00:00:00.000Z"),
             )
         });
     match outcome {
         Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        Ok(Plan::Control(control)) => json!({"control":control}),
         Ok(Plan::Ready(tx)) => json!({"reply":selected.reply(Ok(tx.result)),"writes":tx.writes}),
         Ok(Plan::Recover {
             transaction,
@@ -252,6 +267,8 @@ fn web(v: &Value) -> Value {
             }
             Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
         },
+        Ok(Plan::ApplyChanges(plan)) => json!({"reply":selected.reply(Ok(plan.transaction.result)),
+            "writes":plan.transaction.writes,"canonical":plan.canonical}),
         Ok(Plan::ReleaseReview) => json!({"releaseReview":true}),
     }
 }
@@ -261,6 +278,12 @@ fn authoring(v: &Value, action: &str) -> Value {
         return web(v);
     }
     let view = Fixture(v);
+    if action == "acknowledgeCleanup" {
+        return match commands::release::acknowledge_cleanup(&view, &v["pending"]) {
+            Ok(next) => json!({"release":next}),
+            Err(e) => json!({"code":e.code}),
+        };
+    }
     let id = v["id"].as_str().unwrap();
     let request = commands::Edit {
         id,

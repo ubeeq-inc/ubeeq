@@ -7,6 +7,9 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     List,
+    ReleaseStatus,
+    CancelRelease,
+    ResumeRelease,
     Export,
     Restore,
     Get,
@@ -31,6 +34,7 @@ pub enum Route {
     Change,
     Apply,
     ApplyReviewed,
+    ApplyChanges,
 }
 
 #[derive(Clone, Copy)]
@@ -72,6 +76,9 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
     let target = parts[2].to_ascii_lowercase();
     let tail = parts.get(4).map(|s| s.to_ascii_lowercase());
     let route = match (verb.as_str(), target.as_str(), parts.len(), tail.as_deref()) {
+        ("GET", "releases", 4, _) => Route::ReleaseStatus,
+        ("POST", "releases", 5, Some("cancel")) => Route::CancelRelease,
+        ("POST", "releases", 5, Some("resume")) => Route::ResumeRelease,
         ("GET", "export", 3, _) => Route::Export,
         ("POST", "restore", 3, _) => Route::Restore,
         ("GET", "workflows", 3, _) => Route::List,
@@ -97,6 +104,7 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
         ("POST", "workflows", 5, Some("refresh-references")) => Route::Refresh,
         ("POST", "workflows", 5, Some("cancel")) => Route::Cancel,
         ("POST", "workflows", 5, Some("preset")) => Route::Capture,
+        ("POST", "workflows", 5, Some("apply-changes")) => Route::ApplyChanges,
         ("POST", "workflows", 5, Some("apply-preset")) => Route::Apply,
         ("POST", "workflows", 5, Some("apply-reviewed-preset")) => Route::ApplyReviewed,
         _ => return None,

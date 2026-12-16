@@ -27,6 +27,16 @@ pub trait Studio: Catalogue + Setups {
     fn preset_versions(&self) -> super::super::Result<Vec<Value>> {
         Err(Error::Unavailable)
     }
+    /// Return a release from this exact Creator, tenant and cell. Bind
+    /// the result or a miss to the host's guarded read set.
+    fn release(&self, _id: &str) -> super::super::Result<Option<Value>> {
+        Err(Error::Unavailable)
+    }
+    /// Check the stored actor independently of the current requester.
+    /// A collection needs a current manager or administrator.
+    fn release_actor_allowed(&self, _actor: &str, _manager: bool) -> super::super::Result<bool> {
+        Err(Error::Unavailable)
+    }
     fn drafts(&self) -> super::super::Result<Vec<Value>>;
     /// At most one active save may own this draft. Validate the scoped
     /// operation inventory before returning it. Re-read after any conflict.
@@ -60,9 +70,12 @@ fn capabilities(view: &impl Studio, full: bool) -> Result<Value> {
 /// A plain response, a private save continuation, or an upload whose
 /// descriptor must be freshly authorized. These outcomes are disjoint.
 pub enum Plan {
+    Control(super::release::Control),
     Ready(Transaction),
     /// A multi-command import. Only Step::Finished is a response.
     Restore(super::archive::Restore),
+    /// One guarded catalogue edit. Its effects and receipt are atomic.
+    ApplyChanges(super::changes::Applied),
     Recover {
         transaction: Transaction,
         draft_id: String,
@@ -74,7 +87,7 @@ pub enum Plan {
     ReleaseReview,
 }
 
-fn read(result: Value) -> Plan {
+pub(super) fn read(result: Value) -> Plan {
     Plan::Ready(Transaction {
         result,
         writes: vec![],
@@ -123,7 +136,13 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
     access(view, false)?;
     let route = request.route;
     let id = request.id();
-    if !request.read && !view.enabled() && !matches!(route, Route::Save | Route::Resume) {
+    if !request.read
+        && !view.enabled()
+        && !matches!(
+            route,
+            Route::Save | Route::Resume | Route::CancelRelease | Route::ResumeRelease
+        )
+    {
         return Err(error(
             503,
             "workflow_disabled",
@@ -137,6 +156,9 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         expected_revision: body["expectedRevision"].as_u64().unwrap_or(u64::MAX),
     };
     let action = match route {
+        Route::ReleaseStatus => return Ok(read(super::release::status(view, id)?)),
+        Route::CancelRelease => return super::release::cancel(view, edit, at),
+        Route::ResumeRelease => return Ok(Plan::Control(super::release::resume(view, id)?)),
         Route::Export => return Ok(read(super::archive::export(view)?)),
         Route::Restore => {
             return Ok(Plan::Restore(super::archive::restore(
@@ -164,6 +186,16 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         Route::Complete => Action::CompleteUpload(edit, request.object_id()),
         Route::Refresh => Action::Refresh(edit),
         Route::Cancel => Action::Cancel(edit),
+        Route::ApplyChanges => {
+            return Ok(Plan::ApplyChanges(super::changes::apply(
+                view,
+                edit,
+                op,
+                body["reviewId"].as_str().unwrap_or_default(),
+                body["fingerprint"].as_str().unwrap_or_default(),
+                at,
+            )?));
+        }
         Route::Review => {
             return if body["action"] == "save" {
                 Ok(Plan::Ready(review_save(view, edit, new_id, at)?))
