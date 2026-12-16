@@ -12,6 +12,9 @@ on:
       - packages/core/src/content-slugs.ts
       - packages/core/src/profile-content.ts
       - scripts/verify-profile-content-rust-parity.mjs
+      - packages/core/src/content-blocks.ts
+      - packages/core/src/content-media.ts
+      - scripts/verify-post-content-rust.mjs
       - packages/runtime/src/creator-intake.ts
       - packages/runtime/src/creator-collections.ts
       - packages/runtime/src/retained-repository-store.ts
@@ -39,6 +42,9 @@ on:
       - packages/core/src/content-slugs.ts
       - packages/core/src/profile-content.ts
       - scripts/verify-profile-content-rust-parity.mjs
+      - packages/core/src/content-blocks.ts
+      - packages/core/src/content-media.ts
+      - scripts/verify-post-content-rust.mjs
       - packages/runtime/src/creator-intake.ts
       - packages/runtime/src/creator-collections.ts
       - packages/runtime/src/retained-repository-store.ts
@@ -112,6 +118,7 @@ jobs:
           cargo test --locked --offline --manifest-path "$manifest"
           cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
           node scripts/verify-profile-content-rust-parity.mjs
+          node scripts/verify-post-content-rust.mjs
       - name: Compare runtime Creator registration and durable receipts
         env:
           RUSTUP_TOOLCHAIN: 1.100.0

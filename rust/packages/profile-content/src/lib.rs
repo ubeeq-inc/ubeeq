@@ -5,6 +5,7 @@
 
 mod links;
 mod markup;
+pub mod posts;
 mod slug;
 
 pub use links::{ProfileLink, ProfileLinkPolicy, normalize_profile_external_links};
