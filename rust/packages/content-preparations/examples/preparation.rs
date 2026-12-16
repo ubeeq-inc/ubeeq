@@ -142,7 +142,105 @@ impl commands::Catalogue for Fixture<'_> {
     }
 }
 
+impl commands::Setups for Fixture<'_> {
+    fn history(&self, id: &str) -> Result<Vec<Value>> {
+        Ok(self.0["versions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["id"] == id)
+            .cloned()
+            .collect())
+    }
+    fn capture_setup(&self, _: &Value) -> Result<Value> {
+        Ok(self.0["setup"].clone())
+    }
+    fn validate_setup(&self, _: &Value) -> Result<()> {
+        if self.0["invalid"] == true {
+            return Err(Error::InvalidInput);
+        }
+        Ok(())
+    }
+}
+
+impl commands::http::Studio for Fixture<'_> {
+    fn enabled(&self) -> bool {
+        self.0["enabled"] != false
+    }
+    fn durable_drafts(&self) -> bool {
+        true
+    }
+    fn uploads_enabled(&self) -> bool {
+        self.0["uploads"] == true
+    }
+    fn capabilities(&self) -> Result<commands::http::Capabilities> {
+        Ok(commands::http::Capabilities {
+            offerings: vec![],
+            destinations: vec![json!({"id":"local"})],
+            announcement_destinations: vec![],
+            management_url: "/studio/local".into(),
+        })
+    }
+    fn drafts(&self) -> Result<Vec<Value>> {
+        Ok(self.0["draft"]
+            .as_object()
+            .unwrap()
+            .values()
+            .cloned()
+            .collect())
+    }
+    fn accepted(&self, id: &str) -> Result<Option<Value>> {
+        Ok(self.0["operation"]
+            .as_object()
+            .and_then(|records| {
+                records
+                    .values()
+                    .find(|row| row["draft"]["id"] == id && row["state"] == "accepted")
+            })
+            .cloned())
+    }
+}
+
+fn web(v: &Value) -> Value {
+    use commands::http::{Plan, Session, plan, select};
+    let view = Fixture(v);
+    let Some(selected) = select(v["method"].as_str().unwrap(), v["path"].as_str().unwrap()) else {
+        return json!({"handled":false});
+    };
+    let session = match v["session"].as_str() {
+        Some("customer") => Session::Customer,
+        Some("expired") => Session::Invalid,
+        Some("other") => Session::Creator("unrelated"),
+        _ => Session::Creator("owner"),
+    };
+    let body = v["payload"].as_str().unwrap_or_default().as_bytes();
+    let outcome = selected
+        .parse(session, v["query"].as_str(), body, 32768)
+        .and_then(|request| {
+            plan(
+                &view,
+                &request,
+                v["nonce"].as_str().unwrap_or("fresh"),
+                "2026-11-14T00:00:00.000Z",
+            )
+        });
+    match outcome {
+        Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        Ok(Plan::Ready(tx)) => json!({"reply":selected.reply(Ok(tx.result)),"writes":tx.writes}),
+        Ok(Plan::Recover {
+            transaction,
+            draft_id,
+            operation_id,
+        }) => json!({"recover":draft_id,"operation":operation_id,"transaction":transaction}),
+        Ok(Plan::DescribeUpload(tx)) => json!({"descriptor":tx}),
+        Ok(Plan::ReleaseReview) => json!({"releaseReview":true}),
+    }
+}
+
 fn authoring(v: &Value, action: &str) -> Value {
+    if action == "http" {
+        return web(v);
+    }
     let view = Fixture(v);
     let id = v["id"].as_str().unwrap();
     let request = commands::Edit {
@@ -161,6 +259,8 @@ fn authoring(v: &Value, action: &str) -> Value {
         };
     }
     let project = match action {
+        "presets" => Some(commands::presets(&view).map(Value::Array)),
+        "versions" => Some(commands::versions(&view, id).map(Value::Array)),
         "detail" => Some(commands::detail(&view, id)),
         "choices" => Some(commands::collection_choices(&view)),
         "standalone" => Some(commands::standalone_images(&view)),
@@ -194,6 +294,29 @@ fn authoring(v: &Value, action: &str) -> Value {
         };
     }
     let op = v["op"].as_str().unwrap_or("save");
+    let setup = match action {
+        "capture" => Some(commands::Preset::Capture {
+            source: request,
+            new_id: v["newId"].as_str().unwrap(),
+            input: &v["input"],
+        }),
+        "change" => Some(commands::Preset::Change {
+            preset: request,
+            input: &v["input"],
+        }),
+        "apply" => Some(commands::Preset::Apply {
+            target: request,
+            id: v["presetId"].as_str().unwrap(),
+            reviewed_revision: v["reviewed"].as_u64(),
+        }),
+        _ => None,
+    };
+    if let Some(cmd) = setup {
+        return match commands::preset(&view, op, "2026-11-14T00:00:00.000Z", cmd) {
+            Ok(tx) => json!(tx),
+            Err(e) => json!({"failure":e}),
+        };
+    }
     let action = match action {
         "save" => commands::Action::Save(request),
         "begin" => commands::Action::Begin {

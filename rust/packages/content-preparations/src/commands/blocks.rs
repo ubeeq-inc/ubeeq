@@ -48,7 +48,7 @@ pub(super) fn bounded(s: &str, mut units: usize) -> &str {
     }
     s
 }
-fn trim(s: &str) -> &str {
+pub(super) fn trim(s: &str) -> &str {
     s.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
 }
 fn field<'a>(row: &'a Value, name: &str, fallback: &str) -> &'a Value {

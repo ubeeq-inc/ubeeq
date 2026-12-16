@@ -6,6 +6,8 @@ import { publicationIdentityHash as digest } from "@ubeeq/persistence";
 import { fixture } from "../packages/runtime/test/content-preparation-fixture.mjs";
 
 import { contentWorkflowBlockers, inferContentArrangement } from "@ubeeq/core";
+import { compareHttp } from "./verify-content-editor-http-rust.mjs";
+import { comparePresets } from "./verify-content-setup-presets-rust.mjs";
 import { compareCommands } from "./verify-content-draft-commands-rust.mjs";
 
 // Ask the existing service to choose the save transaction. Capture each
@@ -20,12 +22,22 @@ function recordCommand(service, atomic) {
         ? "putDraft"
         : kind === service.kind("creator", "operation")
           ? "insertOperation"
-          : kind === service.kind("creator", "receipt")
-            ? "insertReceipt"
-            : undefined;
+          : kind === service.kind("creator", "preset-version")
+            ? "insertPresetVersion"
+            : kind === service.kind("creator", "preset")
+              ? "putPreset"
+              : kind === service.kind("creator", "receipt")
+                ? "insertReceipt"
+                : undefined;
     assert.ok(name, kind);
     writes.push(
-      copy({ kind: name, ...(name === "insertReceipt" ? { id } : {}), value }),
+      copy({
+        kind: name,
+        ...(name === "insertReceipt" || name === "insertPresetVersion"
+          ? { id }
+          : {}),
+        value,
+      }),
     );
   };
   return writes;
@@ -269,6 +281,32 @@ async function scenario(
   assert.equal(before.draft[draft.id].state, "accepted", name);
   const result = before.operation.save;
   check(name + " save decision", input, { result, writes });
+  const web = {
+    action: "http",
+    method: "POST",
+    query: "creator",
+    enabled: false,
+  };
+  const workPath = "/studio/content/workflows/" + input.id;
+  const recovery = { recover: input.id, operation: "save" };
+  check(
+    name + " private save through the gate",
+    {
+      ...input,
+      ...web,
+      path: workPath + "/save",
+      payload: JSON.stringify({
+        operationId: "save",
+        expectedRevision: draft.revision,
+      }),
+    },
+    { ...recovery, transaction: { result, writes } },
+  );
+  check(
+    name + " private resume through the gate",
+    { ...before, ...web, path: workPath + "/resume", payload: "{}" },
+    { ...recovery, transaction: { result, writes: [] } },
+  );
   check(
     name + " accepted replay",
     { ...before, ...request },
@@ -644,6 +682,8 @@ for (const [label, edit] of [
   );
 }
 await compareCommands({ fixture, check, recordCommand });
+await comparePresets({ fixture, check, recordCommand });
+await compareHttp({ fixture, check, recordCommand });
 const actual = JSON.parse(
   execFileSync(binary, [], {
     input: JSON.stringify(inputs),

@@ -8,6 +8,9 @@ use super::{
 use serde::Serialize;
 
 mod begin;
+pub mod http;
+mod presets;
+pub use presets::{Preset, Setups, preset, presets, versions};
 mod blocks;
 mod choices;
 mod objects;
@@ -118,6 +121,13 @@ fn invalid(message: &'static str) -> Failure {
 pub enum Effect {
     /// Commit with current access, quota and the source-file audit record.
     InsertSource {
+        value: Value,
+    },
+    InsertPresetVersion {
+        id: String,
+        value: Value,
+    },
+    PutPreset {
         value: Value,
     },
     PutDraft {
