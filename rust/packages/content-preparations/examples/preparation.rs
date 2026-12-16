@@ -181,7 +181,19 @@ impl commands::http::Studio for Fixture<'_> {
             management_url: "/studio/local".into(),
         })
     }
+    fn preset_versions(&self) -> Result<Vec<Value>> {
+        self.0["versions"]
+            .as_array()
+            .cloned()
+            .ok_or(Error::Unavailable)
+    }
     fn drafts(&self) -> Result<Vec<Value>> {
+        if let Some(order) = self.0["draftOrder"].as_array() {
+            return Ok(order
+                .iter()
+                .filter_map(|id| self.0["draft"].get(id.as_str()?).cloned())
+                .collect());
+        }
         Ok(self.0["draft"]
             .as_object()
             .unwrap()
@@ -233,6 +245,13 @@ fn web(v: &Value) -> Value {
             operation_id,
         }) => json!({"recover":draft_id,"operation":operation_id,"transaction":transaction}),
         Ok(Plan::DescribeUpload(tx)) => json!({"descriptor":tx}),
+        Ok(Plan::Restore(mut cursor)) => match cursor.next(&view, "2026-11-14T00:00:00.000Z") {
+            Ok(commands::archive::Step::Commit(tx)) => json!({"restore":tx}),
+            Ok(commands::archive::Step::Finished(result)) => {
+                json!({"reply":selected.reply(Ok(result)),"writes":[]})
+            }
+            Err(e) => json!({"reply":selected.reply(Err(e)),"writes":[]}),
+        },
         Ok(Plan::ReleaseReview) => json!({"releaseReview":true}),
     }
 }

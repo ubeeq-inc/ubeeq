@@ -6,6 +6,7 @@ import { publicationIdentityHash as digest } from "@ubeeq/persistence";
 import { fixture } from "../packages/runtime/test/content-preparation-fixture.mjs";
 
 import { contentWorkflowBlockers, inferContentArrangement } from "@ubeeq/core";
+import { compareArchives } from "./verify-content-archives-rust.mjs";
 import { compareHttp } from "./verify-content-editor-http-rust.mjs";
 import { comparePresets } from "./verify-content-setup-presets-rust.mjs";
 import { compareCommands } from "./verify-content-draft-commands-rust.mjs";
@@ -684,6 +685,7 @@ for (const [label, edit] of [
 await compareCommands({ fixture, check, recordCommand });
 await comparePresets({ fixture, check, recordCommand });
 await compareHttp({ fixture, check, recordCommand });
+await compareArchives({ fixture, check, recordCommand });
 const actual = JSON.parse(
   execFileSync(binary, [], {
     input: JSON.stringify(inputs),

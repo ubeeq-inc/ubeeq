@@ -7,6 +7,7 @@ use super::{
 };
 use serde::Serialize;
 
+pub mod archive;
 mod begin;
 pub mod http;
 mod presets;
