@@ -73,10 +73,13 @@ the persistence adapter itself does not grant application permissions.
 Run `TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 npm run test:managed-websites`
 after building. The test command requires a loopback endpoint and uses dummy
 credentials. Tests create unique tables and delete them in `finally` blocks.
-CI runs the official DynamoDB Local 3.3.2 image pinned to the multi-platform
-manifest `sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86`.
-The version is documented by [AWS](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocalHistory.html);
-the digest was verified against the [official image metadata](https://hub.docker.com/v2/repositories/amazon/dynamodb-local/tags/3.3.2).
+CI pulls [DynamoDB Local](https://gallery.ecr.aws/aws-dynamodb-local/aws-dynamodb-local)
+and PostgreSQL 16 Alpine from ECR Public. It pins
+[DynamoDB Local 3.3.2](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocalHistory.html)
+to the multi-platform manifest
+`sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86`.
+The [Docker Hub image](https://hub.docker.com/v2/repositories/amazon/dynamodb-local/tags/3.3.2)
+has the same digest.
 
 The public suite exercises real DynamoDB metadata/hosting transactions with a
 synthetic customer blob port. The commercial composed acceptance additionally
