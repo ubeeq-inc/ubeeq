@@ -10,6 +10,13 @@ use ubeeq_media_image::{
     vips::{ReviewedBuild, Vips},
 };
 
+fn checksum(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()
+}
+
 fn main() -> Result<(), Error> {
     let mut input = String::new();
     io::stdin()
@@ -62,6 +69,37 @@ fn main() -> Result<(), Error> {
                 max_output_pixels: c["maxOutputPixels"].as_u64().unwrap_or(40_000_000),
                 max_output_bytes: c["maxOutputBytes"].as_u64().unwrap_or(50 * 1024 * 1024) as usize,
             };
+            if let Some(spec) = c.get("publishing") {
+                use ubeeq_media_image::vips::{
+                    publishing::{Requirements, fit},
+                    raster::Format,
+                };
+                let required = match spec["format"].as_str() {
+                    Some("jpeg") => Some(Format::Jpeg),
+                    Some("png") => Some(Format::Png),
+                    Some("webp") => Some(Format::Webp),
+                    None => None,
+                    _ => return Err("Unknown format".into()),
+                };
+                let r = Requirements {
+                    max_width: serde_json::from_value(spec["maxWidth"].clone())?,
+                    max_height: serde_json::from_value(spec["maxHeight"].clone())?,
+                    exact: serde_json::from_value(spec["exact"].clone())?,
+                    format: required,
+                };
+                let fitted = fit(
+                    &vips,
+                    serde_json::from_value(c["bytes"].clone())?,
+                    r,
+                    limits,
+                    c["maxPages"].as_u64().unwrap_or(100).try_into()?,
+                )?;
+                let o = fitted.image;
+                let sha = checksum(&o.bytes);
+                return Ok(
+                    json!({"id":c["id"],"ok":true,"changed":fitted.changed,"width":o.width,"height":o.height,"mimeType":o.mime_type,"sha256":sha,"size":o.bytes.len()}),
+                );
+            }
             if let Some(max) = c.get("maxPages") {
                 use ubeeq_media_image::vips::rendition::verify_pages;
                 let bytes = serde_json::from_value::<Vec<u8>>(c["bytes"].clone())?.into();
@@ -191,10 +229,7 @@ fn main() -> Result<(), Error> {
             if (decoded.width(), decoded.height()) != (output.width, output.height) {
                 return Err("Independent raster decode disagrees".into());
             }
-            let sha = Sha256::digest(&output.bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>();
+            let sha = checksum(&output.bytes);
             Ok(
                 json!({"id":c["id"],"ok":true,"bytes":output.bytes,"sha256":sha,"width":output.width,"height":output.height,"mimeType":output.mime_type}),
             )

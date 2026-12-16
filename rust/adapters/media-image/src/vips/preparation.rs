@@ -114,7 +114,35 @@ fn prepare_inner(
     {
         return Err("Invalid image bounds or encoding".into());
     }
-    let source: Arc<[u8]> = bytes.into();
+    let (image, alpha) = oriented(vips, bytes.into(), options, limits)?;
+    let (width, height) = image.dimensions()?;
+    let (format, mime_type) = if webp {
+        (Format::Webp, "image/webp")
+    } else if alpha && matches!(options.encoding, Encoding::PreserveAlpha) {
+        (Format::Png, "image/png")
+    } else {
+        (Format::Jpeg, "image/jpeg")
+    };
+    let bytes = image.encode_with_subsampling(
+        format,
+        options.jpeg_quality,
+        limits.max_output_bytes,
+        options.subsample,
+    )?;
+    Ok(Output {
+        bytes,
+        width,
+        height,
+        mime_type,
+    })
+}
+
+pub(super) fn oriented(
+    vips: &Vips,
+    source: Arc<[u8]>,
+    options: Options,
+    limits: Limits,
+) -> Result<(super::native::Image, bool), Error> {
     let format = vips.loader(&source)?;
     if !matches!(format.as_str(), "jpeg" | "png" | "gif" | "webp" | "heif") {
         return Err("Unsupported still image format".into());
@@ -185,24 +213,5 @@ fn prepare_inner(
         )?;
     }
     let image = image.output_srgb()?;
-    let (width, height) = image.dimensions()?;
-    let (format, mime_type) = if webp {
-        (Format::Webp, "image/webp")
-    } else if alpha && matches!(options.encoding, Encoding::PreserveAlpha) {
-        (Format::Png, "image/png")
-    } else {
-        (Format::Jpeg, "image/jpeg")
-    };
-    let bytes = image.encode_with_subsampling(
-        format,
-        options.jpeg_quality,
-        limits.max_output_bytes,
-        options.subsample,
-    )?;
-    Ok(Output {
-        bytes,
-        width,
-        height,
-        mime_type,
-    })
+    Ok((image, alpha))
 }
