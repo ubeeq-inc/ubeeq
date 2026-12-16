@@ -14,6 +14,7 @@ use crate::commands::{
 
 mod eligibility;
 mod hierarchy;
+pub mod targets;
 mod works;
 use eligibility::issue;
 
@@ -114,6 +115,14 @@ fn bounded(release: &Value) -> Result<()> {
     Ok(())
 }
 
+/// A host must opt in to the additional destination review protocol.
+/// Existing callers keep the original exhaustive Review contract.
+#[must_use]
+pub enum ReviewWithTargets {
+    Untargeted(Review),
+    Targeted(Box<targets::Targeted>),
+}
+
 pub fn prepare(
     view: &impl Studio,
     request: &Request,
@@ -122,6 +131,35 @@ pub fn prepare(
     ctx: Context<'_>,
     host: &impl Evidence,
 ) -> Result<Review> {
+    match plan(view, request, review_id, at, ctx, host, None)? {
+        ReviewWithTargets::Untargeted(review) => Ok(review),
+        ReviewWithTargets::Targeted(_) => Err(unavailable()),
+    }
+}
+
+/// Prepare the same native review with support for authored destination
+/// bindings. The renderer runs locally. No provider may be contacted.
+pub fn prepare_with_targets(
+    view: &impl Studio,
+    request: &Request,
+    review_id: &str,
+    at: &str,
+    ctx: Context<'_>,
+    host: &impl Evidence,
+    documents: &impl announcement::Documents,
+) -> Result<ReviewWithTargets> {
+    plan(view, request, review_id, at, ctx, host, Some(documents))
+}
+
+fn plan(
+    view: &impl Studio,
+    request: &Request,
+    review_id: &str,
+    at: &str,
+    ctx: Context<'_>,
+    host: &impl Evidence,
+    documents: Option<&dyn announcement::Documents>,
+) -> Result<ReviewWithTargets> {
     if request.route() != Route::Review
         || !matches!(
             http::plan(view, request, review_id, at)?,
@@ -157,7 +195,7 @@ pub fn prepare(
         .ok_or_else(|| invalid("Choose a release action."))?;
     let hierarchy = hierarchy::digest(view, host, &draft)?;
     eligibility::ready(&draft)?;
-    let selected = eligibility::select(host, &draft, action, at)?;
+    let selected = eligibility::select(host, &draft, action, at, documents.is_some())?;
     if ctx.rules_revision.is_null() {
         return Err(unavailable());
     }
@@ -168,8 +206,21 @@ pub fn prepare(
     if ctx.destinations.iter().any(|d| wrong_home(view, d)) {
         return Err(unavailable());
     }
-    let mut trigger = trigger::draft(announce, ctx.destinations)?;
-    trigger["behaviour"] = json!("off");
+    let targeted = announce["mode"] != "off" && !list(&announce["destinationIds"])?.is_empty();
+    let mut trigger = trigger::draft(announce, ctx.destinations).map_err(|failure| {
+        if targeted && failure.code == "destination_unavailable" {
+            invalid("Rebind the unavailable announcement destination.")
+        } else {
+            failure
+        }
+    })?;
+    trigger["behaviour"] = json!(if !targeted {
+        "off"
+    } else if announce["mode"] == "draft" {
+        "draft"
+    } else {
+        "automatic"
+    });
     host.validate_trigger(&trigger)?;
     let mut release = json!({"id":review_id,"draftId":request.id(),"creatorId":creator,"actorId":request.actor(),
         "revision":draft["revision"],"reviewId":review_id,"state":"prepared",
@@ -186,6 +237,7 @@ pub fn prepare(
         summary["scheduledAt"] = instant.clone();
         release["scheduledAt"] = instant.clone();
     }
+    let basis = targeted.then(|| targets::Basis::new(view, &ctx, &fingerprint(&draft)));
     let output = works::collect(view, host, &draft, &body["recipes"], selected)?;
     draft["previews"] = json!(output.relationships);
     release["outputs"] = json!(output.outputs);
@@ -196,7 +248,7 @@ pub fn prepare(
     let mut response = review_snapshot(view, draft, review_id, action, at)?.result;
     release["fingerprint"] = response["review"]["fingerprint"].clone();
     bounded(&release)?;
-    let pending = if summary["announcement"]["mode"] == "draft" {
+    let pending = if !targeted && summary["announcement"]["mode"] == "draft" {
         Some(announcement::for_release(view, &response, at)?)
     } else {
         None
@@ -207,10 +259,14 @@ pub fn prepare(
         release,
         response,
     };
-    Ok(match pending {
+    if let Some(basis) = basis {
+        let plan = targets::prepare(view, record, basis, ctx, documents.ok_or_else(unavailable)?)?;
+        return Ok(ReviewWithTargets::Targeted(Box::new(plan)));
+    }
+    Ok(ReviewWithTargets::Untargeted(match pending {
         Some(request) => Review::Draft(Box::new(Draft { record, request })),
         None => Review::Ready(Box::new(record)),
-    })
+    }))
 }
 
 #[cfg(test)]

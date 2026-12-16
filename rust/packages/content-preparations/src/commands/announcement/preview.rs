@@ -6,7 +6,7 @@ use super::{
 };
 use std::collections::HashSet;
 
-fn project(block: &Value, keys: &[&str]) -> Value {
+pub(in crate::commands) fn project(block: &Value, keys: &[&str]) -> Value {
     let mut safe = json!({});
     for key in keys {
         if let Some(v) = block.get(*key) {
@@ -42,7 +42,7 @@ fn capture(view: &impl Studio, sources: &mut Value, block: &Value) -> Result<()>
 
 // Publication review also freezes the selected sources before resolving
 // destinations. An unsent draft has no delivery destinations.
-pub(super) fn selection(
+pub(in crate::commands) fn selection(
     view: &impl Studio,
     draft: &Value,
     media: &Value,

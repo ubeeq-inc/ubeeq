@@ -2,6 +2,11 @@
 // All publisher and provider entry points fail the test if touched.
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import {
+  targetOracle,
+  expectedTargets,
+  compareTargets,
+} from "./verify-release-targets-rust.mjs";
 import { defaultCollectionAnnouncementPreferences } from "@ubeeq/core";
 import { publicationIdentityHash } from "@ubeeq/persistence";
 import { ContentReleaseService } from "../packages/runtime/dist/content-releases.js";
@@ -231,6 +236,7 @@ async function run(
       assert.equal(id, creatorId);
       trace.push(["validate", copy(content), copy(selected), rules]);
     },
+    ...(v.targeted ? targetOracle(v, store, snapshot, trace) : {}),
     ...(v.activation
       ? {
           announcementActivation: {
@@ -279,7 +285,8 @@ async function run(
   assert(Number.isFinite(Date.parse(release.createdAt)));
   release.createdAt = at;
   snapshot.nonce = release.id;
-  if (d.settings.announce.mode === "draft") {
+  if (v.targeted) expectedTargets(v, snapshot, body, release, trace);
+  else if (d.settings.announce.mode === "draft") {
     const link = v.primary ?? {
       url:
         v.origin.replace(/\/$/, "") +
@@ -334,6 +341,7 @@ export async function compareNativeReleaseReviews({ fixture, check }) {
   const example = (label, configure, code) =>
     run(fixture, check, bytes, "release review " + label, configure, code);
   const good = await example("full text");
+  await compareTargets({ example, grouping, check, conflict, unavailable });
   const unsent = (v) => {
     v.d.settings.announce.mode = "draft";
     v.origin = "https://example.invalid/";

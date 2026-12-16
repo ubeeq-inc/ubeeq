@@ -321,6 +321,16 @@ struct Documents<'a> {
 type AuthoringResult<T> = std::result::Result<T, commands::Failure>;
 impl commands::announcement::Documents for Documents<'_> {
     fn render(&self, spec: &Value) -> AuthoringResult<Vec<Value>> {
+        if let Some(rendered) = self.fixture["renderResults"].as_array() {
+            let mut trace = self.trace.borrow_mut();
+            let index = trace.iter().filter(|v| v[0] == "render").count();
+            trace.push(json!(["render", spec]));
+            return rendered
+                .get(index)
+                .and_then(Value::as_array)
+                .cloned()
+                .ok_or_else(|| Error::Unavailable.into());
+        }
         self.trace.borrow_mut().push(json!(["render", spec]));
         let key = spec["destinationKey"].as_str().unwrap_or("base");
         self.fixture["rendered"][key]
@@ -443,7 +453,9 @@ impl commands::release::review::Evidence for Fixture<'_> {
         Ok(())
     }
     fn validate_trigger(&self, trigger: &Value) -> AuthoringResult<()> {
-        if self.0["invalidTrigger"] == true || trigger["behaviour"] != "off" {
+        if self.0["invalidTrigger"] == true
+            || (trigger["behaviour"] != "off" && self.0["targeted"] != true)
+        {
             return Err(Error::Unavailable.into());
         }
         Ok(())
@@ -474,14 +486,58 @@ fn native_review(
         activation: ctx.activation,
         draft_provider: "local",
     };
-    match commands::release::review::prepare(
-        view,
-        request,
-        v["nonce"].as_str().unwrap_or("fresh"),
-        v["at"].as_str().unwrap(),
-        ctx,
-        view,
-    )? {
+    let id = v["nonce"].as_str().unwrap_or("fresh");
+    let at = v["at"].as_str().unwrap();
+    let prepared = if v["targeted"] == true && v["unsupportedHost"] != true {
+        use commands::release::review::{ReviewWithTargets, prepare_with_targets};
+        let docs = Documents {
+            fixture: v,
+            trace: std::cell::RefCell::default(),
+        };
+        let create = || commands::release::review::Context {
+            creator: facts.creator,
+            rules_revision: facts.rules_revision,
+            activation: facts.activation,
+            destinations: facts.destinations,
+        };
+        match prepare_with_targets(view, request, id, at, ctx, view, &docs)? {
+            ReviewWithTargets::Untargeted(review) => review,
+            ReviewWithTargets::Targeted(continuation) => {
+                let mut current = create();
+                if v["catalogueChanged"] == true {
+                    current.destinations = &[];
+                }
+                let result = continuation.finish(
+                    view,
+                    current,
+                    v["origin"].as_str().unwrap_or(""),
+                    &docs,
+                    |id| {
+                        v["baselines"]
+                            .get(id)
+                            .cloned()
+                            .ok_or_else(|| Error::Unavailable.into())
+                    },
+                    |step| {
+                        let capture = &v["stages"][step.name()];
+                        assert_eq!(step.media(), &capture["selection"]);
+                        Ok(commands::announcement::Staged {
+                            blocks: capture["blocks"].as_array().unwrap().clone(),
+                            files: capture["files"].as_array().unwrap().clone(),
+                        })
+                    },
+                )?;
+                assert_eq!(
+                    docs.trace.into_inner(),
+                    v["expectedTrace"].as_array().unwrap().clone()
+                );
+                return result.ok_or_else(|| Error::RevisionConflict.into());
+            }
+        }
+    } else {
+        commands::release::review::prepare(view, request, id, at, ctx, view)?
+    };
+    match prepared {
         Review::Ready(record) => Ok(*record),
         Review::Draft(continuation) => {
             assert_eq!(

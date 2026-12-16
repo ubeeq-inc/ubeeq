@@ -8,7 +8,7 @@ use super::{
     text,
 };
 use std::collections::HashSet;
-mod preview;
+pub(super) mod preview;
 pub(super) mod trigger;
 
 struct Document<'a> {
@@ -197,7 +197,7 @@ fn select(
     })
 }
 
-fn encode(id: &str) -> String {
+pub(super) fn encode(id: &str) -> String {
     use std::fmt::Write;
     let mut encoded = String::new();
     for b in id.bytes() {
