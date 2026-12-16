@@ -1,6 +1,8 @@
 //! Runtime API transport for HTTP hosts. lambda_runtime 1.5 encodes
 //! stream errors as data chunks. Keep diagnostics out of the media payload.
 
+pub mod gateway;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use futures_util::FutureExt;
