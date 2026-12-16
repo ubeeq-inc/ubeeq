@@ -154,7 +154,10 @@ pub(super) fn select(
                 "Individual premium/member access remains available through Work management. Bind that existing offering before releasing full content.",
             ));
         }
-        return Err(unavailable());
+        // Review only the approved preview. Preserve the protected full
+        // output in the private record regardless of the native selection.
+        selection.preview = true;
+        selection.full = true;
     }
     if announce["mode"] == "after_publication" && list(&announce["destinationIds"])?.is_empty() {
         return Err(issue(

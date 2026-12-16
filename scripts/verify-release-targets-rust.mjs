@@ -164,7 +164,7 @@ const option = (id) => {
   };
   return { ...item, destinationKey: announcementDestinationKey(item.binding) };
 };
-const configure = (v) => {
+export const configure = (v) => {
   v.targeted = true;
   v.origin = "https://example.invalid/";
   v.destinations = [option("alpha"), option("ignored"), option("beta")];

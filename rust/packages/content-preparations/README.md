@@ -350,9 +350,10 @@ retains its existing `Plan::ReleaseReview` result for publication requests.
 Pass the authorized request to `commands::release::review::prepare` with
 a fresh server ID, clock, Creator, policy revision and host evidence. Use
 `review_save` only for a private save. The publication planner supports
-free native full and preview representations with announcements disabled
-or a single unsent announcement draft. Connected delivery, protected
-offering resolution and automatic announcement plans remain unavailable.
+native full and preview representations with announcements disabled
+or a single unsent announcement draft. The additional host contracts
+below cover premium offers and targeted announcements. Connected
+publication and release execution remain separate.
 Reject the whole request if any required part cannot be prepared.
 
 * Read complete native publication history and the current membership of
@@ -380,6 +381,30 @@ HTTP projections against the original coordinator, normalizing the
 server-generated release timestamp to the same fixed clock. Additional
 failure cases exercise stale authority, conflicting IDs and unavailable
 evidence. No provider or queue is active during these checks.
+
+### Protected collection reviews
+
+A host enables premium review by implementing `Evidence::collection_offer`.
+The default implementation keeps it unavailable. Resolve the saved offer ID
+inside the authorized Creator, tenant, deployment and cell. An absent offer
+and an unavailable store are different outcomes. A client cannot supply
+the offer record, eligibility result or version fingerprint.
+
+For a Commerce ID return the authorized published version, its Creator and
+premium visibility, and the current connection identifier and merchant in
+the same snapshot used by the release service. Check connection eligibility
+and deployment before returning it. Guard the version, eligibility,
+connection and gallery relationship through every media write and final
+commit. Existing published premium groupings use their scoped grouping ID.
+
+The reviewer checks that the linked preview gallery still belongs to the
+protected collection. The offer must cover each full collection. Proposed
+terms must match the version's currency, exact minor units, billing,
+support address, licence and download benefits. A follow-up or a full
+native destination still uses the approved preview. Full representations
+and the offer fingerprint stay in the private release. No purchase, grant,
+publication or charge occurs. Acceptance and execution must recheck the
+current offer and fingerprint before any effect.
 
 ### Native review with selected announcement destinations
 

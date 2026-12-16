@@ -3,9 +3,15 @@
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import {
+  checkOffer,
+  offerOracle,
+  compareProtected,
+} from "./verify-protected-release-review-rust.mjs";
+import {
   targetOracle,
   expectedTargets,
   compareTargets,
+  configure as targets,
 } from "./verify-release-targets-rust.mjs";
 import { defaultCollectionAnnouncementPreferences } from "@ubeeq/core";
 import { publicationIdentityHash } from "@ubeeq/persistence";
@@ -173,6 +179,7 @@ async function run(
   const snapshot = {
     ...input(),
     nativeReview: true,
+    ...(v.offers ? { offers: copy(v.offers) } : {}),
     at,
     path:
       (v.short ? "/studio" : "/api/studio") +
@@ -210,6 +217,7 @@ async function run(
   store.getCanonicalAsset = async (t, id) => copy(v.asset?.[id]);
   const host = {
     ...unusedReleaseOperations(),
+    ...(v.offers ? offerOracle(v) : {}),
     isNativeDestination: (key) => key === "native",
     contentPublishing: () => undefined,
     announcementDestinations: async () => copy(v.destinations ?? []),
@@ -285,6 +293,7 @@ async function run(
   assert(Number.isFinite(Date.parse(release.createdAt)));
   release.createdAt = at;
   snapshot.nonce = release.id;
+  if (v.offers) checkOffer(v, body, release);
   if (v.targeted) expectedTargets(v, snapshot, body, release, trace);
   else if (d.settings.announce.mode === "draft") {
     const link = v.primary ?? {
@@ -341,6 +350,16 @@ export async function compareNativeReleaseReviews({ fixture, check }) {
   const example = (label, configure, code) =>
     run(fixture, check, bytes, "release review " + label, configure, code);
   const good = await example("full text");
+  await compareProtected({
+    example,
+    grouping,
+    stored,
+    check,
+    failure,
+    unavailable,
+    schedule,
+    targets,
+  });
   await compareTargets({ example, grouping, check, conflict, unavailable });
   const unsent = (v) => {
     v.d.settings.announce.mode = "draft";
