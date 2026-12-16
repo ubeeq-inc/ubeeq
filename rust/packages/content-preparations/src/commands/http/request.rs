@@ -8,6 +8,8 @@ use serde::Serialize;
 pub enum Route {
     List,
     ReviewMedia,
+    AnnouncementDraft,
+    AnnouncementReview,
     ReleaseStatus,
     CancelRelease,
     ResumeRelease,
@@ -105,6 +107,12 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
             Route::Complete
         }
         ("POST", "workflows", 5, Some("previews")) => Route::Previews,
+        ("POST", "workflows", 5, Some("announcement-draft")) => Route::AnnouncementDraft,
+        ("POST", "workflows", 6, Some("announcement-draft"))
+            if parts[5].eq_ignore_ascii_case("review") =>
+        {
+            Route::AnnouncementReview
+        }
         ("POST", "workflows", 5, Some("review")) => Route::Review,
         ("POST", "workflows", 5, Some("save")) => Route::Save,
         ("POST", "workflows", 5, Some("resume")) => Route::Resume,
