@@ -13,6 +13,11 @@ on:
       - scripts/verify-source-file-finalization-rust.mjs
       - scripts/verify-source-upload-admission-rust.mjs
       - scripts/verify-retained-source-http-rust.mjs
+      - scripts/verify-content-preparations-rust.mjs
+      - packages/runtime/src/content-preparations.ts
+      - packages/runtime/test/content-preparation-fixture.mjs
+      - packages/runtime/test/content-preparations.test.mjs
+      - packages/core/src/content-workflows.ts
       - packages/runtime/src/retained-source-http.ts
       - packages/runtime/src/retained-preparation-host.ts
       - packages/runtime/src/server.ts
@@ -41,6 +46,11 @@ on:
       - scripts/verify-source-file-finalization-rust.mjs
       - scripts/verify-source-upload-admission-rust.mjs
       - scripts/verify-retained-source-http-rust.mjs
+      - scripts/verify-content-preparations-rust.mjs
+      - packages/runtime/src/content-preparations.ts
+      - packages/runtime/test/content-preparation-fixture.mjs
+      - packages/runtime/test/content-preparations.test.mjs
+      - packages/core/src/content-workflows.ts
       - packages/runtime/src/retained-source-http.ts
       - packages/runtime/src/retained-preparation-host.ts
       - packages/runtime/src/server.ts
@@ -207,20 +217,24 @@ jobs:
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/storage/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/source-uploads/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/source-http/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/content-preparations/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
       - name: Test actual storage mechanisms and signing
         run: |
           cargo +1.100.0 fmt --check --manifest-path rust/packages/storage/Cargo.toml
           cargo +1.100.0 fmt --check --manifest-path rust/packages/source-uploads/Cargo.toml
           cargo +1.100.0 fmt --check --manifest-path rust/packages/source-http/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/content-preparations/Cargo.toml
           cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 test --locked --offline --manifest-path rust/packages/storage/Cargo.toml
           cargo +1.100.0 test --locked --offline --manifest-path rust/packages/source-uploads/Cargo.toml
           cargo +1.100.0 test --locked --offline --manifest-path rust/packages/source-http/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/content-preparations/Cargo.toml
           cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/storage/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/source-uploads/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/source-http/Cargo.toml -- -D warnings
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/content-preparations/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
           cargo +1.100.0 test --locked --offline --features originals --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --features originals --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
@@ -234,6 +248,8 @@ jobs:
         run: node scripts/verify-source-upload-admission-rust.mjs
       - name: Compare Studio source file routes and streaming responses
         run: node scripts/verify-retained-source-http-rust.mjs
+      - name: Compare accepted draft recovery and receipt replay
+        run: node scripts/verify-content-preparations-rust.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:
