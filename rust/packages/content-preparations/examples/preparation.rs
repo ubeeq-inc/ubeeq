@@ -584,6 +584,53 @@ impl commands::release::review::accept::Authority for Fixture<'_> {
     }
 }
 
+impl commands::release::review::accept::work::Execution for Fixture<'_> {
+    fn output_allowed(
+        &self,
+        work: &Value,
+        output: &Value,
+        full: Option<&Value>,
+    ) -> AuthoringResult<bool> {
+        if self.0["offlinePolicy"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        assert_eq!(output["subject"]["id"], work["workId"]);
+        if let Some(v) = full {
+            assert_eq!(output["subject"], v["subject"]);
+        }
+        Ok(self.0["policyDenied"] != work["workId"])
+    }
+}
+
+fn work_step(v: &Value, view: &Fixture<'_>) -> AuthoringResult<Value> {
+    use commands::release::review::accept::work::{Step, plan};
+    let ctx = commands::release::review::Context {
+        creator: &v["creator"],
+        rules_revision: &v["rulesRevision"],
+        activation: v["activation"] == true,
+        destinations: &[],
+    };
+    Ok(
+        match plan(
+            view,
+            v["workStep"].as_str().unwrap(),
+            v["at"].as_str().unwrap(),
+            ctx,
+            view,
+        )? {
+            Step::Idle => json!({"writes":[]}),
+            Step::Finish { release, draft } => {
+                json!({"writes":[{"release":release},{"draft":draft}]})
+            }
+            Step::NeedsReview { release } => json!({"writes":[{"release":release}]}),
+            Step::Publish(tx) => {
+                json!({"work":tx.work,"output":tx.output,"full":tx.full,"previous":tx.previous,
+            "writes":[{"release":tx.release}]})
+            }
+        },
+    )
+}
+
 fn accept(
     v: &Value,
     view: &Fixture<'_>,
@@ -623,6 +670,12 @@ fn web(v: &Value) -> Value {
     };
     let body = v["payload"].as_str().unwrap_or_default().as_bytes();
     let parsed = selected.parse(session, v["query"].as_str(), body, 32768);
+    if v["workStep"].is_string() {
+        return match work_step(v, &view) {
+            Ok(step) => step,
+            Err(e) => json!({"reply":selected.reply(Err(e)), "writes":[]}),
+        };
+    }
     if v["releaseAcceptance"] == true {
         return match parsed.and_then(|request| accept(v, &view, &request)) {
             Ok(output) => output,
