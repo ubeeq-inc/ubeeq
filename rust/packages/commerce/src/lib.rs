@@ -22,6 +22,8 @@ pub mod discord;
 pub mod mail;
 pub mod member;
 #[cfg(feature = "access")]
+pub mod package;
+#[cfg(feature = "access")]
 pub mod refresh;
 pub mod webhook;
 
@@ -90,10 +92,10 @@ fn key(parts: V) -> String {
     digest(parts.to_string().as_bytes())
 }
 fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&Sha256::digest(bytes))
+}
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 fn stamp(at: OffsetDateTime) -> Result<String> {
     at.to_offset(time::UtcOffset::UTC)

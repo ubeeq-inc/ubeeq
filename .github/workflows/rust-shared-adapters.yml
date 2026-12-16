@@ -204,6 +204,11 @@ jobs:
           cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-storage/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/storage/Cargo.toml -- -D warnings
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-storage/Cargo.toml -- -D warnings
+      - name: Compare Commerce package jobs with SQLite and the Node ZIP writer
+        working-directory: rust/adapters/local-commerce
+        run: |
+          cargo +1.100.0 fetch --locked
+          cargo +1.100.0 test --locked --offline --test package
       - name: Check encrypted Commerce snapshots against the Node adapter on loopback
         working-directory: rust/adapters/aws-commerce
         run: |

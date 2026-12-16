@@ -591,3 +591,45 @@ before activation. Never use this internal evidence as a storefront response.
 A missing, retired or inaccessible offer returns no evidence. An unavailable
 connection, a merchant mismatch or an invalid private file blocks the review.
 No payment credentials enter the connection projection. No record is changed.
+
+## Private package delivery
+
+With the `access` feature, `package::run_next` claims one due package
+through the existing delivery lease. The caller supplies a repository,
+`package::Host`, worker name and UTC clock. The host must hold the
+creator storage lock shared by both environments, fence writes against
+lock loss and recheck the current creator and source policies. Copy only
+the reviewed immutable private versions. A job grants no download rights.
+
+The writer orders STORE entries by the generated identifier and sanitized
+label. It preserves the 100 UTF-16 unit limit, checks each length and
+SHA-256 digest, writes a CRC and checks the final ZIP size before storage.
+Identifiers are single ASCII filename components of up to 256 bytes.
+Duplicate entries and unsafe names cannot reach storage. Use empty,
+private seekable scratch space with enough room for the expected archive.
+Discard it on every exit.
+
+Before the first upload the worker records the exact archive length and
+checksum on the existing unavailable or preparing asset. Its object ID
+remains empty. Include this reservation in storage usage after an
+interruption or failed response. A retry with the same digest can use the
+same reservation even when the creator is at capacity. A changed archive
+requires review. Never reclaim bytes based solely on a failed job.
+
+The host must inspect the deterministic private key, reuse only an
+identical verified version and create conditionally on absence. Resolve
+a lost response by checking the stored type, length, checksum and version.
+Return an opaque immutable version. On success a single fenced transaction
+records the version and makes the asset available, the package ready and
+the job complete. Rights to download still depend on the original sources
+and current grant. The worker leaves the existing offer, grant and payment
+records unchanged.
+
+After `npm run build`, run
+`cargo test --locked --manifest-path rust/adapters/local-commerce/Cargo.toml --test package`.
+The comparison uses disposable SQLite databases and the Node Commerce
+service with local private storage. It checks ZIP bytes, read order, rows,
+deadlines, replay and failures. Additional cases cover lock loss, faults
+on either side of commit, changed source and offer records, denied policy
+and missing upload acknowledgements. Storage hosts must separately verify
+their own authorization, object service and deployment wiring.
