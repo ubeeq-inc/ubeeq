@@ -15,6 +15,10 @@ on:
       - scripts/verify-retained-source-http-rust.mjs
       - scripts/verify-content-preparations-rust.mjs
       - scripts/verify-content-draft-commands-rust.mjs
+      - scripts/verify-content-setup-presets-rust.mjs
+      - scripts/verify-content-editor-http-rust.mjs
+      - packages/runtime/src/content-preparation-http.ts
+      - packages/runtime/src/content-preparation-node.ts
       - packages/core/src/content-blocks.ts
       - packages/core/src/content-asset-references.ts
       - packages/runtime/src/content-preparations.ts
@@ -51,6 +55,10 @@ on:
       - scripts/verify-retained-source-http-rust.mjs
       - scripts/verify-content-preparations-rust.mjs
       - scripts/verify-content-draft-commands-rust.mjs
+      - scripts/verify-content-setup-presets-rust.mjs
+      - scripts/verify-content-editor-http-rust.mjs
+      - packages/runtime/src/content-preparation-http.ts
+      - packages/runtime/src/content-preparation-node.ts
       - packages/core/src/content-blocks.ts
       - packages/core/src/content-asset-references.ts
       - packages/runtime/src/content-preparations.ts

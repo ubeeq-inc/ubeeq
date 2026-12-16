@@ -178,7 +178,7 @@ fn default_preset(view: &impl Editor, draft: &Value, media: &str) -> Result<Opti
         .unwrap_or(&draft["collectionType"]);
     let mut best = None;
     let mut ambiguous = false;
-    for preset in view.presets()? {
+    for preset in super::presets(view)? {
         let a = &preset["applicability"];
         if preset["creatorId"] != view.scope().creator
             || preset["archived"] == true

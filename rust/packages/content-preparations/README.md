@@ -82,6 +82,50 @@ uses a trusted synthetic fixture. The comparison exercises actual service
 commands and the resulting ordered writes. It does not exercise signed
 storage, release approval, external delivery or any installed HTTP route.
 
+## Private HTTP requests and reusable setups
+
+Use `commands::http::select` on a URL pathname. A miss belongs to another
+route. Resolve the session in the host, reject customers and expired sessions
+before reading JSON, and bound transport decoding. Pass a query Creator only
+for a single Creator value. The resulting request identifies the resource.
+Open its home using a verified account and reauthorize the actor there.
+The planner rejects an actor or Creator that differs from the bound view.
+
+Run `commands::http::plan` inside the conditional editor transaction.
+Disabled workflows still allow reads and private save or resume requests.
+A release review belongs to the release driver. It cannot fall through to a
+private review. Only advertise the full capability response when the host
+has the actual features, offerings and destinations bound.
+
+| Plan | Host responsibility |
+| --- | --- |
+| `Ready` | Commit all effects or verify the read guards before sending the result. |
+| `Recover` | Commit acceptance, run recovery by the returned IDs and read the resulting draft. Never send the internal accepted operation as a saved draft. |
+| `DescribeUpload` | Commit source admission, reauthorize access to the pending file and add a fresh upload descriptor. |
+| `ReleaseReview` | Use the authorized release driver with its own reviewed evidence. |
+
+Use `Matched::reply` for JSON and HEAD response handling. All replies are
+private and uncacheable, including errors before authorization. The Node
+adapter adds that cache policy after parsing. This extension also protects
+early session, parameter and JSON errors.
+
+Preset captures store reusable settings and an immutable history row.
+A selected default supersedes other defaults for the exact same
+applicability, incrementing their versions in the same transaction.
+A reviewed application binds the selected revision. A retry reuses its
+original receipt even after archival. New applications need the current
+version. The host must validate settings and templates, supply the actual
+metadata profile and recheck permissions before any later delivery.
+References to one subject, exact schedules, approved offers, media selections
+and private storage details cannot stand in for fresh choices.
+The original workflow, receipt and preset-version key formats are retained.
+
+The comparison sends synthetic requests through the original Node adapter,
+records its guarded effects and compares the Rust response or continuation.
+It also compares setup history, default changes and replay. Live uploads,
+release authorization, archive transfers and product routes require their
+own qualification.
+
 ## Verification
 
 Run `cargo test --locked --manifest-path rust/packages/content-preparations/Cargo.toml`.
