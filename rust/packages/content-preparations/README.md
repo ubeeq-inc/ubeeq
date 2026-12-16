@@ -166,6 +166,71 @@ Hosts matching the public Route and Plan enums must handle the added
 archive variants before adopting this revision. The original receipt hashes,
 per-item keys and portable schema version are unchanged.
 
+## Applying reviewed private edits
+
+Use `POST /studio/content/workflows/{id}/apply-changes` with the operation
+ID, expected draft revision, review ID and fingerprint from a save review.
+The review must still be current, unexpired and free of blockers. Editing
+the working copy invalidates it. Read the target again and require current
+editing authority. Collection edits also require management authority on
+replay.
+
+`http::Plan::ApplyChanges` carries ordered canonical edits and the matching
+draft transaction. Hosts matching `Route` and `Plan` must handle the
+additional variants before updating. Commit the entire plan atomically
+with conditions on every read, including missing keys, membership,
+source custody and the active home. Guard the Creator inventory against
+new members or competing hierarchy links. An interrupted client can use
+the same request to recover the saved receipt after reauthorization.
+
+* A Work edit can add a verified original, append writing, reorder media,
+  change the primary selection and detach unused links. A detach leaves
+  the asset, storage and usage evidence intact. References from stored
+  and portable body blocks protect an attachment from removal.
+* For a staged source, verify its current digest or supply a fresh byte
+  inspection of the exact file through `Editor::inspection`. The host must
+  verify the physical record at commit. Reuse a derived asset identity
+  only when its ownership, storage, checksum and source still match.
+* A collection edit can revise child groupings and direct membership.
+  Apply organization changes in order. An omitted membership list
+  preserves the existing links, and an empty list removes all direct
+  links. The resulting graph must be complete and acyclic.
+
+No effect publishes a Work or starts a delivery. Hosts must enforce their
+own publication rules before accepting a revision of a live target.
+
+## Existing releases
+
+`GET /studio/content/releases/{id}` returns the preparation and its release
+progress. The release projection includes phase and resource references.
+It omits private media keys, connected commands and activation ownership.
+The host must provide scoped records and client-safe stored error text.
+
+`POST /studio/content/releases/{id}/cancel` can stop remaining work in an
+accepted release or one requiring review. It preserves completed outputs.
+A host handling `Plan::Control` must follow these steps.
+
+1. On `Control::Cancel`, conditionally commit the cancelled release,
+   reopened draft and activity for the requesting actor. Re-read.
+2. On `Control::Cleanup`, cancel the stored connected commands under the
+   original actor. Repeated callbacks must be safe. Keep the pending
+   marker on any unknown outcome. When every callback succeeds,
+   call `release::acknowledge_cleanup` against a fresh snapshot and
+   conditionally write only the returned release.
+3. Re-enter with current access. Return the draft only on `Plan::Ready`.
+   A later edit must survive a delayed cleanup acknowledgment.
+
+`POST /studio/content/releases/{id}/resume` checks the original activation
+protocol, phase fingerprint, accepted draft and authority of the saved
+actor. Supply `Studio::release_actor_allowed` from verified membership.
+The requester and the saved actor can be different. Only a host with the
+original release runner may commit `Control::Resume`. Run that command
+through its existing guarded execution and return newly authorized status.
+
+Keep cancellation and recovery available when new admissions are disabled.
+These commands do not approve new releases or revoke past deliveries.
+A host without the required bindings must fail before making a change.
+
 ## Verification
 
 Run `cargo test --locked --manifest-path rust/packages/content-preparations/Cargo.toml`.

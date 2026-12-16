@@ -60,6 +60,25 @@ fn optional(field: &Value) -> Option<&str> {
     field.as_str().map(trim).filter(|s| !s.is_empty())
 }
 
+// Follow the same supported nodes and nullish aliases as the authored
+// block parser, without projecting or truncating a saved body.
+pub(super) fn references(body: &[Value]) -> BTreeSet<&str> {
+    let mut assets = BTreeSet::new();
+    let mut pending = body.iter().collect::<Vec<_>>();
+    while let Some(row) = pending.pop() {
+        if !optional(&row["type"]).is_some_and(|kind| TYPES.contains(&kind)) {
+            continue;
+        }
+        if let Some(id) = optional(field(row, "mediaId", "assetId")) {
+            assets.insert(id);
+        }
+        if let Some(children) = field(row, "blocks", "children").as_array() {
+            pending.extend(children);
+        }
+    }
+    assets
+}
+
 fn parse(
     input: &Value,
     parent: &str,

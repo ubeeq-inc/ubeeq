@@ -188,27 +188,7 @@ impl<'a, T: View> Assembly<'a, T> {
             )?;
             return Ok(());
         }
-        let kind = file["sourceKind"]
-            .as_str()
-            .filter(|k| matches!(*k, "image" | "video" | "audio"))
-            .unwrap_or("document");
-        let mut metadata = if file["metadata"].is_null() {
-            json!({})
-        } else {
-            file["metadata"].clone()
-        };
-        if !metadata.is_object() {
-            return Err(InvalidInput);
-        }
-        metadata["sourceFileId"] = json!(id);
-        metadata["contentWorkflowId"] = self.snapshot["id"].clone();
-        let mut asset = json!({"assetId":asset_id,"tenantId":self.view.scope().tenant,"creatorId":self.view.scope().creator,
-            "kind":kind,"status":"ready","mimeType":text(&file["mimeType"])?,"originalFilename":text(&file["originalFilename"])?,
-            "sizeBytes":revision(&file["sizeBytes"])?,"storage":{"mode":"hosted","objectKey":text(&file["storageKey"])?},
-            "metadata":metadata,"createdAt":self.at,"updatedAt":self.at});
-        if let Some(checksum) = item.get("checksum") {
-            asset["checksumSha256"] = checksum.clone()
-        }
+        let asset = source_asset(self.view, self.snapshot, item, &file, &asset_id, self.at)?;
         let mut next = self.work.clone();
         let role = match text(&item["role"])? {
             "original" => {
@@ -231,7 +211,7 @@ impl<'a, T: View> Assembly<'a, T> {
                 }
             }
             "cover" => {
-                if kind == "image" {
+                if asset["kind"] == "image" {
                     next["primaryAssetId"] = json!(asset_id)
                 }
                 "primary"
@@ -293,4 +273,39 @@ pub(super) fn require_draft(view: &impl View, work: &Value, id: &str) -> Result<
             && work["archivedAt"].is_null()
             && work["managementState"] != "archived",
     )
+}
+
+// Saving a draft and applying reviewed changes must agree on storage,
+// provenance, metadata and identity for the same verified source.
+pub(super) fn source_asset(
+    view: &impl View,
+    draft: &Value,
+    item: &Value,
+    file: &Value,
+    asset_id: &str,
+    at: &str,
+) -> Result<Value> {
+    let id = text(&file["fileId"])?;
+    let kind = file["sourceKind"]
+        .as_str()
+        .filter(|k| matches!(*k, "image" | "video" | "audio"))
+        .unwrap_or("document");
+    let mut metadata = if file["metadata"].is_null() {
+        json!({})
+    } else {
+        file["metadata"].clone()
+    };
+    if !metadata.is_object() {
+        return Err(InvalidInput);
+    }
+    metadata["sourceFileId"] = json!(id);
+    metadata["contentWorkflowId"] = draft["id"].clone();
+    let mut asset = json!({"assetId":asset_id,"tenantId":view.scope().tenant,"creatorId":view.scope().creator,
+            "kind":kind,"status":"ready","mimeType":text(&file["mimeType"])?,"originalFilename":text(&file["originalFilename"])?,
+            "sizeBytes":revision(&file["sizeBytes"])?,"storage":{"mode":"hosted","objectKey":text(&file["storageKey"])?},
+            "metadata":metadata,"createdAt":at,"updatedAt":at});
+    if let Some(checksum) = item.get("checksum") {
+        asset["checksumSha256"] = checksum.clone()
+    }
+    Ok(asset)
 }
