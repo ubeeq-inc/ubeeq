@@ -13,6 +13,7 @@ use ubeeq_storage::original_stream::{ObjectStream, VerifiedStream};
 use uuid::Uuid;
 
 mod intake;
+pub use intake::{Prepared, Stage, staged_upload};
 mod transfer;
 pub use transfer::CheckedBody;
 

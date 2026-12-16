@@ -65,3 +65,19 @@ against local SQLite and a private temporary directory. The Rust example
 models transactions, signed offers and stored versions in a test process.
 It exercises the actual HTTP, upload and storage libraries. Product hosts
 still need independent repository, transport and packaging qualification.
+
+## Joining a private draft transaction
+
+Use `Stage::prepare` with the server's stable file identifier, current verified
+actor, trusted scope and authorized Work from the same snapshot as the draft.
+The model callback may add host fields. Validate storage availability before
+staging. The result contains pending metadata and an append-only audit. Commit
+both with the draft, command receipt, access checks, Work revision, and file
+and upload journal absence conditions. A losing writer must reload the receipt
+before doing anything else.
+
+Only after commit, call `staged_upload` with the committed file. This enters
+the ordinary upload admission path with its current authority, quota and
+journal checks. A retry reuses that file and journal. A failed descriptor
+does not undo the draft or prove that no physical bytes exist. Never log or
+persist returned signing material in a command receipt.
