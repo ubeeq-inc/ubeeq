@@ -12,7 +12,12 @@ fn changed(message: &'static str) -> Failure {
     issue("review_stale", message)
 }
 
-fn bindings(view: &impl Studio, draft: &Value, release: &Value, ctx: &Context<'_>) -> Result<()> {
+pub(super) fn bindings(
+    view: &impl Studio,
+    draft: &Value,
+    release: &Value,
+    ctx: &Context<'_>,
+) -> Result<()> {
     let stale_binding = || {
         changed(
             "An announcement account or target changed after review. Review its exact destination again.",
@@ -131,7 +136,7 @@ fn sources(view: &impl Studio, host: &impl Authority, release: &Value) -> Result
     host.guard_media(text(&release["id"])?, files)
 }
 
-fn outputs(
+pub(super) fn outputs(
     view: &impl Studio,
     draft: &Value,
     release: &Value,

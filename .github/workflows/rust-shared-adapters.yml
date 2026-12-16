@@ -30,6 +30,7 @@ on:
       - scripts/verify-release-targets-rust.mjs
       - scripts/verify-protected-release-review-rust.mjs
       - scripts/verify-release-acceptance-rust.mjs
+      - scripts/verify-native-work-execution-rust.mjs
       - packages/runtime/src/content-releases.ts
       - packages/runtime/src/content-representations.ts
       - packages/runtime/src/content-preparation-http.ts
@@ -85,6 +86,7 @@ on:
       - scripts/verify-release-targets-rust.mjs
       - scripts/verify-protected-release-review-rust.mjs
       - scripts/verify-release-acceptance-rust.mjs
+      - scripts/verify-native-work-execution-rust.mjs
       - packages/runtime/src/content-releases.ts
       - packages/runtime/src/content-representations.ts
       - packages/runtime/src/content-preparation-http.ts

@@ -491,3 +491,34 @@ release, then read fresh public status. Keep the private command, evidence,
 and receipt out of HTTP responses. An unsent announcement remains unsent.
 The local comparison uses the reference coordinator through the commit and
 checks its run handoff. The test installs no publisher or external transport.
+
+### Advancing accepted Work publications
+
+Use `release::review::accept::work::plan` for free native Work releases with
+announcements off, one step per authorized snapshot. `supports` is a routing
+hint. Resolve the saved actor independently of any caller and recheck the
+original receipt, scope, publication records, source permissions and current
+rules. The draft fingerprint excludes the review, the reservation state
+and the final operation ID added by acceptance. The review's five-minute
+expiry applies before admission. A scheduled command runs at its saved
+instant, with a maximum lateness of one day.
+
+* `Idle` requires no writes. A cancelled or completed command cannot restart.
+* `Publish` identifies the current Work, the reviewed public and optional
+  private representations and any existing publication. Use the host's
+  native adapter. Commit the publication, intent, discovery and placement
+  changes together with the supplied release. Never expose the private
+  companion. An unknown transaction result requires a fresh read.
+* `Finish` commits the completed release and draft together. Prior output
+  IDs must form an ordered prefix. Each output must still have one matching
+  live publication with the reviewed visibility and manifest.
+* `NeedsReview` preserves the recorded successes and stops further work.
+  Commit it with the same read conditions. An error has no write authority.
+
+The host must verify the exact current evidence in `Execution::output_allowed`
+and guard it through the transaction. Supply any current moderation and
+approval checks there. A missing read fails closed. Keep groupings, paid
+access, connected destinations and announcement plans with their own
+coordinators. The local comparison exercises the original coordinator using
+only local publication ports. It covers immediate and scheduled execution,
+repeats between outputs, changed policy, prior edits and completion.

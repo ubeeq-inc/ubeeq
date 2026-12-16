@@ -2,6 +2,7 @@
 //! write all three rows atomically, and drive the saved release separately.
 //! An admitted intent is never proof of execution or delivery.
 mod current;
+pub mod work;
 use super::{
     Context, Error, Evidence, Failure, Plan, Request, Result, Route, Studio, Value, bound_target,
     error, fingerprint, get_current, hierarchy, http, identifier, invalid, issue, json, list,

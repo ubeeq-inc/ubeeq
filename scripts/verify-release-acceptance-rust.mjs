@@ -6,6 +6,7 @@ import { publicationIdentityHash as digest } from "@ubeeq/persistence";
 import { sampleAnnouncement } from "./verify-announcement-draft-rust.mjs";
 import { asset } from "./verify-release-targets-rust.mjs";
 import { mock } from "node:test";
+import { compareWorkSteps } from "./verify-native-work-execution-rust.mjs";
 const clone = structuredClone;
 const creator = "creator";
 export async function compareAcceptance({
@@ -31,6 +32,29 @@ export async function compareAcceptance({
     for (const [name, configure] of [
       ["blocked", () => {}],
       ["native", () => {}],
+      [
+        "two works",
+        (v) => {
+          v.d.units.push({ kind: "work", id: "two", revision: 3 });
+          v.d.settings.discovery = true;
+        },
+      ],
+      [
+        "existing",
+        (v) => {
+          v.d.settings.visibility = "unlisted";
+          v.publications.one = [
+            {
+              workId: "one",
+              destination: "native",
+              publicationId: "preserved",
+              sync: { localRevision: 2 },
+              status: "live",
+              visibility: "public",
+            },
+          ];
+        },
+      ],
       [
         "scheduled",
         (v) => {
@@ -193,6 +217,7 @@ async function compare(
       },
     };
   };
+  const drive = releases.run.bind(releases);
   releases.run = async (owner, id) => {
     assert(!inTransaction);
     assert.equal(owner, creator);
@@ -529,4 +554,23 @@ async function compare(
     (_, r) => (r.connected = [{ destination: "connected" }]),
   );
   guard("activation mismatch", (test) => (test.activation = !test.activation));
+  await compareWorkSteps({
+    name,
+    drive,
+    host,
+    service,
+    v,
+    check,
+    retry,
+    atomic,
+    put,
+    releaseKey,
+    draftKey,
+    accepted,
+    reserved,
+    operationId,
+    failure,
+    denied,
+    unavailable,
+  });
 }
