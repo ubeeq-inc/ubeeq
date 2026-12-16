@@ -99,7 +99,7 @@ fn summary(work: &Value, native: &[Value], output: &Value) -> Result<Value> {
     Ok(summary)
 }
 
-fn native(view: &impl Studio, host: &impl Evidence, id: &str) -> Result<Vec<Value>> {
+pub(super) fn native(view: &impl Studio, host: &impl Evidence, id: &str) -> Result<Vec<Value>> {
     let mut ids = HashSet::new();
     let mut rows = vec![];
     for row in host.publications(id)? {

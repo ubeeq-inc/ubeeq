@@ -568,6 +568,47 @@ fn native_review(
     }
 }
 
+impl commands::release::review::accept::Authority for Fixture<'_> {
+    fn release_receipt(&self, id: &str) -> AuthoringResult<Option<Value>> {
+        if self.0["receiptOffline"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(self.0["releaseReceipts"].get(id).cloned())
+    }
+
+    fn guard_media(&self, review: &str, files: &[Value]) -> AuthoringResult<()> {
+        if self.0["guardedReview"] != review || self.0["guardedFiles"] != json!(files) {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(())
+    }
+}
+
+fn accept(
+    v: &Value,
+    view: &Fixture<'_>,
+    request: &commands::http::Request,
+) -> AuthoringResult<Value> {
+    use commands::release::review::accept::{Admission, plan};
+    let ctx = commands::release::review::Context {
+        creator: &v["creator"],
+        rules_revision: &v["rulesRevision"],
+        activation: v["activation"] == true,
+        destinations: v["destinations"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+    };
+    Ok(
+        match plan(view, request, v["at"].as_str().unwrap(), ctx, view)? {
+            Admission::Commit(tx) => json!({"run":tx.release["id"], "writes":[
+            {"receipt":tx.receipt,"operation":tx.operation},
+            {"release":tx.release},{"draft":tx.draft}]}),
+            Admission::Replay { release_id } => json!({"run":release_id,"writes":[]}),
+        },
+    )
+}
+
 fn web(v: &Value) -> Value {
     use commands::http::{Plan, Session, plan, select};
     let view = Fixture(v);
@@ -582,6 +623,12 @@ fn web(v: &Value) -> Value {
     };
     let body = v["payload"].as_str().unwrap_or_default().as_bytes();
     let parsed = selected.parse(session, v["query"].as_str(), body, 32768);
+    if v["releaseAcceptance"] == true {
+        return match parsed.and_then(|request| accept(v, &view, &request)) {
+            Ok(output) => output,
+            Err(e) => json!({"reply":selected.reply(Err(e)), "writes":[]}),
+        };
+    }
     if v["nativeReview"] == true {
         return match parsed.and_then(|request| native_review(v, &view, &request)) {
             Ok(tx) => {
@@ -636,6 +683,7 @@ fn web(v: &Value) -> Value {
         Ok(Plan::ApplyChanges(plan)) => json!({"reply":selected.reply(Ok(plan.transaction.result)),
             "writes":plan.transaction.writes,"canonical":plan.canonical}),
         Ok(Plan::ReleaseReview) => json!({"releaseReview":true}),
+        Ok(Plan::AcceptRelease) => json!({"releaseAcceptance":true}),
     }
 }
 

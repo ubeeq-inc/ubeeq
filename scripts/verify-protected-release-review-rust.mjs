@@ -16,7 +16,7 @@ const defaults = {
   packageDownload: false,
   futureAdditions: "included",
 };
-function protect(v, stored, grouping) {
+export function protect(v, stored, grouping) {
   stored(v);
   grouping(v);
   v.d.settings.access = "premium";

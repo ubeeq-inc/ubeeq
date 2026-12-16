@@ -174,7 +174,7 @@ export const configure = (v) => {
     delayMs: 15000,
   };
 };
-const asset = (key, alt, caption, source = {}) => ({
+export const asset = (key, alt, caption, source = {}) => ({
   blocks: [
     {
       type: "image",
