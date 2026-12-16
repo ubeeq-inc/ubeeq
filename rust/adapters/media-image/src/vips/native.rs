@@ -321,6 +321,12 @@ unsafe extern "C" fn release_source(data: *mut c_void) {
         drop(unsafe { Box::<Arc<[u8]>>::from_raw(data.cast()) });
     }
 }
+#[derive(Clone, Copy)]
+pub(super) enum Compression {
+    Regular { subsample: bool },
+    Publishing { lossless_webp: bool },
+}
+
 pub(super) struct Image {
     api: Arc<Api>,
     ptr: NonNull<c_void>,
@@ -812,6 +818,15 @@ impl Image {
         level: u8,
         adaptive: bool,
     ) -> Result<Vec<u8>, Error> {
+        self.png_candidate(maximum, level, adaptive)?
+            .ok_or_else(|| "Image output exceeds byte budget".into())
+    }
+    fn png_candidate(
+        &self,
+        maximum: usize,
+        level: u8,
+        adaptive: bool,
+    ) -> Result<Option<Vec<u8>>, Error> {
         let mut buffer = ptr::null_mut();
         let mut length = 0;
         let status = unsafe {
@@ -835,17 +850,7 @@ impl Image {
                 ptr::null::<c_char>(),
             )
         };
-        self.api.check(status)?;
-        if buffer.is_null() {
-            return Err("Missing encoded image buffer".into());
-        }
-        let result = if length > maximum {
-            Err("Image output exceeds byte budget".into())
-        } else {
-            Ok(unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) }.to_vec())
-        };
-        unsafe { (self.api.free)(buffer) };
-        result
+        self.encoded(status, buffer, length, maximum)
     }
 }
 
@@ -868,9 +873,26 @@ impl Image {
         maximum: usize,
         subsample: bool,
     ) -> Result<Vec<u8>, Error> {
+        self.candidate(format, quality, maximum, Compression::Regular { subsample })?
+            .ok_or_else(|| "Image output exceeds byte budget".into())
+    }
+
+    /// An oversize encode can be retried at a different quality. Native
+    /// failures and invalid inputs must stop the search immediately.
+    pub(super) fn candidate(
+        &self,
+        format: super::raster::Format,
+        quality: u8,
+        maximum: usize,
+        settings: Compression,
+    ) -> Result<Option<Vec<u8>>, Error> {
         use super::raster::Format;
+        let (subsample, optimized, lossless) = match settings {
+            Compression::Regular { subsample } => (subsample, false, false),
+            Compression::Publishing { lossless_webp } => (true, true, lossless_webp),
+        };
         if matches!(format, Format::Png) {
-            return self.png(maximum);
+            return self.png_candidate(maximum, if optimized { 9 } else { 6 }, false);
         }
         let mut buffer = ptr::null_mut();
         let mut length = 0;
@@ -885,17 +907,17 @@ impl Image {
                     c"Q".as_ptr(),
                     quality as c_int,
                     c"interlace".as_ptr(),
-                    0 as c_int,
+                    optimized as c_int,
                     c"subsample_mode".as_ptr(),
                     if subsample { 1 as c_int } else { 2 as c_int },
                     c"trellis_quant".as_ptr(),
-                    0 as c_int,
+                    optimized as c_int,
                     c"quant_table".as_ptr(),
-                    0 as c_int,
+                    if optimized { 3 as c_int } else { 0 as c_int },
                     c"overshoot_deringing".as_ptr(),
-                    0 as c_int,
+                    optimized as c_int,
                     c"optimize_scans".as_ptr(),
-                    0 as c_int,
+                    optimized as c_int,
                     c"optimize_coding".as_ptr(),
                     1 as c_int,
                     ptr::null::<c_char>(),
@@ -911,7 +933,7 @@ impl Image {
                     c"Q".as_ptr(),
                     quality as c_int,
                     c"lossless".as_ptr(),
-                    0 as c_int,
+                    lossless as c_int,
                     c"near_lossless".as_ptr(),
                     0 as c_int,
                     c"smart_subsample".as_ptr(),
@@ -935,15 +957,26 @@ impl Image {
             },
             Format::Png => unreachable!(),
         };
+        self.encoded(status, buffer, length, maximum)
+    }
+    fn encoded(
+        &self,
+        status: c_int,
+        buffer: *mut c_void,
+        length: usize,
+        maximum: usize,
+    ) -> Result<Option<Vec<u8>>, Error> {
         // Always release an allocated buffer, including failure paths.
         let result = self.api.check(status).and_then(|()| {
             if buffer.is_null() {
                 return Err("Missing encoded image buffer".into());
             }
             if length > maximum {
-                return Err("Image output exceeds byte budget".into());
+                return Ok(None);
             }
-            Ok(unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) }.to_vec())
+            Ok(Some(
+                unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length) }.to_vec(),
+            ))
         });
         if !buffer.is_null() {
             unsafe { (self.api.free)(buffer) };

@@ -211,3 +211,27 @@ PNG bytes and dimensions against the installed Sharp build. Set
 `IMAGE_PREVIEW_RECEIPT` to write the test results, source digests and
 library versions for that platform. Qualify each deployment build
 independently.
+
+### Fitting a delivery image
+
+With the `vips` feature, call `vips::publishing::fit` with a reviewed
+library, the source bytes, geometry and format requirements, resource
+limits and a frame limit. Use the returned dimensions after orientation
+and the returned MIME type when constructing the output descriptor.
+
+The adapter decodes the complete input within the supplied budgets.
+A JPEG, PNG, WebP or GIF that already fits is returned byte for byte.
+This retains any embedded metadata. Use a separate sanitizing step
+where metadata must be removed. A GIF or multi-frame file that would
+need transformation requires a prepared alternative.
+
+Still-image conversion preserves aspect ratio and never enlarges.
+Exact dimensions must fit the original aspect ratio and maximum bounds.
+Transparent pixels cannot be converted to JPEG. A failed encode ends
+the operation. Only an oversized result can trigger the bounded search
+for a smaller encoding or geometry.
+
+Run `node rust/adapters/media-image/test/verify-publishing.mjs` from
+the repository root after fetching the locked dependencies. The test
+uses synthetic images and compares dimensions, hashes, MIME types,
+size and pass-through decisions against the installed Sharp build.

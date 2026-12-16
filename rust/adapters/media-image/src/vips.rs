@@ -12,6 +12,7 @@ use std::sync::Arc;
 mod native;
 pub mod preparation;
 pub mod preview;
+pub mod publishing;
 pub mod raster;
 pub mod rendition;
 pub mod transforms;
