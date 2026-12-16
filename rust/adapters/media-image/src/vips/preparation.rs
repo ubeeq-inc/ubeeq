@@ -34,26 +34,31 @@ pub struct Options {
     pub subsample: bool,
 }
 
-impl Options {
-    fn checked_ratio(self, w: u32, h: u32, rotated: bool, max_pixels: u64) -> Result<f64, Error> {
-        let (x, y) = if rotated {
-            (self.height, self.width)
-        } else {
-            (self.width, self.height)
-        };
-        let horizontal = f64::from(w) / f64::from(x);
-        let vertical = f64::from(h) / f64::from(y);
-        let ratio = match self.fit {
-            Fit::Inside => horizontal.max(vertical).max(1.),
-            Fit::Cover => horizontal.min(vertical),
-        };
-        let scaled = |n: u32| (f64::from(n) / ratio).round().max(1.) as u64;
-        let (width, height) = (scaled(w), scaled(h));
-        if width.max(height) > i32::MAX as u64 || width * height > max_pixels {
-            return Err("Resized image exceeds pixel limit".into());
-        }
-        Ok(ratio)
+pub(super) fn checked_ratio(
+    target: (u32, u32),
+    fit: Fit,
+    w: u32,
+    h: u32,
+    rotated: bool,
+    max_pixels: u64,
+) -> Result<f64, Error> {
+    let (x, y) = if rotated {
+        (target.1, target.0)
+    } else {
+        (target.0, target.1)
+    };
+    let horizontal = f64::from(w) / f64::from(x);
+    let vertical = f64::from(h) / f64::from(y);
+    let ratio = match fit {
+        Fit::Inside => horizontal.max(vertical).max(1.),
+        Fit::Cover => horizontal.min(vertical),
+    };
+    let scaled = |n: u32| (f64::from(n) / ratio).round().max(1.) as u64;
+    let (width, height) = (scaled(w), scaled(h));
+    if width.max(height) > i32::MAX as u64 || width * height > max_pixels {
+        return Err("Resized image exceeds pixel limit".into());
     }
+    Ok(ratio)
 }
 
 /// Reject oversized intermediate images before asking the native decoder to
@@ -121,7 +126,14 @@ fn prepare_inner(
     }
     let alpha = metadata.has_alpha();
     let rotated = matches!(metadata.orientation()?, 5..=8);
-    let ratio = options.checked_ratio(w, h, rotated, limits.max_output_pixels)?;
+    let ratio = checked_ratio(
+        (options.width, options.height),
+        options.fit,
+        w,
+        h,
+        rotated,
+        limits.max_output_pixels,
+    )?;
     let shrink = ratio.min(f64::from(w.min(h)));
     let preload = match format.as_str() {
         "jpeg" if shrink >= 2. => {
@@ -143,7 +155,14 @@ fn prepare_inner(
     let mut image = vips.open(source, 3, preload)?.prepare_colour()?;
     let (w, h) = image.dimensions()?;
     // Decoder shrink can round each dimension independently.
-    let ratio = options.checked_ratio(w, h, rotated, limits.max_output_pixels)?;
+    let ratio = checked_ratio(
+        (options.width, options.height),
+        options.fit,
+        w,
+        h,
+        rotated,
+        limits.max_output_pixels,
+    )?;
     if alpha && let Encoding::Jpeg { background } = options.encoding {
         image = image.flatten_rgb(background)?;
     }

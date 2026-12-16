@@ -36,7 +36,7 @@ type TypeId = unsafe extern "C" fn() -> usize;
 type EnumNick = unsafe extern "C" fn(*const c_char, usize, *const c_char) -> c_int;
 type Unary = unsafe extern "C" fn(ImagePtr, *mut ImagePtr, ...) -> c_int;
 type WithInt = unsafe extern "C" fn(ImagePtr, *mut ImagePtr, c_int, ...) -> c_int;
-type Resize = unsafe extern "C" fn(ImagePtr, *mut ImagePtr, f64, ...) -> c_int;
+type WithDouble = unsafe extern "C" fn(ImagePtr, *mut ImagePtr, f64, ...) -> c_int;
 type Extract =
     unsafe extern "C" fn(ImagePtr, *mut ImagePtr, c_int, c_int, c_int, c_int, ...) -> c_int;
 type Icc = unsafe extern "C" fn(ImagePtr, *mut ImagePtr, *const c_char, ...) -> c_int;
@@ -78,6 +78,7 @@ struct Api {
     field: GetField,
     field_type: GetType,
     kernel_type: TypeId,
+    precision_type: TypeId,
     interpretation_type: TypeId,
     band_type: TypeId,
     enum_nick: EnumNick,
@@ -89,7 +90,8 @@ struct Api {
     unpremultiply: Unary,
     cast: WithInt,
     colourspace: WithInt,
-    resize: Resize,
+    resize: WithDouble,
+    gaussblur: WithDouble,
     extract: Extract,
     icc: Icc,
     jpeg: Jpeg,
@@ -251,6 +253,7 @@ impl Vips {
             field: sym!(library, "vips_image_get_int"),
             field_type: sym!(library, "vips_image_get_typeof"),
             kernel_type: sym!(library, "vips_kernel_get_type"),
+            precision_type: sym!(library, "vips_precision_get_type"),
             interpretation_type: sym!(library, "vips_interpretation_get_type"),
             band_type: sym!(library, "vips_band_format_get_type"),
             enum_nick: sym!(library, "vips_enum_from_nick"),
@@ -263,6 +266,7 @@ impl Vips {
             cast: sym!(library, "vips_cast"),
             colourspace: sym!(library, "vips_colourspace"),
             resize: sym!(library, "vips_resize"),
+            gaussblur: sym!(library, "vips_gaussblur"),
             extract: sym!(library, "vips_extract_area"),
             icc: sym!(library, "vips_icc_transform"),
             jpeg: sym!(library, "vips_jpegsave_buffer"),
@@ -1138,9 +1142,21 @@ impl Image {
         }
         Ok(self)
     }
-    pub(super) fn resample(mut self, hshrink: f64, vshrink: f64) -> Result<Self, Error> {
+    pub(super) fn resample(self, hshrink: f64, vshrink: f64) -> Result<Self, Error> {
+        self.resample_filtered(hshrink, vshrink, false, 0.)
+    }
+
+    /// Keep premultiplied alpha through both filtering operations. Dividing
+    /// between resize and blur introduces rounding differences at edges.
+    pub(super) fn resample_filtered(
+        mut self,
+        hshrink: f64,
+        vshrink: f64,
+        orient: bool,
+        blur: f64,
+    ) -> Result<Self, Error> {
         let resize = hshrink != 1. || vshrink != 1.;
-        let alpha = unsafe { (self.api.has_alpha)(self.raw()) != 0 } && resize;
+        let alpha = unsafe { (self.api.has_alpha)(self.raw()) != 0 } && (resize || blur > 0.);
         let format = unsafe { (self.api.format)(self.raw()) };
         if alpha {
             self = self
@@ -1149,6 +1165,28 @@ impl Image {
         }
         if resize {
             self = self.resized(1. / hshrink, 1. / vshrink)?;
+        }
+        if orient {
+            self = self.oriented()?;
+        }
+        if blur > 0. {
+            let precision = self.api.enum_value(self.api.precision_type, c"integer")?;
+            let mut out = ptr::null_mut();
+            // libvips gaussblur takes the input, output pointer and sigma,
+            // followed by optional named precision (enum) and amplitude (double).
+            let status = unsafe {
+                (self.api.gaussblur)(
+                    self.raw(),
+                    &mut out,
+                    blur.max(0.3),
+                    c"precision".as_ptr(),
+                    precision,
+                    c"min_ampl".as_ptr(),
+                    0.2_f64,
+                    ptr::null::<c_char>(),
+                )
+            };
+            self = self.derived(status, out)?;
         }
         if alpha {
             self = self
