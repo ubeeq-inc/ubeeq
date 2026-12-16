@@ -6,6 +6,7 @@ import { publicationIdentityHash as digest } from "@ubeeq/persistence";
 import { sampleAnnouncement } from "./verify-announcement-draft-rust.mjs";
 import { asset } from "./verify-release-targets-rust.mjs";
 import { mock } from "node:test";
+import { galleryFixtures } from "./verify-native-gallery-execution-rust.mjs";
 import { compareWorkSteps } from "./verify-native-work-execution-rust.mjs";
 const clone = structuredClone;
 const creator = "creator";
@@ -65,6 +66,7 @@ export async function compareAcceptance({
       ],
       ["saved preview", stored],
       ["grouping", grouping],
+      ...galleryFixtures(grouping, schedule),
       ["protected", (v) => protect(v, stored, grouping)],
       ["destinations", targets],
       [

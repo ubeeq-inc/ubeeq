@@ -602,33 +602,62 @@ impl commands::release::review::accept::work::Execution for Fixture<'_> {
     }
 }
 
+impl commands::release::review::accept::collection::Execution for Fixture<'_> {
+    fn collection_destination(&self) -> AuthoringResult<&str> {
+        Ok(self.0["galleryDestination"].as_str().unwrap_or("native"))
+    }
+
+    fn collection_checkpoint(&self, id: &str) -> AuthoringResult<Option<String>> {
+        assert_eq!(self.0["workStep"], id);
+        Ok(self.0["checkpoint"].as_str().map(str::to_owned))
+    }
+
+    fn member_allowed(&self, work: &Value, publication: &Value) -> AuthoringResult<bool> {
+        assert_eq!(work["workId"], publication["workId"]);
+        if self.0["memberOffline"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(self.0["excludedMember"] != work["workId"])
+    }
+}
+
 fn work_step(v: &Value, view: &Fixture<'_>) -> AuthoringResult<Value> {
-    use commands::release::review::accept::work::{Step, plan};
+    use commands::release::review::accept::{
+        collection,
+        work::{Step, plan},
+    };
     let ctx = commands::release::review::Context {
         creator: &v["creator"],
         rules_revision: &v["rulesRevision"],
         activation: v["activation"] == true,
         destinations: &[],
     };
-    Ok(
-        match plan(
-            view,
-            v["workStep"].as_str().unwrap(),
-            v["at"].as_str().unwrap(),
-            ctx,
-            view,
-        )? {
-            Step::Idle => json!({"writes":[]}),
-            Step::Finish { release, draft } => {
-                json!({"writes":[{"release":release},{"draft":draft}]})
+    let id = v["workStep"].as_str().unwrap();
+    let at = v["at"].as_str().unwrap();
+    let step = if v["gallery"] == true {
+        match collection::plan(view, id, at, ctx, view)? {
+            collection::Step::Work(step) => step,
+            collection::Step::Publish(tx) => {
+                return Ok(json!({
+                    "collection":tx.collection,"organization":tx.organization,"preview":tx.preview,
+                    "checkpoint":tx.checkpoint,"writes":[{"draft":tx.draft},{"release":tx.release}]
+                }));
             }
-            Step::NeedsReview { release } => json!({"writes":[{"release":release}]}),
-            Step::Publish(tx) => {
-                json!({"work":tx.work,"output":tx.output,"full":tx.full,"previous":tx.previous,
+        }
+    } else {
+        plan(view, id, at, ctx, view)?
+    };
+    Ok(match step {
+        Step::Idle => json!({"writes":[]}),
+        Step::Finish { release, draft } => {
+            json!({"writes":[{"release":release},{"draft":draft}]})
+        }
+        Step::NeedsReview { release } => json!({"writes":[{"release":release}]}),
+        Step::Publish(tx) => {
+            json!({"work":tx.work,"output":tx.output,"full":tx.full,"previous":tx.previous,
             "writes":[{"release":tx.release}]})
-            }
-        },
-    )
+        }
+    })
 }
 
 fn accept(
