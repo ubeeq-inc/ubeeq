@@ -7,6 +7,7 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     List,
+    ReviewMedia,
     ReleaseStatus,
     CancelRelease,
     ResumeRelease,
@@ -43,6 +44,7 @@ pub struct Matched<'a> {
     route: Route,
     raw_id: Option<&'a str>,
     raw_object: Option<&'a str>,
+    raw_media: Option<(&'a str, &'a str)>,
     read: bool,
     head: bool,
 }
@@ -60,7 +62,7 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
         .unwrap_or(core)
         .split('/')
         .collect::<Vec<_>>();
-    if !(3..=7).contains(&parts.len())
+    if !(3..=9).contains(&parts.len())
         || parts.iter().any(|s| s.is_empty())
         || !parts[0].eq_ignore_ascii_case("studio")
         || !parts[1].eq_ignore_ascii_case("content")
@@ -84,6 +86,9 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
         ("POST", "restore", 3, _) => Route::Restore,
         ("GET", "workflows", 3, _) => Route::List,
         ("GET", "workflows", 4, _) => Route::Get,
+        ("GET", "workflows", 9, Some("reviews")) if parts[6].eq_ignore_ascii_case("images") => {
+            Route::ReviewMedia
+        }
         ("GET", "workflows", 5, Some("contents")) => Route::Contents,
         ("GET", "intake-capabilities", 3, _) => Route::Intake,
         ("GET", "capabilities", 3, _) => Route::Capabilities,
@@ -115,6 +120,7 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
         route,
         raw_id: parts.get(3).copied(),
         raw_object: parts.get(5).copied(),
+        raw_media: parts.get(7).copied().zip(parts.get(8).copied()),
         read,
         head,
     })
@@ -155,6 +161,8 @@ pub struct Request {
     pub(super) creator: String,
     pub(super) id: String,
     pub(super) object_id: String,
+    pub(super) media: Option<(String, String)>,
+    pub(super) head: bool,
     pub(super) body: Value,
     pub(super) read: bool,
 }
@@ -243,6 +251,13 @@ impl Matched<'_> {
             actor: actor.to_owned(),
             id,
             object_id,
+            media: self
+                .raw_media
+                .map(|(output, component)| -> Result<_> {
+                    Ok((decode(output)?, decode(component)?))
+                })
+                .transpose()?,
+            head: self.head,
             creator,
             body,
             read: self.read,
@@ -263,6 +278,9 @@ impl Matched<'_> {
     pub fn reply(&self, result: Result<Value>) -> Reply {
         let (status, body) = match result {
             Ok(v) => (200, v),
+            Err(e) if self.route == Route::ReviewMedia && e.code == "review_unavailable" => {
+                (e.status, json!({"message":e.message}))
+            }
             Err(e) => (e.status, json!({"code":e.code,"message":e.message})),
         };
         let headers = json!({"content-type":"application/json; charset=utf-8","cache-control":"private, no-store"});

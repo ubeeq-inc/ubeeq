@@ -70,6 +70,9 @@ fn capabilities(view: &impl Studio, full: bool) -> Result<Value> {
 /// A plain response, a private save continuation, or an upload whose
 /// descriptor must be freshly authorized. These outcomes are disjoint.
 pub enum Plan {
+    /// A private byte response. A host must verify the sealed selection
+    /// and recheck its read guards before returning the bytes.
+    ReviewMedia(super::review_media::Read),
     Previews(super::representations::Preparation),
     Control(super::release::Control),
     Ready(Transaction),
@@ -157,6 +160,18 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         expected_revision: body["expectedRevision"].as_u64().unwrap_or(u64::MAX),
     };
     let action = match route {
+        Route::ReviewMedia => {
+            let (output, component) = request.media.as_ref().ok_or(Error::InvalidInput)?;
+            return Ok(Plan::ReviewMedia(super::review_media::select(
+                view,
+                id,
+                request.object_id(),
+                output,
+                component,
+                request.head,
+                at,
+            )?));
+        }
         Route::Previews => {
             return Ok(Plan::Previews(super::representations::start(
                 view,

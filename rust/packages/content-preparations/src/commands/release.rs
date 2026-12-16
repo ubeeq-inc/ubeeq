@@ -37,7 +37,7 @@ fn reconciliation() -> Failure {
     )
 }
 
-fn read(view: &impl Studio, id: &str) -> Result<Option<Value>> {
+pub(super) fn read(view: &impl Studio, id: &str) -> Result<Option<Value>> {
     access(view, false)?;
     if identifier(id).is_err() {
         return Ok(None);

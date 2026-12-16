@@ -280,3 +280,35 @@ The preparation comparison suite runs the existing image processor and
 checks the Rust plan with the resulting file receipts. It covers real
 PNG bytes, manifests, gallery transactions, scope changes and retries.
 A host must qualify its renderer and storage adapter separately.
+
+### Private review media
+
+`GET` and `HEAD` on
+`/api/studio/content/workflows/{draft}/reviews/{review}/images/{output}/{component}`
+use the same verified session and Creator query as other editor reads.
+The optional `/api` prefix follows the other preparation routes.
+
+`Plan::ReviewMedia` selects a single stored component under the current
+review, draft revision, Creator and home. An unaccepted review still
+requires the exact draft fingerprint. Acceptance appends an operation
+and changes the draft state, so an accepted review checks its retained
+revision, fingerprint and expiry. Malformed or ambiguous evidence fails
+closed. Records and file keys stay inside the host.
+
+* Check all current permission and safety targets, including the Work
+  and its assets. Read the selected private object under its actual
+  custody and version. Enforce the byte limit before and during I/O.
+  Resolve connected components and announcement aliases only through
+  their own authorized, bounded adapters.
+* Recheck the complete read set and session after storage I/O. Pass the
+  current time into `Read::finish`. It rejects expiry, a changed manifest
+  or staged file digest, unsafe types and unsafe attachment headers.
+* Return only the verified bytes with the private response headers.
+  Preserve the verified length and omit the body for HEAD. An unreadable
+  object returns the generic missing image response. Never fall back to
+  a public link, a different version or the original of a preview.
+
+The comparison suite uses the existing HTTP handler, release service
+and private representation reader with synthetic in-memory storage.
+Additional Rust cases exercise damaged rows, lost scope, expiry during
+I/O, response limits and header safety.

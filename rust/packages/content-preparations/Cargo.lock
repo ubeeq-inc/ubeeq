@@ -404,6 +404,7 @@ dependencies = [
  "icu_normalizer",
  "serde",
  "serde_json",
+ "sha2",
  "time",
  "ubeeq-runtime-contracts",
 ]

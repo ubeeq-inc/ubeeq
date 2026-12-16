@@ -57,7 +57,7 @@ fn stale() -> Failure {
 fn wrong_cell(view: &impl Editor, row: &Value) -> bool {
     row.get("cellId").is_some_and(|c| c != view.scope().cell)
 }
-fn active(view: &impl Editor, work: &Value, id: &str) -> bool {
+pub(super) fn active(view: &impl Editor, work: &Value, id: &str) -> bool {
     scoped(view, work)
         && work["workId"] == id
         && !wrong_cell(view, work)
@@ -65,6 +65,10 @@ fn active(view: &impl Editor, work: &Value, id: &str) -> bool {
         && work["managementState"] != "archived"
         && !matches!(work["status"].as_str(), Some("deleted" | "archived"))
         && work["deletedAt"].is_null()
+}
+pub(super) fn reviewed_file(manifest: &Value, id: &str, file: &Value) -> Result<()> {
+    preview::verified(manifest, id)?;
+    files::descriptor(file)
 }
 fn finish(mut output: Value) -> Value {
     output["id"] = json!(fingerprint(&output));
