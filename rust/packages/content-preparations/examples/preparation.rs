@@ -428,6 +428,12 @@ impl commands::release::review::Evidence for Fixture<'_> {
             .cloned()
             .unwrap_or_default())
     }
+    fn collection_offer(&self, id: &str) -> AuthoringResult<Option<Value>> {
+        if self.0["offersOffline"] == true {
+            return Err(Error::Unavailable.into());
+        }
+        Ok(self.0["offers"].get(id).cloned())
+    }
     fn validate_release_time(&self, civil: &Value) -> AuthoringResult<()> {
         if civil
             == &json!({"instant":"2099-06-06T18:00:00.000Z","localDateTime":"2099-06-06T18:00:00","offsetMinutes":0,"timeZone":"Etc/UTC"})

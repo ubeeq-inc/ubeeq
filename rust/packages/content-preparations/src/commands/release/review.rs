@@ -14,6 +14,7 @@ use crate::commands::{
 
 mod eligibility;
 mod hierarchy;
+mod offer;
 pub mod targets;
 mod works;
 use eligibility::issue;
@@ -47,6 +48,13 @@ pub trait Evidence: Media {
     fn members(&self, collection_id: &str) -> Result<Vec<Value>>;
     /// Prove current custody and preview policy for an embedded manifest.
     fn verify_live_preview(&self, work: &Value, publication: &Value) -> Result<()>;
+    /// A host-authorized current premium collection offer. Resolve under
+    /// the same actor and deployment as this draft. Bind the exact offer
+    /// version, payment connection and eligibility to the final commit.
+    /// Older hosts keep premium review disabled until they implement this.
+    fn collection_offer(&self, _id: &str) -> Result<Option<Value>> {
+        Err(unavailable())
+    }
     /// Validate the resolved preferences, including nested media and links.
     fn validate_trigger(&self, trigger: &Value) -> Result<()>;
 }
@@ -196,6 +204,7 @@ fn plan(
     let hierarchy = hierarchy::digest(view, host, &draft)?;
     eligibility::ready(&draft)?;
     let selected = eligibility::select(host, &draft, action, at, documents.is_some())?;
+    let offer_fingerprint = offer::capture(view, host, &draft)?;
     if ctx.rules_revision.is_null() {
         return Err(unavailable());
     }
@@ -228,6 +237,9 @@ fn plan(
         "createdAt":at,"completed":[],"hierarchyFingerprint":hierarchy,"connected":[],
         "announcementTrigger":trigger,"announcementMedia":{"initial":{},"follow_up":{}},
         "announcementMediaFiles":[],"announcementMediaSources":{}});
+    if let Some(digest) = offer_fingerprint {
+        release["offerFingerprint"] = json!(digest);
+    }
     if ctx.activation {
         release["announcementActivationProtocol"] = json!(1);
     }
