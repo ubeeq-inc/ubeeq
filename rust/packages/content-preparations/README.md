@@ -460,3 +460,34 @@ under the current authority and the response never exposes it.
 The single-entry and unstaged image formats remain supported. Ambiguous
 selectors, extra copies and changed custody fail closed before storage I/O.
 No stored format, URL or response contract changes.
+
+### Accept a reviewed release
+
+`POST /studio/content/workflows/{id}/release` and its API-prefixed form now
+select `Route::AcceptRelease`. Handle the new `Plan::AcceptRelease` explicitly
+in every host. The caller supplies `expectedRevision`, `operationId`,
+`reviewId` and `fingerprint`. All authority, target and media evidence comes
+from the scoped host. Keep the operation disabled until the host can drive
+and recover the stored command.
+
+Call `release::review::accept::plan` on a fresh, guarded snapshot. Resolve
+the dedicated release receipt (including its absence) and enlist custody
+and physical integrity checks for the exact staged media. Admission checks
+review freshness, signed-in and saved actors, group membership, publication
+versions, current eligibility, offers, source media and destination bindings.
+A stale or blocked review cannot be accepted. An elapsed release time, a
+hold, changed activation protocol, incomplete output pair or mixed connected
+command also stops admission.
+
+* For `Admission::Commit`, atomically store the operation receipt, accepted
+  private release and reserved draft under all read conditions. Enlist any
+  host audit and durable wake-up in that transaction. Re-plan on contention.
+* For `Admission::Replay`, reuse the original release ID. A lost reply needs
+  the same operation ID and request. A changed digest conflicts. Never
+  create another release or repeat a publication to reconstruct the result.
+
+Both paths require the host to reauthorize and drive or reconcile that
+release, then read fresh public status. Keep the private command, evidence,
+and receipt out of HTTP responses. An unsent announcement remains unsent.
+The local comparison uses the reference coordinator through the commit and
+checks its run handoff. The test installs no publisher or external transport.

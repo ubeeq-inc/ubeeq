@@ -92,6 +92,9 @@ pub enum Plan {
     /// with the configured release driver. A private save review can never
     /// be presented as a publication review.
     ReleaseReview,
+    /// Pass the verified request to [`super::release::review::accept::plan`].
+    /// Wait for the guarded commit and release driver before returning status.
+    AcceptRelease,
 }
 
 pub(super) fn read(result: Value) -> Plan {
@@ -230,6 +233,7 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
                 at,
             )?));
         }
+        Route::AcceptRelease => return Ok(Plan::AcceptRelease),
         Route::Review => {
             return if body["action"] == "save" {
                 Ok(Plan::Ready(review_save(view, edit, new_id, at)?))

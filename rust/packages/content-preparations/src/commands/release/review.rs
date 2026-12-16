@@ -12,6 +12,7 @@ use crate::commands::{
     review_snapshot, revision, scoped, text, validation,
 };
 
+pub mod accept;
 mod eligibility;
 mod hierarchy;
 mod offer;

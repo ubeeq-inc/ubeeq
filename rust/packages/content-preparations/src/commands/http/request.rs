@@ -29,6 +29,7 @@ pub enum Route {
     Stage,
     Complete,
     Review,
+    AcceptRelease,
     Previews,
     Save,
     Resume,
@@ -114,6 +115,7 @@ pub fn select<'a>(method: &str, path: &'a str) -> Option<Matched<'a>> {
             Route::AnnouncementReview
         }
         ("POST", "workflows", 5, Some("review")) => Route::Review,
+        ("POST", "workflows", 5, Some("release")) => Route::AcceptRelease,
         ("POST", "workflows", 5, Some("save")) => Route::Save,
         ("POST", "workflows", 5, Some("resume")) => Route::Resume,
         ("POST", "workflows", 5, Some("refresh-references")) => Route::Refresh,
@@ -306,7 +308,10 @@ mod tests {
     fn paths_have_single_decoding_and_narrow_ownership() {
         assert!(select("POST", "/api/studio/content/export").is_none());
         assert!(select("GET", "/api/studio/content/restore").is_none());
-        assert!(select("POST", "/studio/content/workflows/work/release").is_none());
+        let acceptance = select("POST", "/studio/content/workflows/work/release").unwrap();
+        assert_eq!(acceptance.route, Route::AcceptRelease);
+        assert!(select("GET", "/studio/content/workflows/work/release").is_none());
+        assert!(select("POST", "/studio/content/workflows/work/release/extra").is_none());
         assert!(
             select(
                 "POST",

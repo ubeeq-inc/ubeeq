@@ -307,6 +307,20 @@ async function example(fixture, check, label, review, options = {}) {
   trace.unshift(...specs.map((row) => ["render", row]));
   if (review) assert.ok(!JSON.stringify(body.release).includes("private/"));
   check(label, input, { reply: reply(body), writes, trace });
+  if (options.onReview)
+    await options.onReview({
+      atomic,
+      service,
+      releases,
+      host,
+      put,
+      snapshot: { ...input, ...authority },
+      check,
+      body,
+      release,
+      failure: fail,
+      unavailable,
+    });
   if (!review) {
     authority.existing = copy(body);
     const count = writes.length;
@@ -330,6 +344,18 @@ async function example(fixture, check, label, review, options = {}) {
     );
   }
   return input;
+}
+
+export async function sampleAnnouncement(fixture, check, onReview) {
+  await example(fixture, check, "review exact unsent media", true, {
+    link,
+    entry: { intent: "work", target: w },
+    activation: true,
+    settings: { media },
+    blocks: [avatar, attachment],
+    files: [{ mediaKey: "private/image", receipt: { version: 1 } }],
+    onReview,
+  });
 }
 
 export async function compareAnnouncementDrafts({ fixture, check }) {

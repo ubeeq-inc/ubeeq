@@ -2,8 +2,10 @@
 // All publisher and provider entry points fail the test if touched.
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import { compareAcceptance } from "./verify-release-acceptance-rust.mjs";
 import {
   checkOffer,
+  protect,
   offerOracle,
   compareProtected,
 } from "./verify-protected-release-review-rust.mjs";
@@ -142,6 +144,7 @@ async function run(
   label,
   configure = () => {},
   expectedError,
+  acceptance,
 ) {
   const { v, service, store, atomic, representations, input } =
     await representationFixture(fixture, bytes, async (v) => {
@@ -339,6 +342,22 @@ async function run(
     }
   }
   check(label, snapshot, { reply: reply(body), writes: [final, { release }] });
+  if (acceptance)
+    await acceptance({
+      atomic,
+      service,
+      releases,
+      host,
+      put,
+      snapshot,
+      check,
+      v,
+      body,
+      release,
+      failure,
+      denied,
+      unavailable,
+    });
   return snapshot;
 }
 export async function compareNativeReleaseReviews({ fixture, check }) {
@@ -349,6 +368,26 @@ export async function compareNativeReleaseReviews({ fixture, check }) {
     .toBuffer();
   const example = (label, configure, code) =>
     run(fixture, check, bytes, "release review " + label, configure, code);
+  await compareAcceptance({
+    fixture,
+    check,
+    denied,
+    stored,
+    grouping,
+    protect,
+    targets,
+    schedule,
+    sample: (name, configure, accept) =>
+      run(
+        fixture,
+        check,
+        bytes,
+        "acceptance review " + name,
+        configure,
+        undefined,
+        accept,
+      ),
+  });
   const good = await example("full text");
   await compareProtected({
     example,
