@@ -1,8 +1,8 @@
-use crate::Error;
+use crate::{Error, outcome::UploadFailure};
 use reqwest::{Client, Response, Url};
 
 pub const CHUNK_BYTES: usize = 8 * 1024 * 1024;
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+pub(crate) const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 pub fn upload_url(value: &str) -> Result<Url, Error> {
     let url = Url::parse(value).map_err(|_| "Invalid Vimeo upload URL")?;
@@ -22,34 +22,42 @@ pub fn upload_url(value: &str) -> Result<Url, Error> {
 
 fn offset_header(response: &Response) -> Result<u64, Error> {
     if !response.status().is_success() {
-        return Err(format!("Vimeo upload returned HTTP {}", response.status().as_u16()).into());
+        return Err(UploadFailure::Http(response.status().as_u16()).into());
     }
     let offset = response
         .headers()
         .get("upload-offset")
         .and_then(|value| value.to_str().ok())
-        .ok_or("Vimeo response has no upload offset")?;
+        .ok_or(UploadFailure::InvalidOffset)?;
     parse_offset(offset)
 }
 
 fn parse_offset(offset: &str) -> Result<u64, Error> {
     if offset.is_empty() || !offset.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err("Invalid Vimeo upload offset".into());
+        return Err(UploadFailure::InvalidOffset.into());
     }
     offset
         .parse::<u64>()
         .ok()
         .filter(|value| *value <= MAX_SAFE_INTEGER)
-        .ok_or_else(|| "Invalid Vimeo upload offset".into())
+        .ok_or_else(|| UploadFailure::InvalidOffset.into())
 }
 
 pub struct TusClient(Client);
 
 impl TusClient {
     pub fn new() -> Result<Self, Error> {
+        Self::with_builder(Client::builder())
+    }
+
+    /// Supply a trusted TLS and DNS configuration without giving up URL
+    /// validation, transfer timeouts, or control over redirects and retries.
+    pub fn with_builder(builder: reqwest::ClientBuilder) -> Result<Self, Error> {
         Ok(Self(
-            Client::builder()
+            builder
+                .https_only(true)
                 .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
                 .connect_timeout(std::time::Duration::from_secs(10))
                 .timeout(std::time::Duration::from_secs(60))
                 .build()?,
@@ -63,10 +71,10 @@ impl TusClient {
             .header("tus-resumable", "1.0.0")
             .send()
             .await
-            .map_err(|error| error.without_url())?;
+            .map_err(|_| UploadFailure::Transport)?;
         let offset = offset_header(&response)?;
         if offset > source_length {
-            return Err("Vimeo upload offset exceeds the source length".into());
+            return Err(UploadFailure::InvalidOffset.into());
         }
         Ok(offset)
     }
@@ -91,10 +99,10 @@ impl TusClient {
             .body(body)
             .send()
             .await
-            .map_err(|error| error.without_url())?;
+            .map_err(|_| UploadFailure::Transport)?;
         let next = offset_header(&response)?;
         if next != expected {
-            return Err("Vimeo upload offset did not advance by the chunk length".into());
+            return Err(UploadFailure::InvalidOffset.into());
         }
         Ok(next)
     }
@@ -123,7 +131,12 @@ mod tests {
         assert_eq!(parse_offset("0008").unwrap(), 8);
         assert_eq!(parse_offset("9007199254740991").unwrap(), MAX_SAFE_INTEGER);
         for value in ["", "-1", "1.5", "+1", " 1", "9007199254740992"] {
-            assert!(parse_offset(value).is_err());
+            assert_eq!(
+                parse_offset(value)
+                    .unwrap_err()
+                    .downcast_ref::<UploadFailure>(),
+                Some(&UploadFailure::InvalidOffset)
+            );
         }
     }
 }
