@@ -9,6 +9,7 @@ on:
       - adapters/aws/**
       - packages/storage/**
       - scripts/verify-upload-content-*.mjs
+      - scripts/verify-compatible-host-rust-parity.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -26,6 +27,7 @@ on:
       - adapters/aws/**
       - packages/storage/**
       - scripts/verify-upload-content-*.mjs
+      - scripts/verify-compatible-host-rust-parity.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -86,6 +88,14 @@ jobs:
       - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-identity/Cargo.toml
       - run: cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-identity/Cargo.toml
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/adapters/aws-identity/Cargo.toml -- -D warnings
+      - name: Compare read-only inventory and discovery contracts
+        run: |
+          manifest=rust/packages/compatible-host/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path "$manifest"
+          cargo +1.100.0 fmt --check --manifest-path "$manifest"
+          cargo +1.100.0 test --locked --offline --manifest-path "$manifest"
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
+          node scripts/verify-compatible-host-rust-parity.mjs
       - name: Compare current accounts and authorization subjects through both real SDKs
         run: node adapters/aws/scripts/verify-current-account-rust-parity.mjs
         env:
