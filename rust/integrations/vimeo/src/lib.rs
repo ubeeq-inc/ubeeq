@@ -1,5 +1,7 @@
 //! Vimeo provider requests for Rust workers.
 
+pub mod admission;
+pub mod outcome;
 pub mod upload;
 pub mod video;
 
