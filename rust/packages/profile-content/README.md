@@ -47,6 +47,13 @@ containers. The Rust path also rejects a total of more than 10 MiB of
 generated IDs to bound repeated copies of supplied parent IDs. These
 limits return `invalid_content_structure`.
 
+Use `parse_authored_post_blocks(&input)` for editors that call the core
+parser with `{ unbounded: true }`. It preserves the full `text`, `quote`
+and `html` strings in each nested block. The normal display limits for
+captions, authors, URLs, MIME types, titles and labels still apply, as do
+all structural budgets. Bound the request size before decoding. Both
+parsers retain raw HTML and require safe rendering by the host.
+
 `parse_stored_post_media_references(&input, default_discoverable)` retains
 comparison items, credits, order and explicit discovery choices. Hosts
 choose the default. `text_prefix` counts UTF-16 units and replaces a split

@@ -190,12 +190,46 @@ for (let i = 0; i < 256; i++) {
   };
   add([false, row], [null, media], i % 2 === 0);
 }
+// Exercise the same structure limits and stored names when the editor
+// preserves full authored text. Other fields still have display limits.
+for (const n of [63, 64, 65]) {
+  let deep = 0;
+  for (let i = 0; i < n; i++) deep = [deep];
+  cases.push({ blocks: deep, media: [], unbounded: true });
+}
+for (const size of [9999, 10000]) {
+  cases.push({ blocks: Array(size).fill(0), media: [], unbounded: true });
+}
+cases.push({
+  blocks: [
+    {
+      type: "section",
+      children: [
+        {
+          type: "paragraph",
+          text: "a".repeat(19_999) + "🦀end",
+          html: "h".repeat(49_999) + "🦀end",
+          caption: "c".repeat(2_001),
+        },
+        {
+          type: "quote",
+          quote: "q".repeat(3_999) + "🦀end",
+          author: "a".repeat(201),
+          title: "t".repeat(301),
+          text: false,
+        },
+      ],
+    },
+  ],
+  media: [],
+  unbounded: true,
+});
 const encoded = JSON.stringify(cases);
 let repairs = 0;
-const expected = JSON.parse(encoded).map(({ blocks, media, discoverable }) => {
+const expected = JSON.parse(encoded).map(({ blocks, media, discoverable, unbounded }) => {
   try {
     return {
-      blocks: parseStoredPostBlocks(blocks),
+      blocks: parseStoredPostBlocks(blocks, { unbounded }),
       media: parseStoredPostMediaReferences(media, {
         defaultDiscoverable: discoverable,
       }),
