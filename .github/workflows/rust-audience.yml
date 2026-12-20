@@ -1,0 +1,52 @@
+name: Rust audience parity
+
+on:
+  pull_request:
+    paths:
+      - "rust/packages/audience/**"
+      - "rust/packages/ecmascript-date/**"
+      - "packages/audience/**"
+      - "scripts/verify-audience-rust-parity.mjs"
+      - "package-lock.json"
+      - ".github/workflows/rust-audience.yml"
+  push:
+    branches: [main]
+    paths:
+      - "rust/packages/audience/**"
+      - "rust/packages/ecmascript-date/**"
+      - "packages/audience/**"
+      - "scripts/verify-audience-rust-parity.mjs"
+      - "package-lock.json"
+      - ".github/workflows/rust-audience.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audience-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audience-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      MANIFEST: rust/packages/audience/Cargo.toml
+      RUSTUP_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo fetch --locked --manifest-path "$MANIFEST"
+      - run: cargo fmt --check --manifest-path "$MANIFEST"
+      - run: cargo test --locked --offline --manifest-path "$MANIFEST"
+      - run: cargo clippy --locked --offline --all-targets --manifest-path "$MANIFEST" -- -D warnings
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build --workspace @ubeeq/core --workspace @ubeeq/audience
+      - run: node --test packages/audience/test/*.test.mjs
+      - run: node scripts/verify-audience-rust-parity.mjs

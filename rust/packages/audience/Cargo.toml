@@ -1,0 +1,18 @@
+[package]
+name = "ubeeq-audience"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+base64 = "0.22"
+rand = { version = "0.8", default-features = false, features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+subtle = "2.6"
+time = "0.3"
+ubeeq-ecmascript-date = { path = "../ecmascript-date" }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
