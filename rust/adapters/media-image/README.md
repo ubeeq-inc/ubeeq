@@ -235,3 +235,32 @@ Run `node rust/adapters/media-image/test/verify-publishing.mjs` from
 the repository root after fetching the locked dependencies. The test
 uses synthetic images and compares dimensions, hashes, MIME types,
 size and pass-through decisions against the installed Sharp build.
+
+## Raw crop JPEG renditions
+
+Use `vips::crop::Source` for a selection saved in the encoded image's
+pixel coordinates. Supply a reviewed `Vips`, owned bytes, explicit
+`vips::raster::Limits` and a frame limit. Construction verifies every
+frame against the combined input pixel limit. Set the frame limit to
+one for still images only. If more frames are allowed, the rendition
+uses the first frame. The caller checks acceptable formats and owns
+authorization and storage.
+
+`Source::header` reports encoded dimensions. Use them with
+`crops::square` or `crops::cover` to choose a rectangle.
+`Source::cover_jpeg` takes that rectangle, nonzero target dimensions
+and quality from 1 through 100. It extracts at full resolution, preserves
+the aspect ratio while resizing to cover, centres the final crop, and
+encodes a metadata-free JPEG. It can enlarge a selection. It never
+applies EXIF orientation or an explicit background fill.
+
+Each render checks both the intermediate and final pixel count. The
+encoded size limit applies per output after native encoding. Retain
+a bounded blocking slot until processing ends and enforce a separate
+aggregate byte budget when collecting multiple outputs.
+
+After building the JavaScript workspaces, run
+`node rust/adapters/media-image/test/verify-crop.mjs` to compare
+generated local inputs with `renderImageRendition` in its raw
+coordinate space and cover mode. This check requires the reviewed
+native library and locked Rust dependencies.

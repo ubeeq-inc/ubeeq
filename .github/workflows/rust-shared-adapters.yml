@@ -307,6 +307,8 @@ jobs:
           name: native-image-preparation-parity
           path: ${{ runner.temp }}/image-preparation-parity.json
           if-no-files-found: error
+      - name: Compare raw image crops with Sharp
+        run: node rust/adapters/media-image/test/verify-crop.mjs
       - name: Compare bounded delivery image fitting with Sharp
         run: node rust/adapters/media-image/test/verify-publishing.mjs
       - name: Compare private PNG previews with Sharp

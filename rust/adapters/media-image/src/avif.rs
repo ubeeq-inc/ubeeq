@@ -8,7 +8,12 @@ use crate::render::{DecodeLimits, Error};
 /// Recognize AVIF file-type brands without interpreting or allocating image data.
 pub fn is_avif(source: &[u8]) -> bool {
     file_type(source).is_some_and(|(major, compatible)| {
-        avif_brand(major) || compatible.chunks_exact(4).any(avif_brand)
+        avif_brand(major)
+            || compatible
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|brand| avif_brand(brand))
     })
 }
 
@@ -81,7 +86,7 @@ fn still_limits(source: &[u8], budget: DecodeLimits) -> Result<NativeDecodeLimit
         return Err("Image source exceeds the input byte limit".into());
     }
     if let Some((major, compatible)) = file_type(source)
-        && (major == b"avis" || compatible.chunks_exact(4).any(|brand| brand == b"avis"))
+        && (major == b"avis" || compatible.as_chunks::<4>().0.contains(b"avis"))
     {
         return Err("A still AVIF image is required".into());
     }
@@ -182,7 +187,7 @@ fn aperture_axis(
         || offset_denominator == 0
         || offset_denominator > i32::MAX as u32
         || size_numerator > i32::MAX as u32
-        || size_numerator % size_denominator != 0
+        || !size_numerator.is_multiple_of(size_denominator)
     {
         return None;
     }

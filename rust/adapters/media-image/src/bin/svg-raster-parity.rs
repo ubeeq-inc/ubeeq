@@ -113,7 +113,42 @@ fn main() -> Result<(), Error> {
                     json!({"id":c["id"],"ok":true,"width":info.width,"height":info.height,"pages":info.pages,"pixels":info.pixels()?}),
                 );
             }
-            let output = if let Some(spec) = c.get("preview") {
+            let output = if let Some(spec) = c.get("rawCrop") {
+                use ubeeq_media_image::{
+                    crops::{Crop, ImageSize},
+                    vips::crop::Source,
+                };
+                let [x, y, width, height]: [u32; 4] = serde_json::from_value(spec["crop"].clone())?;
+                let target = ImageSize {
+                    width: serde_json::from_value(spec["width"].clone())?,
+                    height: serde_json::from_value(spec["height"].clone())?,
+                };
+                let source = Source::new(
+                    &vips,
+                    serde_json::from_value::<Vec<u8>>(c["bytes"].clone())?.into(),
+                    limits,
+                    serde_json::from_value(spec["maxPages"].clone())?,
+                )?;
+                let info = source.header();
+                let [w, h]: [u32; 2] = serde_json::from_value(spec["rawSize"].clone())?;
+                if (w, h) != (info.width, info.height) {
+                    return Err("Unexpected raw dimensions".into());
+                }
+                let crop = Crop {
+                    x,
+                    y,
+                    width,
+                    height,
+                };
+                let quality = serde_json::from_value(spec["quality"].clone())?;
+                let output = source.cover_jpeg(crop, target, quality)?;
+                if spec["repeat"] == true
+                    && source.cover_jpeg(crop, target, quality)?.bytes != output.bytes
+                {
+                    return Err("Repeated crop result changed".into());
+                }
+                output
+            } else if let Some(spec) = c.get("preview") {
                 use ubeeq_media_image::vips::preview::{Options, Overlay, render};
                 let generate = |_: u32, _: u32| -> Result<Vec<u8>, Error> {
                     Ok(serde_json::from_value(c["overlay"].clone())?)
