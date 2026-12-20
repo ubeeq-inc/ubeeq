@@ -9,6 +9,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+pub mod crop;
 mod native;
 pub mod preparation;
 pub mod preview;
