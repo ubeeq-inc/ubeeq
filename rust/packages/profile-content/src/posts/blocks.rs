@@ -89,15 +89,32 @@ fn supported(kind: &str) -> bool {
 /// non-array inputs yield an empty list. Unknown rows consume their input
 /// positions, so generated IDs are stable when a row is skipped.
 pub fn parse_stored_post_blocks(input: &Value) -> Result<Vec<Value>> {
+    parse_checked(input, false)
+}
+
+/// Match the core editor's `unbounded` option for authored content. Keep
+/// text, quote and HTML fields intact throughout the tree. Other display
+/// fields and all structural limits still apply. Hosts must bound the input
+/// size before parsing, and sanitize HTML before displaying it.
+pub fn parse_authored_post_blocks(input: &Value) -> Result<Vec<Value>> {
+    parse_checked(input, true)
+}
+
+fn parse_checked(input: &Value, preserve_text: bool) -> Result<Vec<Value>> {
     let mut nodes_left = 10_000;
     check(input, 1, &mut nodes_left)?;
     // A long supplied parent ID is copied into every generated child ID.
     // Bound this independent amplification before allocating each string.
     let mut generated_bytes = 10 * 1024 * 1024;
-    parse(input, "", &mut generated_bytes)
+    parse(input, "", &mut generated_bytes, preserve_text)
 }
 
-fn parse(input: &Value, parent: &str, bytes_left: &mut usize) -> Result<Vec<Value>> {
+fn parse(
+    input: &Value,
+    parent: &str,
+    bytes_left: &mut usize,
+    preserve_text: bool,
+) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     let Some(rows) = input.as_array() else {
         return Ok(out);
@@ -130,7 +147,13 @@ fn parse(input: &Value, parent: &str, bytes_left: &mut usize) -> Result<Vec<Valu
             ("label", 300),
             ("html", 50_000),
         ] {
-            copy_text(&mut block, row, key, limit, false);
+            if preserve_text && matches!(key, "text" | "quote" | "html") {
+                if row[key].is_string() {
+                    block[key] = row[key].clone();
+                }
+            } else {
+                copy_text(&mut block, row, key, limit, false);
+            }
         }
         if let Some(level) = row["level"].as_f64() {
             block["level"] = (level.floor().clamp(1.0, 6.0) as u8).into();
@@ -147,7 +170,7 @@ fn parse(input: &Value, parent: &str, bytes_left: &mut usize) -> Result<Vec<Valu
         }
         let children = either(row, "blocks", "children");
         if children.is_array() {
-            block["blocks"] = Value::Array(parse(children, &id, bytes_left)?);
+            block["blocks"] = Value::Array(parse(children, &id, bytes_left, preserve_text)?);
         }
         block["blockId"] = id.into();
         out.push(block);

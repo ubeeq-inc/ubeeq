@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 mod blocks;
 mod media;
 
-pub use blocks::{ContentBlockInputError, parse_stored_post_blocks};
+pub use blocks::{ContentBlockInputError, parse_authored_post_blocks, parse_stored_post_blocks};
 pub use media::parse_stored_post_media_references;
 
 fn either<'a>(row: &'a Value, primary: &str, fallback: &str) -> &'a Value {
