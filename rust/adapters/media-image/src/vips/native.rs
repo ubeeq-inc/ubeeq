@@ -83,6 +83,7 @@ struct Api {
     band_type: TypeId,
     enum_nick: EnumNick,
     autorot: Unary,
+    copy_memory: unsafe extern "C" fn(ImagePtr) -> ImagePtr,
     copy: Unary,
     add_alpha: Unary,
     extract_band: WithInt,
@@ -258,6 +259,7 @@ impl Vips {
             band_type: sym!(library, "vips_band_format_get_type"),
             enum_nick: sym!(library, "vips_enum_from_nick"),
             autorot: sym!(library, "vips_autorot"),
+            copy_memory: sym!(library, "vips_image_copy_memory"),
             copy: sym!(library, "vips_copy"),
             add_alpha: sym!(library, "vips_addalpha"),
             extract_band: sym!(library, "vips_extract_band"),
@@ -1143,7 +1145,20 @@ impl Image {
         result
     }
     pub(super) fn oriented(&self) -> Result<Self, Error> {
-        self.unary(self.api.autorot)
+        // A vertical flip or rotation needs rows outside a sequential
+        // decoder's window. Materialize at this point so any decoder shrink
+        // and bounded resize have already taken effect. Horizontal reflection
+        // alone (EXIF 2) can still consume rows in order.
+        if matches!(self.orientation()?, 3..=8) {
+            // SAFETY: self owns a live VipsImage. On success libvips transfers
+            // one reference even when it can reuse an existing memory image.
+            // derived adopts that reference and Drop releases it.
+            let out = unsafe { (self.api.copy_memory)(self.raw()) };
+            let image = self.derived(if out.is_null() { -1 } else { 0 }, out)?;
+            image.unary(self.api.autorot)
+        } else {
+            self.unary(self.api.autorot)
+        }
     }
     pub(super) fn prepare_colour(mut self) -> Result<Self, Error> {
         let interpretation = unsafe { (self.api.interpretation)(self.raw()) };

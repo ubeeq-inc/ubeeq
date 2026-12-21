@@ -96,6 +96,16 @@ for (let orientation = 1; orientation <= 8; orientation++) {
   );
   await add("single-bound-" + orientation, input, { maxHeight: 7 });
 }
+await add(
+  "large-vertical-flip",
+  await sharp({
+    create: { width: 1373, height: 1137, channels: 3, background: "#176398" },
+  })
+    .withMetadata({ orientation: 4 })
+    .jpeg()
+    .toBuffer(),
+  { maxWidth: 1024, blur: 0.6 },
+);
 const image = await pattern(4).png().toBuffer();
 await add("defaults", image, {});
 await add("one pixel", image, { maxWidth: 1 });
