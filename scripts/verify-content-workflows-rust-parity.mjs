@@ -417,6 +417,8 @@ async function edit(action, opts = {}, status = 200) {
     body = standard,
     presets = [general],
     works = {},
+    targets = {},
+    manager = true,
     receipt,
     id = row?.id ?? "draft",
   } = opts;
@@ -426,6 +428,8 @@ async function edit(action, opts = {}, status = 200) {
     body,
     presets,
     works,
+    targets,
+    manager,
     receipt,
     row: row ?? undefined,
     id,
@@ -456,22 +460,33 @@ async function edit(action, opts = {}, status = 200) {
       writes[bucket] = structuredClone(value);
     },
   };
+  const lookup = (t, kind, k) => {
+    assert.equal(t, tenantId);
+    assert.ok(Object.hasOwn(targets[kind], k));
+    return targets[kind][k];
+  };
   const service = new ContentWorkflowService(
     {
       publicationAtomic: storage,
+      getCreatorCollection: async (t, k) => lookup(t, "collection", k)?.profile,
+      listCollectionWorks: async (t, k) =>
+        lookup(t, "collection", k).order.map((workId) => ({ workId })),
       getCreatorById: async (c) => ({ creatorId: c, status: "active" }),
       getWork: async (t, k) => {
+        if (action === "refresh") return lookup(t, "work", k)?.profile;
         assert.equal(t, tenantId);
         assert.ok(Object.hasOwn(works, k));
         return works[k] && { ...works[k], workId: k, tenantId, creatorId };
       },
       listCanonicalAssetsByWork: async (t, k) => {
+        if (action === "refresh")
+          return lookup(t, "work", k).order.map((assetId) => ({ assetId }));
         assert.equal(t, tenantId);
         return (works[k].components ?? []).map((kind) => ({ kind }));
       },
     },
     { tenantId },
-    host,
+    { ...host, canManageCollections: (id) => id === creatorId && manager },
     () => now,
   );
   let expected;
@@ -484,14 +499,21 @@ async function edit(action, opts = {}, status = 200) {
             body.expectedRevision,
             body.operationId,
           )
-        : await service.applyPreset(
-            creatorId,
-            id,
-            body.expectedRevision,
-            body.operationId,
-            body.presetId,
-            body.expectedPresetRevision,
-          );
+        : action === "refresh"
+          ? await service.refreshReferences(
+              creatorId,
+              id,
+              body.expectedRevision,
+              body.operationId,
+            )
+          : await service.applyPreset(
+              creatorId,
+              id,
+              body.expectedRevision,
+              body.operationId,
+              body.presetId,
+              body.expectedPresetRevision,
+            );
     expected = { body: value, status: 200, ...writes };
     if (receipt) {
       assert.deepEqual(writes, {});
@@ -684,6 +706,147 @@ await edit("apply", {
   row: { ...source, units: [unit, { ...unit, id: "other" }] },
   works: { asset: { kind: "audio" }, other: { kind: "article" } },
 });
+
+// Every location gets the same new revision. The editor may submit only
+// the operation identity and expected draft revision.
+const targetWork = (patch = {}, order = ["a", "b", "a"]) => ({
+  profile: { workId: "asset", creatorId, tenantId, revision: 11, ...patch },
+  order,
+});
+const targetVolume = (patch = {}, order = ["three", "two", "three"]) => ({
+  profile: {
+    collectionId: "book",
+    creatorId,
+    tenantId,
+    revision: 17,
+    ...patch,
+  },
+  order,
+});
+const targets = {
+  work: { asset: targetWork() },
+  collection: { book: targetVolume() },
+};
+const refreshable = {
+  ...source,
+  units: [unit, collection, unit],
+  hierarchy: rich.hierarchy,
+  entry: { intent: "work", target: unit },
+  review: rich.review,
+  previews: rich.previews,
+  changes: { ...rich.changes, additions: ["b", "c", "c"] },
+  objects: [
+    {
+      ...object("linked", 81),
+      provenance: "existing",
+      existingWork: unit,
+      result: unit,
+    },
+    {
+      ...object("book", 82),
+      provenance: "existing",
+      existingCollection: collection,
+    },
+  ],
+};
+const refreshed = await edit("refresh", {
+  row: refreshable,
+  targets,
+  body: {
+    ...standard,
+    orderedIds: ["forged"],
+    presetId: "wrong",
+    expectedPresetRevision: -1,
+  },
+});
+assert.deepEqual(refreshed.result.changes.orderedIds, ["a", "b", "c"]);
+assert.equal(refreshed.result.objects[1].existingCollection.revision, 17);
+assert.equal(refreshed.result.previews[0].target.revision, 11);
+assert.equal(refreshed.result.previews[0].components[0].sourceRevision, "3");
+assert.ok(
+  !refreshed.result.review && !refreshed.result.previews[0].representationIds,
+);
+await edit("refresh", { row: null, receipt: refreshed });
+await edit("refresh", { row: null, receipt: closed }, 409);
+await edit("cancel", { receipt: refreshed }, 409);
+await edit("refresh", { row: null }, 404);
+await edit("refresh", { row: { ...source, state: "completed" } }, 409);
+await edit(
+  "refresh",
+  { row: refreshable, body: { ...standard, expectedRevision: 0 } },
+  409,
+);
+await edit("refresh", { row: refreshable, manager: false, targets }, 403);
+await edit("refresh", { row: source, manager: false });
+const children = await edit("refresh", {
+  row: {
+    ...refreshable,
+    changes: {
+      ...refreshable.changes,
+      target: collection,
+      additions: ["three", "last"],
+    },
+  },
+  targets,
+});
+assert.deepEqual(children.result.changes.orderedIds, ["three", "two", "last"]);
+const workRefresh = { ...source, entry: { intent: "work", target: unit } };
+for (const [patch, status] of [
+  [{}, 200],
+  [{ revision: 0 }, 200],
+  [{ revision: null }, 200],
+  [{ revision: undefined }, 200],
+  [{ revision: -1 }, 400],
+  [{ revision: 1.2 }, 400],
+  [{ revision: "3" }, 400],
+  [{ revision: Number.MAX_SAFE_INTEGER + 1 }, 400],
+  [{ tenantId: "other" }, 404],
+  [{ creatorId: "other" }, 404],
+  [{ deletedAt: now }, 404],
+  [{ archivedAt: now }, 404],
+  [{ status: "archived" }, 404],
+  [{ status: "deleted" }, 404],
+  [{ managementState: "archived" }, 404],
+]) {
+  await edit(
+    "refresh",
+    {
+      row: workRefresh,
+      manager: false,
+      targets: { work: { asset: targetWork(patch) } },
+    },
+    status,
+  );
+}
+await edit(
+  "refresh",
+  { row: workRefresh, targets: { work: { asset: null } } },
+  404,
+);
+for (const [patch, status] of [
+  [{}, 200],
+  [{ revision: 0 }, 200],
+  [{ creatorId: "other" }, 404],
+  [{ managementState: "archived" }, 404],
+]) {
+  await edit(
+    "refresh",
+    {
+      row: { ...source, hierarchy: rich.hierarchy },
+      targets: { collection: { book: targetVolume(patch) } },
+    },
+    status,
+  );
+}
+await edit(
+  "refresh",
+  {
+    row: { ...source, hierarchy: rich.hierarchy },
+    targets: { collection: { book: null } },
+  },
+  404,
+);
+
 console.log(
   "Compared",
   cases.length - beforeCommands,
