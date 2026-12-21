@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  announcementDestinationKey,
   defaultContentPreparation,
   captureContentPreset,
   inferContentArrangement,
@@ -421,9 +422,18 @@ async function edit(action, opts = {}, status = 200) {
     manager = true,
     receipt,
     id = row?.id ?? "draft",
+    captureSetup,
   } = opts;
+  const presetEdit = action === "capture" || action === "revise";
   const command = {
-    command: "edit",
+    command: presetEdit ? "preset-edit" : "edit",
+    ...(presetEdit
+      ? {
+          presetId: "new",
+          workId: row?.units.find((r) => r.kind === "work")?.id,
+          setup: captureSetup,
+        }
+      : {}),
     action,
     body,
     presets,
@@ -436,6 +446,7 @@ async function edit(action, opts = {}, status = 200) {
     now,
   };
   const writes = {};
+  let previousVersion;
   const storage = {
     ...atomic,
     get: async (k, key) => {
@@ -444,7 +455,7 @@ async function edit(action, opts = {}, status = 200) {
         return receipt;
       }
       assert.equal(k, "content-workflow:tenant:author:draft");
-      assert.equal(key, id);
+      assert.equal(key, action === "revise" ? body.patch.workflowId : id);
       return row?.id === key ? structuredClone(row) : undefined;
     },
     list: async (k) => {
@@ -454,6 +465,19 @@ async function edit(action, opts = {}, status = 200) {
     put: async (k, key, value) => {
       const bucket = k.split(":").at(-1);
       assert.equal(k, "content-workflow:tenant:author:" + bucket);
+      if (presetEdit && bucket === "preset-version") {
+        assert.equal(previousVersion, undefined);
+        assert.equal(key, value.id + ":" + value.revision);
+        previousVersion = structuredClone(value);
+        return;
+      }
+      if (presetEdit && bucket === "preset") {
+        assert.equal(value.id, key);
+        assert.deepEqual(value, previousVersion);
+        (writes.versions ??= []).push(previousVersion);
+        previousVersion = undefined;
+        return;
+      }
       assert.ok(bucket === "draft" || bucket === "receipt");
       assert.equal(key, bucket === "draft" ? id : body.operationId);
       assert.equal(writes[bucket], undefined);
@@ -486,39 +510,67 @@ async function edit(action, opts = {}, status = 200) {
       },
     },
     { tenantId },
-    { ...host, canManageCollections: (id) => id === creatorId && manager },
+    {
+      ...host,
+      canManageCollections: (id) => id === creatorId && manager,
+      captureSetup: (work) => {
+        assert.ok(captureSetup);
+        assert.equal(work.workId, command.workId);
+        return structuredClone(captureSetup);
+      },
+    },
     () => now,
   );
   let expected;
   try {
     const value =
-      action === "cancel"
-        ? await service.cancel(
+      action === "capture"
+        ? await service.capturePreset(
             creatorId,
             id,
             body.expectedRevision,
             body.operationId,
+            body.preset,
           )
-        : action === "refresh"
-          ? await service.refreshReferences(
+        : action === "revise"
+          ? await service.revisePreset(
               creatorId,
               id,
               body.expectedRevision,
               body.operationId,
+              body.patch,
             )
-          : await service.applyPreset(
-              creatorId,
-              id,
-              body.expectedRevision,
-              body.operationId,
-              body.presetId,
-              body.expectedPresetRevision,
-            );
+          : action === "cancel"
+            ? await service.cancel(
+                creatorId,
+                id,
+                body.expectedRevision,
+                body.operationId,
+              )
+            : action === "refresh"
+              ? await service.refreshReferences(
+                  creatorId,
+                  id,
+                  body.expectedRevision,
+                  body.operationId,
+                )
+              : await service.applyPreset(
+                  creatorId,
+                  id,
+                  body.expectedRevision,
+                  body.operationId,
+                  body.presetId,
+                  body.expectedPresetRevision,
+                );
+    if (action === "capture") command.presetId = value.id;
     expected = { body: value, status: 200, ...writes };
     if (receipt) {
       assert.deepEqual(writes, {});
     } else {
-      assert.deepEqual(writes.draft, value);
+      assert.deepEqual(
+        presetEdit ? writes.versions.at(-1) : writes.draft,
+        value,
+      );
       assert.deepEqual(writes.receipt.result, value);
     }
   } catch (e) {
@@ -534,6 +586,7 @@ async function edit(action, opts = {}, status = 200) {
     status,
     [cases.length, action, id, expected.body.message].join(" "),
   );
+  assert.equal(previousVersion, undefined);
   add(command, expected);
   return writes.receipt;
 }
@@ -851,6 +904,282 @@ console.log(
   "Compared",
   cases.length - beforeCommands,
   "draft commands including saved data and receipts.",
+);
+const beforePresets = cases.length;
+const saved = { ...solo, arrangement: "work", units: [unit], settings };
+const originalDefault = setup("other", image.applicability);
+const catalogue = [general, image, article, prepared, typed, originalDefault];
+const captureBody = {
+  ...standard,
+  preset: { name: "  My layout \ufeff", isDefault: true },
+};
+const save = (extra = {}, status = 200) =>
+  edit(
+    "capture",
+    { row: saved, body: captureBody, presets: catalogue, ...extra },
+    status,
+  );
+const captured = await save();
+assert.deepEqual(
+  expected.at(-1).versions.map((v) => [v.id, v.revision, v.isDefault]),
+  [
+    ["image", 5, false],
+    ["other", 5, false],
+    [captured.result.id, 1, true],
+  ],
+);
+await save({ row: null, receipt: captured, presets: [] });
+await save(
+  { receipt: captured, body: { ...captureBody, preset: { name: "Other" } } },
+  409,
+);
+const timed = structuredClone(rich);
+for (const civil of [
+  timed.settings.releaseTime,
+  timed.settings.announce.timing.civilTime,
+])
+  civil.localDateTime += ":00";
+await save({ row: timed });
+const complex = structuredClone(timed);
+const bulletin = complex.settings.announce;
+const managed = {
+  mode: "managed_previews",
+  assets: [{ assetId: "old-media", altText: "Sunset" }],
+};
+bulletin.media = managed;
+bulletin.followUp.media = managed;
+bulletin.followUp.timing = {
+  ...bulletin.timing,
+  anchor: {
+    mode: "parent_destination",
+    destinationKey: announcementDestinationKey({
+      provider: "validation",
+      accountId: "feed",
+      connectionId: "feed",
+      targetId: "feed",
+      postType: "announcement",
+    }),
+  },
+};
+bulletin.followUpDelayMs = 3600000;
+const grouped = {
+  id: "links",
+  type: "paragraph",
+  text: "Links",
+  linkGroup: {
+    heading: "Read",
+    links: [
+      {
+        id: "current",
+        source: { kind: "primary" },
+        label: "Read this",
+        required: true,
+      },
+      {
+        id: "more",
+        source: { kind: "publication", destinationKey: "feed" },
+        label: "Details",
+        appearance: "label",
+        showCount: true,
+        countUnit: "pages",
+      },
+    ],
+  },
+};
+const note = { id: "note", type: "paragraph", text: "New" };
+bulletin.template.blocks.push(grouped);
+bulletin.template.presentation = { title: "automatic", discord: "message" };
+bulletin.template.platformCustomizations = {
+  feed: {
+    order: ["links", "note"],
+    blockOverrides: { note, links: null },
+    presentation: { title: "body" },
+  },
+};
+bulletin.followUp.template = {
+  blocks: [note],
+  destinationOverrides: { feed: [grouped] },
+};
+const richPreset = await save({ row: complex });
+const reusable = richPreset.result.settings;
+for (const key of ["releaseTime", "offerId", "commerceOffer"])
+  assert.equal(Object.hasOwn(reusable, key), false);
+for (const m of [reusable.announce, reusable.announce.followUp]) {
+  assert.deepEqual(m.media, { mode: "none" });
+  assert.equal(m.mediaRequirement, "select_managed_previews");
+}
+assert.equal(reusable.announce.timing.mode, "after_publication");
+assert.equal(reusable.announce.followUp.timing.durationMs, 3600000);
+await save({ row: null, id: complex.id, receipt: richPreset, presets: [] });
+const altered = (patch) => {
+  const next = structuredClone(complex);
+  patch(next.settings.announce);
+  return next;
+};
+await save({
+  row: altered((a) => {
+    delete a.followUpDelayMs;
+  }),
+});
+for (const patch of [
+  (a) => (a.template.fields.seriesName = "https://example.test"),
+  (a) =>
+    (a.template.platformCustomizations.feed.blockOverrides.note.text =
+      "See hTtp://example.test"),
+  (a) =>
+    (a.followUp.template.destinationOverrides.feed[0].linkGroup.links[1].source.collectionId =
+      "subject"),
+  (a) =>
+    (a.template.blocks[1].linkGroup.links[0].source = {
+      kind: "url",
+      url: "https://example.test/view",
+    }),
+  (a) => (a.template.blocks[0].assetId = "file"),
+])
+  await save({ row: altered(patch) }, 400);
+
+const linked = {
+  ...source,
+  arrangement: "work",
+  units: [unit],
+  entry: { intent: "work", target: unit },
+};
+const workSetup = {
+  profile: {
+    shared: metadata.shared,
+    overrides: [
+      ...metadata.overrides,
+      {
+        publicationId: "ignore",
+        destination: "published",
+        values: { isMature: true },
+      },
+    ],
+  },
+  publicationSettings: [
+    {
+      destination: "gallery",
+      accountId: "public",
+      galleries: ["a", "b"],
+      values: { noAi: true },
+    },
+    { destination: "local", values: { allowComments: true } },
+  ],
+};
+for (const components of [[], ["image"], ["video", "image"]]) {
+  const derived = await save({
+    row: linked,
+    works: { asset: { kind: "gallery", components } },
+    captureSetup: workSetup,
+  });
+  assert.equal(derived.result.settings.metadata.overrides.length, 5);
+}
+await save({ row: linked, works: { asset: null } });
+await save({
+  row: { ...linked, objects: solo.objects },
+  works: { asset: { kind: "article" } },
+  captureSetup: workSetup,
+});
+await save({
+  row: {
+    ...saved,
+    objects: [...solo.objects, { ...object("story", 2), media: "article" }],
+    arrangementConfirmed: true,
+  },
+});
+await save({
+  row: {
+    ...linked,
+    arrangement: "collection",
+    units: [collection],
+    entry: { intent: "collection", target: collection },
+  },
+});
+await save({
+  row: { ...saved, arrangement: "collection", collectionType: "gallery" },
+});
+await save({
+  body: { ...standard, preset: { name: "🟢".repeat(40), isDefault: 1 } },
+});
+for (const name of [42, "\ufeff  ", "🟢".repeat(41)])
+  await save({ body: { ...standard, preset: { name } } }, 400);
+await save({ row: null }, 404);
+await save({ body: { ...captureBody, expectedRevision: 1 } }, 409);
+await save({ body: { ...captureBody, operationId: "bad id" } }, 400);
+for (const patch of [
+  { units: [] },
+  { objects: [] },
+  { title: "  " },
+  { objects: [{ ...solo.objects[0], state: "processing" }] },
+  { objects: preview.objects },
+  { settings: { ...settings, preview: "uploaded" } },
+  {
+    settings: {
+      ...settings,
+      announce: {
+        ...settings.announce,
+        mediaRequirement: "select_managed_previews",
+      },
+    },
+  },
+  {
+    settings: altered(
+      (a) => (a.followUp.media = { mode: "managed_previews", assets: [] }),
+    ).settings,
+  },
+])
+  await save({ row: { ...saved, ...patch } }, 409);
+
+const revision = { ...standard, expectedRevision: 4 };
+const revise = (patch, extra = {}, status = 200) =>
+  edit(
+    "revise",
+    {
+      row: saved,
+      id: "image",
+      body: { ...revision, patch },
+      presets: catalogue,
+      ...extra,
+    },
+    status,
+  );
+const promoted = await revise({ name: "Second", isDefault: true });
+await revise(
+  { name: "Second", isDefault: true },
+  { receipt: promoted, row: null, presets: [] },
+);
+await revise({ name: "Other" }, { receipt: promoted, row: null }, 409);
+await revise({ name: null });
+await revise({ archived: true, isDefault: true });
+await revise({ isDefault: false });
+await revise(
+  { archived: false, isDefault: true },
+  {
+    presets: [{ ...image, archived: true, isDefault: false }, originalDefault],
+  },
+);
+const fresh = { workflowId: "rich", workflowRevision: 2 };
+await revise(fresh, { row: timed });
+await revise(fresh, { row: complex });
+await revise(fresh, { row: complex, id: "album" }, 409);
+await revise({ ...fresh, workflowRevision: 1 }, { row: complex }, 409);
+await revise(fresh, { row: null }, 404);
+await revise(fresh, { row: { ...rich, units: [] } }, 409);
+await revise({}, { presets: [] }, 409);
+await revise({}, { body: { ...standard, patch: {} } }, 409);
+for (const patch of [
+  undefined,
+  null,
+  { settings },
+  { archived: "true" },
+  { isDefault: 1 },
+  { name: " " },
+])
+  await revise(patch, {}, 400);
+console.log(
+  "Compared",
+  cases.length - beforePresets,
+  "preset commands, versions and receipts.",
 );
 const output = execFileSync(
   "cargo",

@@ -9,7 +9,7 @@ fn incompatible(message: &'static str) -> Error {
     }
 }
 
-fn media<'a>(row: &'a Value, state: &'a State<'_>) -> Result<&'a str> {
+pub(super) fn media<'a>(row: &'a Value, state: &'a State<'_>) -> Result<&'a str> {
     let mut kinds = Vec::new();
     for object in row["objects"].as_array().ok_or_else(damaged)? {
         if object["role"] == "original" {

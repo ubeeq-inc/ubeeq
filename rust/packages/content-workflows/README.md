@@ -73,6 +73,38 @@ recipe source versions. Guard every referenced profile, ordered source,
 membership generation and permission in the same transaction as the draft
 and receipt. The edit changes no Work, membership or published content.
 
+## Capture and revise presets
+
+Use `commands::presets::PresetCommand` for a new preset from a saved draft
+or a revision of a current preset. Capture checks the draft revision.
+Revision checks the preset revision and, for replacement settings, the
+source draft revision. Both return reusable settings. Concrete offer IDs,
+absolute schedules and managed preview selections do not carry over.
+The next use requires a fresh selection. Templates, including per-destination
+overrides, cannot retain links or media tied to a specific subject.
+
+Authorize the current actor in the requested cell, tenant and Creator before
+reading the receipt. A matching receipt needs no new ID or source reads.
+For a new edit, load the complete current preset catalogue under a guarded
+generation and the requested saved draft, if any. Supply only records that
+passed the host's normal content and template validation. The editor never
+accepts raw replacement settings from a patch.
+
+For capture, supply a fresh opaque ID. If there are no original objects,
+load the media for every saved Work. If explicit metadata is absent and
+there is a saved Work, resolve the first Work's current setup under the
+same authority. Pass a `WorkSetup` with `settings: None` only for a
+confirmed missing Work. Stop on unavailable or partial reads.
+
+Each entry of `PresetUpdate::versions` needs an insert-only history record
+keyed by preset ID and revision and a conditional replacement of its
+current row. Write all matching default demotions and the requested
+version, fresh catalogue generation, receipt and audit together. Check
+the original generation, source draft, Work inputs, permission and
+previous row revisions in that transaction. A collision requires a
+fresh read. Return only the response projection after a successful
+commit or verified replay. The draft and published Works are unchanged.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.

@@ -87,3 +87,18 @@ pub(super) fn validate(row: &Value) -> Result<()> {
     objects(&row["objects"])?;
     settings::validate(&row["settings"])
 }
+
+pub(super) fn preset(settings: &Value) -> Result<()> {
+    settings::validate(settings)?;
+    let initial = &settings["announce"];
+    for media in [&initial["media"], &initial["followUp"]["media"]] {
+        if media["mode"] == "managed_previews"
+            && media["assets"].as_array().is_some_and(Vec::is_empty)
+        {
+            return Err(invalid(
+                "Select a bounded set of distinct managed preview assets.",
+            ));
+        }
+    }
+    Ok(())
+}

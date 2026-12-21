@@ -7,6 +7,38 @@ use ubeeq_content_workflows::commands::{
     Action, Command, Dependency, References, Snapshot, State, Unit, WorkMedia,
 };
 
+use ubeeq_content_workflows::commands::presets::{Capture, Operation, PresetCommand, WorkSetup};
+
+fn preset_edit(s: Scope<'_>, input: &Value, state: State<'_>) -> Value {
+    let capture = input["action"] == "capture";
+    let kind = if capture {
+        Operation::Capture
+    } else {
+        Operation::Revise
+    };
+    let command = PresetCommand::parse(kind, input["id"].as_str().unwrap(), &input["body"]);
+    let seed = capture.then(|| Capture {
+        preset_id: input["presetId"].as_str().unwrap(),
+        setup: input["workId"].as_str().map(|work_id| WorkSetup {
+            tenant_id: "tenant",
+            creator_id: "author",
+            work_id,
+            settings: input.get("setup"),
+        }),
+    });
+    match command.and_then(|cmd| cmd.plan(s, state, input["now"].as_str().unwrap(), seed)) {
+        Ok(plan) => {
+            let mut result = json!({"status":200,"body":plan.response});
+            if let Some(update) = plan.update {
+                result["versions"] = Value::Array(update.versions);
+                result["receipt"] = update.receipt;
+            }
+            result
+        }
+        Err(e) => json!({"status":e.status,"body":{"code":e.code,"message":e.message}}),
+    }
+}
+
 fn edit(s: Scope<'_>, input: &Value) -> Value {
     let id = input["id"].as_str().unwrap();
     let body = &input["body"];
@@ -34,6 +66,9 @@ fn edit(s: Scope<'_>, input: &Value) -> Value {
         presets: input["presets"].as_array().unwrap(),
         work_media,
     };
+    if input["command"] == "preset-edit" {
+        return preset_edit(s, input, state);
+    }
     let result = if input["action"] == "refresh" {
         Command::refresh(id, body).and_then(|cmd| {
             let mut references = References {
@@ -82,7 +117,7 @@ fn main() {
     let s = Scope::new("tenant", "author").unwrap();
     for line in io::stdin().lock().lines() {
         let input: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        if input["command"] == "edit" {
+        if input["command"] == "edit" || input["command"] == "preset-edit" {
             println!("{}", edit(s, &input));
             continue;
         }
