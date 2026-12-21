@@ -11,6 +11,14 @@ pub fn fingerprint(value: &Value) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+/// UTF-8 bytes of compact JSON with the same number spelling used for
+/// identities. Property order has no effect on this length.
+pub fn encoded_len(value: &Value) -> usize {
+    let mut text = String::new();
+    canonical(value, &mut text);
+    text.len()
+}
+
 fn index(key: &str) -> Option<u32> {
     let n = key.parse::<u32>().ok()?;
     (n != u32::MAX && n.to_string() == key).then_some(n)

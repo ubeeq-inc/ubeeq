@@ -369,6 +369,326 @@ add(
   { command: "workflows", rows: drafts },
   { items: await service.list(creatorId) },
 );
+// Compare responses, the two durable records and replay without a draft.
+const beforeCommands = cases.length;
+const now = "2026-03-02T03:00:00.000Z";
+const standard = { expectedRevision: 2, operationId: "save_1" };
+const setup = (
+  id = "layout",
+  type = { arrangement: "work", media: "any" },
+  isDefault = true,
+) =>
+  captureContentPreset({
+    creatorId,
+    name: "Layout",
+    settings,
+    revision: 4,
+    isDefault,
+    id,
+    applicability: type,
+  });
+const general = setup(),
+  image = setup("image", { arrangement: "work", media: "image" }),
+  article = setup("article", { arrangement: "work", media: "article" }),
+  prepared = setup("preview", {
+    arrangement: "work",
+    media: "image",
+    previewOrigin: "uploaded_prepared",
+  }),
+  typed = setup("album", {
+    arrangement: "collection",
+    collectionType: "collection",
+    media: "any",
+  });
+const solo = { ...source, objects: [object("City.png", 3)] };
+const preview = {
+  ...solo,
+  objects: [
+    ...solo.objects,
+    {
+      ...object("City-preview.png", 4, "preview"),
+      provenance: "uploaded_prepared",
+    },
+  ],
+};
+async function edit(action, opts = {}, status = 200) {
+  const {
+    row = source,
+    body = standard,
+    presets = [general],
+    works = {},
+    receipt,
+    id = row?.id ?? "draft",
+  } = opts;
+  const command = {
+    command: "edit",
+    action,
+    body,
+    presets,
+    works,
+    receipt,
+    row: row ?? undefined,
+    id,
+    now,
+  };
+  const writes = {};
+  const storage = {
+    ...atomic,
+    get: async (k, key) => {
+      if (k === "content-workflow:tenant:author:receipt") {
+        assert.equal(key, body.operationId);
+        return receipt;
+      }
+      assert.equal(k, "content-workflow:tenant:author:draft");
+      assert.equal(key, id);
+      return row?.id === key ? structuredClone(row) : undefined;
+    },
+    list: async (k) => {
+      assert.equal(k, "content-workflow:tenant:author:preset");
+      return structuredClone(presets);
+    },
+    put: async (k, key, value) => {
+      const bucket = k.split(":").at(-1);
+      assert.equal(k, "content-workflow:tenant:author:" + bucket);
+      assert.ok(bucket === "draft" || bucket === "receipt");
+      assert.equal(key, bucket === "draft" ? id : body.operationId);
+      assert.equal(writes[bucket], undefined);
+      writes[bucket] = structuredClone(value);
+    },
+  };
+  const service = new ContentWorkflowService(
+    {
+      publicationAtomic: storage,
+      getCreatorById: async (c) => ({ creatorId: c, status: "active" }),
+      getWork: async (t, k) => {
+        assert.equal(t, tenantId);
+        assert.ok(Object.hasOwn(works, k));
+        return works[k] && { ...works[k], workId: k, tenantId, creatorId };
+      },
+      listCanonicalAssetsByWork: async (t, k) => {
+        assert.equal(t, tenantId);
+        return (works[k].components ?? []).map((kind) => ({ kind }));
+      },
+    },
+    { tenantId },
+    host,
+    () => now,
+  );
+  let expected;
+  try {
+    const value =
+      action === "cancel"
+        ? await service.cancel(
+            creatorId,
+            id,
+            body.expectedRevision,
+            body.operationId,
+          )
+        : await service.applyPreset(
+            creatorId,
+            id,
+            body.expectedRevision,
+            body.operationId,
+            body.presetId,
+            body.expectedPresetRevision,
+          );
+    expected = { body: value, status: 200, ...writes };
+    if (receipt) {
+      assert.deepEqual(writes, {});
+    } else {
+      assert.deepEqual(writes.draft, value);
+      assert.deepEqual(writes.receipt.result, value);
+    }
+  } catch (e) {
+    assert.ok(e.code && e.code !== "ERR_ASSERTION", e.stack);
+    expected = {
+      status: e.status ?? (e.code === "revision_conflict" ? 409 : 400),
+      body: { code: e.code, message: e.message },
+    };
+    assert.deepEqual(writes, {});
+  }
+  assert.equal(
+    expected.status,
+    status,
+    [cases.length, action, id, expected.body.message].join(" "),
+  );
+  add(command, expected);
+  return writes.receipt;
+}
+const closed = await edit("cancel", {
+  row: {
+    ...source,
+    review: { id: "prev" },
+    operationIds: Array.from({ length: 125 }, (_, i) => "op" + i),
+  },
+});
+assert.equal(closed.result.operationIds.length, 100);
+assert.ok(!closed.result.review);
+await edit("cancel", { receipt: closed, row: null });
+await edit(
+  "cancel",
+  { receipt: closed, body: { ...standard, expectedRevision: 3 } },
+  409,
+);
+await edit("apply", { receipt: closed }, 409);
+await edit("cancel", { row: null }, 404);
+await edit("cancel", { id: "bad.id" }, 404);
+for (const patch of [{ tenantId: "other" }, { creatorId: "other" }])
+  await edit("cancel", { row: { ...source, ...patch } }, 404);
+for (const state of ["cancelled", "accepted", "completed"])
+  await edit("cancel", { row: { ...source, state } }, 409);
+for (const operationId of ["", "bad.key", "x".repeat(101), null, 33])
+  await edit("cancel", { body: { ...standard, operationId } }, 400);
+for (const expectedRevision of [null, undefined, 0, "2", 9.5, 3])
+  await edit("cancel", { body: { ...standard, expectedRevision } }, 409);
+await edit("cancel", { row: { ...source, settings, objects: examples[2] } });
+await edit(
+  "cancel",
+  { row: { ...source, objects: [...solo.objects, ...solo.objects] } },
+  400,
+);
+await edit(
+  "cancel",
+  {
+    row: {
+      ...source,
+      objects: [{ ...solo.objects[0], filename: "🌅".repeat(128) }],
+    },
+  },
+  400,
+);
+await edit(
+  "cancel",
+  {
+    row: {
+      ...source,
+      objects: [{ ...solo.objects[0], text: "🌅".repeat(46000) }],
+    },
+  },
+  400,
+);
+await edit(
+  "cancel",
+  {
+    row: {
+      ...source,
+      objects: [{ ...preview.objects[1], targets: ["image-4"] }],
+    },
+  },
+  400,
+);
+for (const patch of [
+  { access: "hidden" },
+  { previewMaxWidth: 63 },
+  { publishDestinations: [{}] },
+  { commerce: {} },
+  { structure: {} },
+  { metadata: { ...metadata, shared: { bad: true } } },
+  { metadata: { ...metadata, titlePattern: "{invalid}" } },
+  { announce: { ...settings.announce, destinationIds: ["one", "one"] } },
+  { visibility: "secret" },
+  { offerId: "" },
+]) {
+  await edit(
+    "cancel",
+    { row: { ...source, settings: { ...settings, ...patch } } },
+    400,
+  );
+}
+const legacy = await edit("apply", {
+  row: preview,
+  presets: [general, prepared, image],
+});
+assert.equal(legacy.result.preset.id, "preview");
+assert.equal(legacy.result.settings.preview, "uploaded");
+await edit("apply", { receipt: legacy, row: null, presets: [] });
+await edit(
+  "apply",
+  { receipt: legacy, body: { ...standard, presetId: null } },
+  409,
+);
+await edit(
+  "apply",
+  { receipt: legacy, body: { ...standard, expectedPresetRevision: 4 } },
+  409,
+);
+await edit("apply", { row: solo, presets: [image, general, prepared] });
+await edit("apply", {
+  row: solo,
+  presets: [general, image],
+  body: { ...standard, presetId: "layout" },
+});
+const reviewed = { ...standard, presetId: "layout", expectedPresetRevision: 4 };
+const bound = await edit("reviewed", { body: reviewed });
+await edit("apply", { body: reviewed, receipt: bound, row: null, presets: [] });
+await edit(
+  "reviewed",
+  { body: { ...reviewed, expectedPresetRevision: 3 } },
+  409,
+);
+for (const expectedPresetRevision of [null, "4", 4.5, -1, 0]) {
+  await edit(
+    "reviewed",
+    { body: { ...standard, expectedPresetRevision } },
+    400,
+  );
+}
+await edit("apply", { presets: [] }, 409);
+await edit("apply", { presets: [general, setup("other")] }, 400);
+await edit(
+  "apply",
+  { presets: [{ ...general, archived: true }], body: reviewed },
+  400,
+);
+await edit(
+  "apply",
+  { presets: [general], body: { ...standard, presetId: "missing" } },
+  400,
+);
+await edit("apply", {
+  presets: [image, article, general],
+  row: { ...source, units: [unit] },
+  works: { asset: null },
+});
+for (const work of [
+  { kind: "article" },
+  { kind: "gallery", components: [] },
+  { kind: "gallery", components: ["image"] },
+  { kind: "gallery", components: ["image", "video"] },
+]) {
+  await edit("apply", {
+    presets: [image, article, general],
+    row: { ...source, units: [unit] },
+    works: { asset: work },
+  });
+}
+const collectionUnit = {
+  ...source,
+  objects: [object("one", 1), object("two", 2)],
+};
+const chosen = await edit("apply", {
+  row: collectionUnit,
+  presets: [
+    typed,
+    setup("untyped", { arrangement: "collection", media: "image" }),
+  ],
+});
+assert.equal(chosen.result.preset.id, "album");
+await edit(
+  "apply",
+  { row: { ...collectionUnit, settings }, presets: [typed] },
+  409,
+);
+await edit("apply", {
+  presets: [setup("mixed", { arrangement: "work", media: "mixed" })],
+  row: { ...source, units: [unit, { ...unit, id: "other" }] },
+  works: { asset: { kind: "audio" }, other: { kind: "article" } },
+});
+console.log(
+  "Compared",
+  cases.length - beforeCommands,
+  "draft commands including saved data and receipts.",
+);
 const output = execFileSync(
   "cargo",
   [
@@ -396,7 +716,7 @@ actual.forEach((row, i) =>
   assert.deepEqual(
     row,
     JSON.parse(JSON.stringify(expected[i])),
-    "case " + i + ": " + JSON.stringify(cases[i]),
+    "case " + i + ": " + JSON.stringify(cases[i]).slice(0, 224),
   ),
 );
 console.log(

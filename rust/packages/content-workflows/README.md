@@ -1,4 +1,4 @@
-# Content workflow reads
+# Content workflow reads and draft commands
 
 This Rust library reads version 1 content workflow drafts, reusable presets
 and their complete version history. It implements the editor projections and
@@ -25,6 +25,31 @@ Inputs are persisted workflow documents validated on admission. This library
 does not authorize restores or validate arbitrary incoming editor patches.
 Schema mismatches and invalid projections fail without echoing the input.
 Do not store credentials or storage capabilities in author-controlled fields.
+
+## Conditional draft commands
+
+Use `commands::Command::parse` with the resolved workflow ID, action and
+original command body. Call `plan` with one current, authorized snapshot
+and a UTC timestamp. It supports cancellation, applying a preset and
+applying a reviewed preset. The last action requires an explicit version.
+Missing fields stay distinct from JSON null in the legacy operation digest.
+Latest writes retain 100 operation IDs and invalidate the old review.
+
+The host must check current access on each attempt, including replays.
+Use the tenant, Creator, cell and operation ID to read the existing receipt.
+For a fresh apply, supply the current preset partition and each referenced
+Work's media when the draft has no original intake objects. A confirmed
+missing Work is a `None` entry. Never substitute a missing entry on failure.
+Supply only records validated at ingestion. These commands select stored
+settings. They do not accept new post bodies, templates, or schedule input.
+
+Commit the draft and absent receipt together with conditions on the prior
+draft, policy, authority and all inputs used to select the preset. On a
+conflict or unknown commit outcome read current state and repeat the same
+command. Replays return the prior projection with no update. Return only
+`Plan.response` after a successful commit or verified replay. The host
+owns durable state, audit evidence and any notification. Applying a preset
+does not grant delivery or publication rights.
 
 ## Local checks
 

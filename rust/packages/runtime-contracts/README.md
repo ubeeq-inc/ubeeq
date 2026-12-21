@@ -2,7 +2,9 @@
 
 Shared structured failures and plain JSON identities for native runtime
 mechanisms. `identity::fingerprint` preserves ECMAScript number spelling, UTF-16
-property order, numeric-index enumeration and SHA-256. `Error::to_json` preserves
+property order, numeric-index enumeration and SHA-256. `identity::encoded_len` measures the
+UTF-8 length of the same compact JSON for persisted size limits. It assumes
+finite JSON inputs representable in JavaScript. `Error::to_json` preserves
 the established `code`, `status`, `message` envelope, including null optional
 fields. These exported types and encodings are compatibility contracts.
 
