@@ -116,6 +116,12 @@ output pixels, and encoded bytes. The output pixel budget includes the full
 resized image before cropping. The byte limit is checked after native encoding.
 Run this synchronous operation with bounded concurrency on a blocking worker.
 
+EXIF orientations 3 through 8 can request previously decoded rows.
+The native adapter uses `vips_image_copy_memory` just before applying those
+orientations. Allow memory for the intermediate frame at that stage in
+addition to the encoded buffers. Input and resize limits still apply.
+Upright images and horizontal reflections keep their sequential read path.
+
 Run `node rust/adapters/media-image/test/verify-preparation.mjs` to compare
 encoded bytes and dimensions with Sharp. Set `IMAGE_PREPARATION_RECEIPT` to
 save the fixture, source, library and output hashes.

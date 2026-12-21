@@ -121,6 +121,33 @@ const odd = await sharp({
   .toBuffer();
 for (const options of [inside, cover])
   await add("odd-jpeg-" + options.fit, odd, options);
+// A small fixture can fit in the native sequential decoder's strip cache.
+// Move a non-symmetric patch across a larger canvas in every EXIF direction.
+for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8]) {
+  const source = await sharp({
+    create: { width: 2160, height: 1363, channels: 3, background: "#5f0e36" },
+  })
+    .composite([
+      {
+        input: {
+          create: { width: 321, height: 199, channels: 3, background: "#eaf976" },
+        },
+        top: 9,
+        left: 71,
+      },
+    ])
+    .withMetadata({ orientation })
+    .jpeg()
+    .toBuffer();
+  await add("large-oriented-jpeg-" + orientation, source, {
+    ...inside,
+    width: 1920,
+    height: 1920,
+    format: "webp",
+    quality: 85,
+  });
+}
+
 const wide = await sharp({
   create: { width: 2561, height: 997, channels: 4, background: "#2468ac80" },
 })
@@ -141,7 +168,12 @@ await add("derived-webp", display, {
   quality: 75,
 });
 const narrow = cases.find((c) => c.id === "1-19-png-cover");
+const turned = cases.find((c) => c.id === "large-oriented-jpeg-6");
 const count = cases.length;
+cases.push(
+  { ...turned, id: "rotated-input-limit", maxInputPixels: 2160 * 1363 - 1 },
+  { ...turned, id: "rotated-output-limit", maxOutputPixels: 1920 },
+);
 for (const change of [
   { quality: 0 },
   { quality: 101 },

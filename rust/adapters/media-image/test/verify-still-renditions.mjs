@@ -43,6 +43,17 @@ for (const orientation of [2, 3, 4, 5, 6, 7, 8])
     "orientation-" + orientation,
     await source("jpeg", orientation),
   ]);
+// Keep the decoder sequential until the orientation step has to revisit
+// an earlier scanline. Exercise the exact-size and overlay paths too.
+inputs.push([
+  "large-oriented-png",
+  await sharp({
+    create: { width: 1213, height: 1057, channels: 4, background: "#2468ac80" },
+  })
+    .withMetadata({ orientation: 8 })
+    .png()
+    .toBuffer(),
+]);
 const limits = { limitInputPixels: 100_000_000 };
 async function reference(c) {
   const resized = await sharp(Buffer.from(c.bytes), limits)
