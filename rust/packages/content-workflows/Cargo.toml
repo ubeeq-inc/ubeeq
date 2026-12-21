@@ -7,3 +7,4 @@ license-file = "LICENSE"
 
 [dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }
+ubeeq-runtime-contracts = { path = "../runtime-contracts" }

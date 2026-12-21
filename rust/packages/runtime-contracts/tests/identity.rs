@@ -15,3 +15,13 @@ fn original_javascript_number_and_property_enumeration_contract() {
         "9d0f9f7350abd25b9822db23e0d405c4a338e4dc4cd208bf763f4d7eb3050bc6"
     );
 }
+
+#[test]
+fn compact_utf8_bytes_include_escapes_and_ecmascript_number_spelling() {
+    let row = json!({"s":"🍂\n\"","n":[1.0, -0.0, 1e-6, 1e21]});
+    let wire = r#"{"s":"🍂\n\"","n":[1,0,0.000001,1e+21]}"#;
+    assert_eq!(
+        ubeeq_runtime_contracts::identity::encoded_len(&row),
+        wire.len()
+    );
+}

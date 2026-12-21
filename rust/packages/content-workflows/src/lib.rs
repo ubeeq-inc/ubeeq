@@ -1,8 +1,9 @@
-//! Private authoring reads for schema 1. Hosts bind a trusted partition and
+//! Private authoring and draft commands for schema 1. Hosts bind a trusted partition and
 //! check current access before releasing the result. None of these operations
 //! resolves media, restores data, or grants publication authority.
 #![forbid(unsafe_code)]
 use serde_json::{Value, json};
+pub mod commands;
 mod intake;
 mod portable;
 mod projection;
