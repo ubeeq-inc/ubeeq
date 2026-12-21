@@ -174,10 +174,73 @@ fn begin(s: Scope<'_>, input: &Value) -> Value {
     }
 }
 
+fn object(s: Scope<'_>, input: &Value) -> Value {
+    use ubeeq_content_workflows::commands::objects::{
+        Evidence, InspectedOriginal, ObjectCommand, Required,
+    };
+    let id = input["id"].as_str().unwrap();
+    let body = &input["body"];
+    let cmd = match input.get("objectId").and_then(Value::as_str) {
+        Some(object_id) => ObjectCommand::complete(id, object_id, body),
+        None => ObjectCommand::append(id, body),
+    };
+    let result = cmd.and_then(|cmd| {
+        let row = input.get("row");
+        let receipt = input.get("receipt");
+        let mut evidence = Evidence {
+            can_manage: input["manager"] == true,
+            ..Default::default()
+        };
+        match cmd.dependencies(s, row, evidence.can_manage, receipt)? {
+            Required::None => {}
+            Required::Profile(unit) => {
+                let (kind, id) = match unit {
+                    Unit::Collection(id) => ("collection", id),
+                    Unit::Work(id) => ("work", id),
+                };
+                evidence.profile = input["targets"][kind][id].get("profile");
+            }
+            Required::Assets(ids) => {
+                for id in ids {
+                    let value = input["assets"].get(&id).unwrap();
+                    evidence
+                        .assets
+                        .insert(id, (!value.is_null()).then_some(value));
+                }
+            }
+            Required::Original(id) => {
+                let file = input.get("file");
+                cmd.check_original(s, &id, file)?;
+                evidence.original = Some(InspectedOriginal {
+                    inspected: file.unwrap(),
+                    current: input.get("current").or(file),
+                    sha256: input["checksum"].as_str().unwrap(),
+                });
+            }
+        };
+        cmd.plan(s, row, receipt, evidence, input["now"].as_str().unwrap())
+    });
+    match result {
+        Ok(plan) => {
+            let mut out = json!({"status":200,"body":plan.response});
+            if let Some(write) = plan.update {
+                out["draft"] = write.draft;
+                out["receipt"] = write.receipt;
+            }
+            out
+        }
+        Err(e) => json!({"status":e.status,"body":{"code":e.code,"message":e.message}}),
+    }
+}
+
 fn main() {
     let s = Scope::new("tenant", "author").unwrap();
     for line in io::stdin().lock().lines() {
         let input: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        if input["command"] == "object" {
+            println!("{}", object(s, &input));
+            continue;
+        }
         if input["command"] == "begin" {
             println!("{}", begin(s, &input));
             continue;

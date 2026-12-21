@@ -423,10 +423,18 @@ async function edit(action, opts = {}, status = 200) {
     receipt,
     id = row?.id ?? "draft",
     captureSetup,
+    file,
+    current,
+    objectId,
+    assets = {},
+    checksum = "9".repeat(64),
   } = opts;
+  let reads = 0;
+  const intake = action === "object" || action === "complete";
   const presetEdit = action === "capture" || action === "revise";
   const command = {
-    command: presetEdit ? "preset-edit" : "edit",
+    command: intake ? "object" : presetEdit ? "preset-edit" : "edit",
+    ...(intake ? { file, current, checksum, objectId, assets } : {}),
     ...(presetEdit
       ? {
           presetId: "new",
@@ -492,12 +500,23 @@ async function edit(action, opts = {}, status = 200) {
   const service = new ContentWorkflowService(
     {
       publicationAtomic: storage,
+      getSourceFileById: async (k) => {
+        assert.ok(intake);
+        if (file) assert.equal(file.fileId, k);
+        return reads++ && current !== undefined ? current : file;
+      },
+      getCanonicalAsset: async (t, k) => {
+        assert.equal(t, tenantId);
+        assert.ok(intake && Object.hasOwn(assets, k));
+        return assets[k];
+      },
       getCreatorCollection: async (t, k) => lookup(t, "collection", k)?.profile,
       listCollectionWorks: async (t, k) =>
         lookup(t, "collection", k).order.map((workId) => ({ workId })),
       getCreatorById: async (c) => ({ creatorId: c, status: "active" }),
       getWork: async (t, k) => {
-        if (action === "refresh") return lookup(t, "work", k)?.profile;
+        if (action === "refresh" || intake)
+          return lookup(t, "work", k)?.profile;
         assert.equal(t, tenantId);
         assert.ok(Object.hasOwn(works, k));
         return works[k] && { ...works[k], workId: k, tenantId, creatorId };
@@ -513,6 +532,11 @@ async function edit(action, opts = {}, status = 200) {
     {
       ...host,
       canManageCollections: (id) => id === creatorId && manager,
+      inspectOriginal: async (source) => {
+        assert.ok(file);
+        assert.deepEqual(source, file);
+        return checksum;
+      },
       captureSetup: (work) => {
         assert.ok(captureSetup);
         assert.equal(work.workId, command.workId);
@@ -524,44 +548,60 @@ async function edit(action, opts = {}, status = 200) {
   let expected;
   try {
     const value =
-      action === "capture"
-        ? await service.capturePreset(
+      action === "object"
+        ? await service.addObject(
             creatorId,
             id,
             body.expectedRevision,
             body.operationId,
-            body.preset,
+            body.object,
           )
-        : action === "revise"
-          ? await service.revisePreset(
+        : action === "complete"
+          ? await service.completeUpload(
               creatorId,
               id,
+              objectId,
               body.expectedRevision,
               body.operationId,
-              body.patch,
             )
-          : action === "cancel"
-            ? await service.cancel(
+          : action === "capture"
+            ? await service.capturePreset(
                 creatorId,
                 id,
                 body.expectedRevision,
                 body.operationId,
+                body.preset,
               )
-            : action === "refresh"
-              ? await service.refreshReferences(
+            : action === "revise"
+              ? await service.revisePreset(
                   creatorId,
                   id,
                   body.expectedRevision,
                   body.operationId,
+                  body.patch,
                 )
-              : await service.applyPreset(
-                  creatorId,
-                  id,
-                  body.expectedRevision,
-                  body.operationId,
-                  body.presetId,
-                  body.expectedPresetRevision,
-                );
+              : action === "cancel"
+                ? await service.cancel(
+                    creatorId,
+                    id,
+                    body.expectedRevision,
+                    body.operationId,
+                  )
+                : action === "refresh"
+                  ? await service.refreshReferences(
+                      creatorId,
+                      id,
+                      body.expectedRevision,
+                      body.operationId,
+                    )
+                  : await service.applyPreset(
+                      creatorId,
+                      id,
+                      body.expectedRevision,
+                      body.operationId,
+                      body.presetId,
+                      body.expectedPresetRevision,
+                    );
     if (action === "capture") command.presetId = value.id;
     expected = { body: value, status: 200, ...writes };
     if (receipt) {
@@ -1498,6 +1538,223 @@ console.log(
   "Compared",
   cases.length - beforeBegin,
   "workflow starts, receipts and persisted drafts.",
+);
+
+async function compareObjectIntake() {
+  // Object intake uses actual command receipts and complete persisted drafts.
+  const article = {
+    media: "article",
+    text: "A winter morning",
+    title: "Notes.v1",
+    body: [
+      null,
+      { type: "hidden", assetId: "ignored" },
+      {
+        type: " section ",
+        children: [
+          { type: "heading", level: 7.8, text: "Heading", blockId: " fixed " },
+          {
+            type: "image",
+            assetId: " illustration ",
+            fileId: " page ",
+            data: { fit: "contain" },
+          },
+          {
+            type: "file",
+            mediaId: "illustration",
+            assetId: "ignored",
+            payload: { a: 1 },
+            data: { b: 2 },
+            caption: "ok",
+            blocks: [],
+          },
+          { type: "paragraph", text: "line" },
+          { type: "link", url: "/local", label: "Home" },
+        ],
+      },
+    ],
+  };
+  const illustration = { tenantId, creatorId, assetId: "illustration" };
+  const withAsset = { assets: { illustration } };
+  const appendObject = (object, options = {}, status = 200) =>
+    edit("object", { body: { ...standard, object }, ...options }, status);
+  const authoredReceipt = await appendObject(article, withAsset);
+  await appendObject(article, { receipt: authoredReceipt, row: null });
+  await appendObject(
+    { ...article, title: "Changed" },
+    { receipt: authoredReceipt },
+    409,
+  );
+  for (const asset of [
+    null,
+    { ...illustration, creatorId: "other" },
+    { ...illustration, deletedAt: now },
+  ]) {
+    await appendObject(article, { assets: { illustration: asset } }, 400);
+  }
+  for (const bad of [
+    {},
+    { media: "video", text: "video" },
+    { media: "article", text: "\ufeff   \t" },
+    { media: "literature", text: "x".repeat(100001) },
+    { media: "article", text: "first", title: "a".repeat(256) },
+  ]) {
+    await appendObject(bad, {}, 400);
+  }
+  const emptyDraft = { ...source, title: "", review: { id: "old" } };
+  for (const body of [
+    undefined,
+    null,
+    [],
+    {},
+    [
+      {
+        type: "paragraph",
+        level: -2,
+        text: "a".repeat(20205),
+        title: "b".repeat(301),
+        author: "F".repeat(220),
+        quote: "q".repeat(4010),
+        url: "/".repeat(2049),
+        caption: "x".repeat(2070),
+        mimeType: "a".repeat(256),
+        label: "c".repeat(400),
+      },
+    ],
+  ]) {
+    await appendObject(
+      { media: "literature", text: "Draft", body },
+      { row: emptyDraft },
+    );
+  }
+  const objectTargets = {
+    work: {
+      asset: targetWork({ revision: 7, title: "Tree.png", kind: "image" }),
+    },
+    collection: { book: targetVolume({ revision: 0, title: "Archive" }) },
+  };
+  const fromProfile = { row: emptyDraft, targets: objectTargets };
+  const attached = await appendObject({ work: unit }, fromProfile);
+  await appendObject({ work: unit }, { receipt: attached, row: null });
+  await appendObject({ work: { ...unit, revision: 4 } }, fromProfile, 409);
+  await appendObject({ work: { ...unit, revision: -1 } }, fromProfile, 400);
+  await appendObject({ work: collection }, fromProfile, 400);
+  for (const patch of [
+    { deletedAt: now },
+    { archivedAt: now },
+    { status: "deleted" },
+    { creatorId: "other" },
+    { tenantId: "else" },
+    { managementState: "archived" },
+  ]) {
+    await appendObject(
+      { work: unit },
+      { targets: { work: { asset: targetWork(patch) } } },
+      404,
+    );
+  }
+  await appendObject({ collection }, fromProfile);
+  await appendObject(
+    { collection },
+    { ...fromProfile, row: { ...source, entry: { intent: "work" } } },
+  );
+  await appendObject(
+    { collection },
+    {
+      ...fromProfile,
+      row: { ...source, hierarchy: { children: [collection], state: "draft" } },
+    },
+    400,
+  );
+  await appendObject({ collection }, { manager: false }, 403);
+  await appendObject({ collection: unit }, {}, 400);
+  await appendObject({ collection }, { row: workRefresh }, 400);
+  await appendObject(
+    { work: unit },
+    { row: { ...source, state: "cancelled" } },
+    409,
+  );
+  await appendObject({ work: unit }, { row: null }, 404);
+  const originalFile = {
+    fileId: "source",
+    creatorId,
+    uploadState: "ready",
+    sourceKind: "image",
+    originalFilename: "Spring.light.png",
+    sizeBytes: 4,
+  };
+  const selectFile = {
+    sourceFileId: "source",
+    checksum: "user-supplied",
+    work: unit,
+  };
+  const attachFile = { row: emptyDraft, file: originalFile };
+  const uploaded = await appendObject(selectFile, attachFile);
+  await appendObject(selectFile, { ...attachFile, receipt: uploaded });
+  for (const sourceKind of ["audio", "video", "document", "other"]) {
+    await appendObject(
+      { ...selectFile, title: "Original.pdf" },
+      {
+        ...attachFile,
+        file: { ...originalFile, sourceKind, originalFilename: "" },
+      },
+    );
+  }
+  const stagedObject = {
+    ...uploaded.result.objects[0],
+    id: "pending",
+    state: "pending",
+    role: "preview",
+    provenance: "uploaded_prepared",
+    targets: ["work-id"],
+  };
+  delete stagedObject.checksum;
+  const completeInput = {
+    ...attachFile,
+    body: {
+      ...standard,
+      operationId: "done",
+      checksum: "ignored",
+      sourceFileId: "other",
+    },
+    row: { ...source, objects: [stagedObject] },
+    objectId: "pending",
+  };
+  const completed = await edit("complete", completeInput);
+  await edit("complete", {
+    ...completeInput,
+    row: completed.result,
+    receipt: completed,
+  });
+  await edit("complete", { ...completeInput, objectId: "else" }, 409);
+  await edit("complete", { ...completeInput, row: null }, 404);
+  for (const file of [
+    undefined,
+    { ...originalFile, restricted: true },
+    { ...originalFile, creatorId: "else" },
+    { ...originalFile, uploadState: "pending" },
+  ]) {
+    await appendObject(selectFile, { ...attachFile, file }, 400);
+    await edit("complete", { ...completeInput, file }, 409);
+  }
+  const alteredFile = { ...originalFile, originalFilename: "different.png" };
+  await appendObject(selectFile, { ...attachFile, current: alteredFile }, 409);
+  await edit("complete", { ...completeInput, current: alteredFile }, 409);
+  await edit("object", {
+    row: attached.result,
+    body: {
+      expectedRevision: attached.result.revision,
+      operationId: "second",
+      object: { media: "article", text: "Next" },
+    },
+  });
+}
+const beforeIntake = cases.length;
+await compareObjectIntake();
+console.log(
+  "Compared",
+  cases.length - beforeIntake,
+  "object intake commands, receipts and persisted drafts.",
 );
 
 const output = execFileSync(

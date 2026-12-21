@@ -89,17 +89,7 @@ impl<'a> Begin<'a> {
         let Some(target) = self.entry.get("target") else {
             return Ok(None);
         };
-        if target["revision"]
-            .as_f64()
-            .is_none_or(|n| n.fract() != 0.0 || !(0.0..=MAX_REVISION as f64).contains(&n))
-            || target.as_object().is_none_or(|m| {
-                m.keys()
-                    .any(|k| !matches!(k.as_str(), "id" | "kind" | "revision"))
-            })
-        {
-            return Err(invalid("Choose a valid content target."));
-        }
-        references::target(target, can_manage).map(Some)
+        references::requested_target(target, can_manage).map(Some)
     }
 
     fn prior(&self, scope: Scope<'_>, previous: &'a [Value]) -> Result<Option<&'a Value>> {
