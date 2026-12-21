@@ -8,6 +8,7 @@ import {
   inferContentArrangement,
   suggestContentPairs,
 } from "@ubeeq/core";
+import { prepareSourceFileIntake } from "@ubeeq/runtime/retained-preparation-host";
 import { ContentWorkflowService } from "@ubeeq/runtime/content-preparations";
 
 const cases = [],
@@ -426,6 +427,7 @@ async function edit(action, opts = {}, status = 200) {
     file,
     current,
     objectId,
+    local = true,
     assets = {},
     checksum = "9".repeat(64),
   } = opts;
@@ -433,7 +435,15 @@ async function edit(action, opts = {}, status = 200) {
   const intake = action === "object" || action === "complete";
   const presetEdit = action === "capture" || action === "revise";
   const command = {
-    command: intake ? "object" : presetEdit ? "preset-edit" : "edit",
+    command:
+      action === "stage"
+        ? "stage"
+        : intake
+          ? "object"
+          : presetEdit
+            ? "preset-edit"
+            : "edit",
+    ...(action === "stage" ? { local, current } : {}),
     ...(intake ? { file, current, checksum, objectId, assets } : {}),
     ...(presetEdit
       ? {
@@ -545,63 +555,105 @@ async function edit(action, opts = {}, status = 200) {
     },
     () => now,
   );
+  // Exercise the real intake primitive. Fix only its host-generated
+  // timestamp, keeping all normalized metadata and conditional file writes.
+  const prepare = async (fileId) => {
+    assert.equal(action, "stage");
+    assert.equal(receipt, undefined);
+    return prepareSourceFileIntake(
+      {
+        getWork: async (t, k) => lookup(t, "work", k)?.profile,
+        commitSourceFile: async ({ file, expected, audit }) => {
+          assert.equal(expected, null);
+          assert.equal(file.fileId, fileId);
+          assert.equal(audit.action, "source_file.upload.prepared");
+          assert.equal(audit.detail.fileId, fileId);
+          assert.equal(writes.file, undefined);
+          writes.file = structuredClone(file);
+        },
+      },
+      {
+        tenantId,
+        localMediaDirectory: local ? "fixture" : undefined,
+        externalContentMaxBytes: 1024,
+        privateOriginalsBucket: "isolated",
+      },
+      { ...body.upload, creatorId, fileId },
+      { actorUserId: "editor", isAdmin: false },
+      async () => assert.equal(local, false),
+      {
+        originalCreatorPrefix: (id, privateStorage) =>
+          (privateStorage ? "private-originals/" : "") + id + "/originals/",
+        file: (original) => ({ ...original, createdAt: now, updatedAt: now }),
+      },
+    );
+  };
   let expected;
   try {
     const value =
-      action === "object"
-        ? await service.addObject(
+      action === "stage"
+        ? await service.stageUpload(
             creatorId,
             id,
             body.expectedRevision,
             body.operationId,
-            body.object,
+            body.upload,
+            prepare,
           )
-        : action === "complete"
-          ? await service.completeUpload(
+        : action === "object"
+          ? await service.addObject(
               creatorId,
               id,
-              objectId,
               body.expectedRevision,
               body.operationId,
+              body.object,
             )
-          : action === "capture"
-            ? await service.capturePreset(
+          : action === "complete"
+            ? await service.completeUpload(
                 creatorId,
                 id,
+                objectId,
                 body.expectedRevision,
                 body.operationId,
-                body.preset,
               )
-            : action === "revise"
-              ? await service.revisePreset(
+            : action === "capture"
+              ? await service.capturePreset(
                   creatorId,
                   id,
                   body.expectedRevision,
                   body.operationId,
-                  body.patch,
+                  body.preset,
                 )
-              : action === "cancel"
-                ? await service.cancel(
+              : action === "revise"
+                ? await service.revisePreset(
                     creatorId,
                     id,
                     body.expectedRevision,
                     body.operationId,
+                    body.patch,
                   )
-                : action === "refresh"
-                  ? await service.refreshReferences(
+                : action === "cancel"
+                  ? await service.cancel(
                       creatorId,
                       id,
                       body.expectedRevision,
                       body.operationId,
                     )
-                  : await service.applyPreset(
-                      creatorId,
-                      id,
-                      body.expectedRevision,
-                      body.operationId,
-                      body.presetId,
-                      body.expectedPresetRevision,
-                    );
+                  : action === "refresh"
+                    ? await service.refreshReferences(
+                        creatorId,
+                        id,
+                        body.expectedRevision,
+                        body.operationId,
+                      )
+                    : await service.applyPreset(
+                        creatorId,
+                        id,
+                        body.expectedRevision,
+                        body.operationId,
+                        body.presetId,
+                        body.expectedPresetRevision,
+                      );
     if (action === "capture") command.presetId = value.id;
     expected = { body: value, status: 200, ...writes };
     if (receipt) {
@@ -609,7 +661,7 @@ async function edit(action, opts = {}, status = 200) {
     } else {
       assert.deepEqual(
         presetEdit ? writes.versions.at(-1) : writes.draft,
-        value,
+        action === "stage" ? value.draft : value,
       );
       assert.deepEqual(writes.receipt.result, value);
     }
@@ -1757,6 +1809,82 @@ console.log(
   "object intake commands, receipts and persisted drafts.",
 );
 
+async function compareStagedUploads() {
+  const before = cases.length;
+  const row = { ...source, title: "", review: { id: "prior" } };
+  const file = {
+    originalFilename: "  My.file.PNG ",
+    sizeBytes: 1024,
+    mimeType: " image/png ",
+    checksumSha256: "f".repeat(64),
+    creatorId: "untrusted",
+    fileId: "untrusted",
+    storageKey: "untrusted",
+  };
+  const stage = (upload, options = {}, status = 200) =>
+    edit("stage", { row, body: { ...standard, upload }, ...options }, status);
+  const receipt = await stage(file);
+  assert.equal(receipt.result.draft.title, "My.file");
+  assert.equal(receipt.result.file.originalFilename, "My.file.PNG");
+  assert.equal(receipt.result.file.creatorId, creatorId);
+  assert.match(receipt.result.file.fileId, /^[0-9a-f]{40}$/);
+  await stage(file, { receipt, row: null, current: receipt.result.file });
+  await stage(
+    { ...file, originalFilename: "other" },
+    { receipt, current: receipt.result.file },
+    409,
+  );
+  for (const mimeType of [
+    "application/pdf",
+    "text/plain",
+    "audio/mpeg",
+    "video/webm",
+    "application/zip",
+    undefined,
+    "IMAGE/PNG",
+  ]) {
+    await stage({ ...file, mimeType, checksumSha256: undefined });
+  }
+  await stage({ ...file, sizeBytes: 5 * 1024 ** 3 }, { local: false });
+  await stage({ ...file, sizeBytes: 5 * 1024 ** 3 + 1 }, { local: false }, 400);
+  for (const bad of [
+    { sizeBytes: 1.5 },
+    { sizeBytes: 1025 },
+    { sizeBytes: 0 },
+    { sizeBytes: "10" },
+    { mimeType: "image" },
+    { mimeType: "image/png; charset=UTF-8" },
+    { originalFilename: "a\nb" },
+    { originalFilename: "a".repeat(256) },
+    { originalFilename: " \ufeff" },
+    { checksumSha256: null },
+    { checksumSha256: "A".repeat(64) },
+  ]) {
+    await stage({ ...file, ...bad }, {}, 400);
+  }
+  await stage(file, { row: null }, 404);
+  await stage(file, { row: { ...row, state: "completed" } }, 409);
+  await stage(file, {
+    row: { ...row, entry: { intent: "preview", target: unit } },
+  });
+  await stage(file, { row: { ...row, entry: { intent: "preview" } } });
+  const linked = { ...file, publishingWorkId: "asset" };
+  await stage(linked, { targets });
+  for (const profile of [
+    null,
+    { ...targetWork().profile, deletedAt: now },
+    { ...targetWork().profile, archivedAt: now },
+    { ...targetWork().profile, creatorId: "someone" },
+  ]) {
+    await stage(linked, { targets: { work: { asset: { profile } } } }, 400);
+  }
+  console.log(
+    "Compared",
+    cases.length - before,
+    "staged uploads, normalized files, drafts and receipts.",
+  );
+}
+await compareStagedUploads();
 const output = execFileSync(
   "cargo",
   [
