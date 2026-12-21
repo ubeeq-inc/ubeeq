@@ -105,6 +105,32 @@ previous row revisions in that transaction. A collision requires a
 fresh read. Return only the response projection after a successful
 commit or verified replay. The draft and published Works are unchanged.
 
+## Start a preparation
+
+Use `commands::begin::Begin::parse` with the authenticated actor and the
+request body. Recheck Creator access and call `target` with current collection
+management permission before resolving a Work or collection. Supply a scoped
+receipt to `plan` first if one exists. An exact replay returns the original
+draft without rereading the subject or writing again. A lost management role
+blocks collection replay.
+
+For a fresh start, supply a host-generated draft ID, UTC time, defaults and
+the current subject in `Start`. Include the complete authorized set of
+previous drafts for that subject, in stable storage order. Preserve the latest
+completed preparation's settings, preset and previews, dropping its release
+time. Resolve direct collection order separately from effective membership.
+The host supplies scoped, ordered Work assets with their attachments.
+
+Atomically insert the draft and operation receipt. Condition the transaction
+on current access, the source records and the observed catalogue generations,
+including absence and membership reads. On a conflict reload the receipt
+before retrying. Return the projected response only after commit.
+
+Reject unexpected entry or target fields, malformed media descriptions and
+drafts over 180,000 encoded bytes before saving. Media substitutions accept
+only supported announcement variables. Validation errors omit the original
+expression. Empty managed selections remain valid for work in progress.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.

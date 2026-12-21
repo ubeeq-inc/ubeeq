@@ -41,7 +41,7 @@ fn unavailable(message: &'static str) -> Error {
         message,
     }
 }
-fn target(row: &Value, can_manage: bool) -> Result<Unit> {
+pub(super) fn target(row: &Value, can_manage: bool) -> Result<Unit> {
     let id = row["id"]
         .as_str()
         .filter(|id| valid_id(id))
@@ -168,37 +168,34 @@ impl Command<'_> {
     }
 }
 
-impl Snapshot {
-    fn revision(&self, scope: Scope<'_>, unit: &Unit) -> Result<u64> {
-        let row = &self.profile;
-        let (field, id) = match unit {
-            Unit::Collection(id) => ("collectionId", id),
-            Unit::Work(id) => ("workId", id),
-        };
-        if row[field] != id.as_str() {
-            return Err(damaged());
-        }
-        let revision = match row.get("revision") {
-            None | Some(Value::Null) => 0,
-            Some(n) => n
-                .as_u64()
-                .filter(|v| *v <= MAX_REVISION)
-                .ok_or_else(invalid_target)?,
-        };
-        if row["creatorId"] != scope.creator
-            || row["tenantId"] != scope.tenant
-            || matches!(row["status"].as_str(), Some("archived" | "deleted"))
-            || ["deletedAt", "archivedAt"]
-                .iter()
-                .any(|key| !row[key].is_null() && row[key] != "")
-            || row["managementState"] == "archived"
-        {
-            return Err(unavailable(
-                "Choose available content owned by this Creator Identity.",
-            ));
-        }
-        Ok(revision)
+pub(super) fn profile_revision(row: &Value, scope: Scope<'_>, unit: &Unit) -> Result<u64> {
+    let (field, id) = match unit {
+        Unit::Collection(id) => ("collectionId", id),
+        Unit::Work(id) => ("workId", id),
+    };
+    if row[field] != id.as_str() {
+        return Err(damaged());
     }
+    let revision = match row.get("revision") {
+        None | Some(Value::Null) => 0,
+        Some(n) => n
+            .as_u64()
+            .filter(|v| *v <= MAX_REVISION)
+            .ok_or_else(invalid_target)?,
+    };
+    if row["creatorId"] != scope.creator
+        || row["tenantId"] != scope.tenant
+        || matches!(row["status"].as_str(), Some("archived" | "deleted"))
+        || ["deletedAt", "archivedAt"]
+            .iter()
+            .any(|key| !row[key].is_null() && row[key] != "")
+        || row["managementState"] == "archived"
+    {
+        return Err(unavailable(
+            "Choose available content owned by this Creator Identity.",
+        ));
+    }
+    Ok(revision)
 }
 
 impl References {
@@ -211,7 +208,7 @@ impl References {
                 .ok_or_else(damaged)?
                 .as_ref()
                 .ok_or_else(|| unavailable("A referenced content unit is unavailable."))?;
-            reference["revision"] = snapshot.revision(scope, &unit)?.into();
+            reference["revision"] = profile_revision(&snapshot.profile, scope, &unit)?.into();
             if need == Dependency::RevisionAndOrder {
                 order = Some(snapshot.ordered_ids.as_deref().ok_or_else(damaged)?);
             }

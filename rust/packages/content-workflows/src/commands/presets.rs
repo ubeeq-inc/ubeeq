@@ -151,7 +151,9 @@ impl<'a> PresetCommand<'a> {
             return Err(damaged());
         }
         let response = preset(row)?;
-        if response["settings"] != row["settings"] || setup::reusable(&response)? != response {
+        if response["settings"] != row["settings"]
+            || setup::reusable(&response).map_err(|_| damaged())? != response
+        {
             return Err(damaged());
         }
         Ok(PresetPlan {

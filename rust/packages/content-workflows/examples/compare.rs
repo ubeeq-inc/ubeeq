@@ -113,10 +113,75 @@ fn edit(s: Scope<'_>, input: &Value) -> Value {
     }
 }
 
+fn begin(s: Scope<'_>, input: &Value) -> Value {
+    use ubeeq_content_workflows::commands::begin::{Begin, Collection, Start, Subject, Work};
+    let result = Begin::parse(input["actor"].as_str().unwrap(), &input["body"]).and_then(|cmd| {
+        let receipt = input.get("receipt");
+        let manager = input["manager"].as_bool().unwrap();
+        if receipt.is_some() {
+            return cmd.plan(s, manager, receipt, None);
+        }
+        let order: Vec<String> = input["order"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_owned())
+            .collect();
+        let profile = &input["profile"];
+        let subject = cmd.target(manager)?.map(|unit| {
+            if profile.is_null() {
+                return Subject::Missing;
+            }
+            match unit {
+                Unit::Work(_) => Subject::Work(Work {
+                    profile,
+                    assets: input["assets"].as_array().unwrap(),
+                    discovery_opted_in: input["discovery"] == true,
+                }),
+                Unit::Collection(_) => Subject::Collection(Collection {
+                    profile,
+                    ordered_ids: &order,
+                    members: input["members"].as_array().unwrap(),
+                    catalogue: input["catalogue"].as_array().unwrap(),
+                    initial: input["initial"].as_str(),
+                }),
+            }
+        });
+        cmd.plan(
+            s,
+            manager,
+            None,
+            Some(Start {
+                draft_id: input["draftId"].as_str().unwrap(),
+                now: input["now"].as_str().unwrap(),
+                default_settings: &input["settings"],
+                previous: input["previous"].as_array().unwrap(),
+                creator_initial: input["creatorInitial"].as_str(),
+                subject,
+            }),
+        )
+    });
+    match result {
+        Ok(plan) => {
+            let mut result = json!({"status":200,"body":plan.response});
+            if let Some(update) = plan.update {
+                result["draft"] = update.draft;
+                result["receipt"] = update.receipt;
+            }
+            result
+        }
+        Err(e) => json!({"status":e.status,"body":{"code":e.code,"message":e.message}}),
+    }
+}
+
 fn main() {
     let s = Scope::new("tenant", "author").unwrap();
     for line in io::stdin().lock().lines() {
         let input: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        if input["command"] == "begin" {
+            println!("{}", begin(s, &input));
+            continue;
+        }
         if input["command"] == "edit" || input["command"] == "preset-edit" {
             println!("{}", edit(s, &input));
             continue;
