@@ -106,6 +106,47 @@ fn distinct(a: &Value) -> bool {
             == ids.len()
     })
 }
+// A reusable draft may leave the media list empty, but every selection
+// needs a text alternative. Never interpolate or echo arbitrary expressions.
+fn description(selection: &Value) -> Result<()> {
+    let check = |v: &Value| -> Result<()> {
+        let mut text = v
+            .as_str()
+            .ok_or_else(|| invalid("Use text for the media description."))?;
+        let syntax = || invalid("Use fixed {{variable.name}} substitutions without expressions.");
+        while let Some((prefix, rest)) = text.split_once("{{") {
+            let (name, tail) = rest.split_once("}}").ok_or_else(syntax)?;
+            if prefix.contains("}}")
+                || !matches!(
+                    name,
+                    "collection.title"
+                        | "collection.description"
+                        | "creator.name"
+                        | "release.kind"
+                        | "release.newWorkCount"
+                        | "release.totalPublishedWorkCount"
+                        | "release.publishedAt"
+                        | "primaryLink.url"
+                        | "primaryLink.label"
+                        | "series.name"
+                        | "release.label"
+                )
+            {
+                return Err(syntax());
+            }
+            text = tail;
+        }
+        if text.contains("}}") {
+            return Err(syntax());
+        }
+        Ok(())
+    };
+    check(&selection["altText"])?;
+    if let Some(caption) = selection.get("caption") {
+        check(caption)?
+    }
+    Ok(())
+}
 fn media(m: &Value) -> Result<()> {
     if !choice(&m["mode"], "cover none managed_previews") {
         return Err(invalid("Select a cover, managed previews, or no media."));
@@ -125,6 +166,19 @@ fn media(m: &Value) -> Result<()> {
                 "Select a bounded set of distinct managed preview assets.",
             ));
         }
+        for asset in assets {
+            if asset["assetId"].as_str().is_none_or(|id| {
+                id.is_empty()
+                    || id.trim() != id
+                    || id.encode_utf16().count() > 1000
+                    || id.bytes().any(|c| c.is_ascii_control())
+            }) {
+                return Err(invalid("A bounded, nonempty identity is required."));
+            }
+            description(asset)?;
+        }
+    } else if m["mode"] == "cover" {
+        description(m)?
     }
     Ok(())
 }

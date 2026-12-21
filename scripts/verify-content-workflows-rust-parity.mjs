@@ -1181,6 +1181,325 @@ console.log(
   cases.length - beforePresets,
   "preset commands, versions and receipts.",
 );
+const beforeBegin = cases.length;
+async function start(entry, options = {}, status = 200) {
+  const input = {
+    command: "begin",
+    actor: "editor",
+    now,
+    manager: true,
+    settings: defaultContentPreparation(),
+    draftId: "unused",
+    order: [],
+    members: [],
+    assets: [],
+    catalogue: [],
+    previous: [],
+    body: { operationId: "start_1", entry },
+    ...options,
+  };
+  const {
+    body,
+    actor,
+    profile,
+    previous,
+    receipt,
+    order,
+    assets,
+    catalogue,
+    members,
+    settings,
+    creatorInitial,
+    initial,
+    manager,
+    discovery,
+  } = input;
+  const draftKey = "content-workflow:tenant:author:draft";
+  const receiptKey = "content-workflow:tenant:author:receipt";
+  const writes = {};
+  const storage = {
+    ...atomic,
+    get: async (k, id) => {
+      if (k === receiptKey) {
+        assert.equal(id, body.operationId);
+        return receipt;
+      }
+      assert.equal(k, draftKey);
+      return structuredClone(previous.find((d) => d.id === id));
+    },
+    list: async (k) => {
+      assert.equal(k, draftKey);
+      return structuredClone(previous);
+    },
+    put: async (k, id, value) => {
+      if (k === draftKey) {
+        assert.equal(id, value.id);
+        assert.match(id, /^[a-f0-9-]{36}$/);
+        assert.equal(writes.draft, undefined);
+        writes.draft = structuredClone(value);
+        input.draftId = id;
+      } else {
+        assert.equal(k, receiptKey);
+        assert.equal(id, body.operationId);
+        assert.deepEqual(writes.draft, value.result);
+        assert.equal(writes.receipt, undefined);
+        writes.receipt = structuredClone(value);
+      }
+    },
+  };
+  const matched = (tenant, id) => {
+    assert.equal(tenant, tenantId);
+    assert.equal(id, entry.target.id);
+    return profile;
+  };
+  const service = new ContentWorkflowService(
+    {
+      publicationAtomic: storage,
+      getCreatorById: async (id) => ({ creatorId: id, status: "active" }),
+      getWork: async (t, id) => {
+        if (entry.target.kind === "work") return matched(t, id);
+        assert.equal(t, tenantId);
+        return members.find((w) => w.workId === id);
+      },
+      getCreatorCollection: async (...args) => matched(...args),
+      listCollectionWorks: async (...args) => {
+        matched(...args);
+        return order.map((workId) => ({ workId }));
+      },
+      listCanonicalAssetsByWork: async (...args) => {
+        matched(...args);
+        return assets;
+      },
+      getWorkDiscoveryParticipation: async (...args) => {
+        matched(...args);
+        return discovery === undefined
+          ? undefined
+          : { state: discovery ? "opted_in" : "opted_out" };
+      },
+      listCreatorCollections: async (t, c) => {
+        assert.deepEqual([t, c], [tenantId, creatorId]);
+        return catalogue;
+      },
+      getAnnouncementOrchestration: async (scope, kind, id) => {
+        assert.deepEqual(scope, { tenantId, creatorId });
+        assert.equal(kind, "preferences");
+        if (id === "creator")
+          return creatorInitial
+            ? {
+                value: { settings: { initial: { behaviour: creatorInitial } } },
+              }
+            : null;
+        assert.equal(id, "collection:" + entry.target.id);
+        return initial
+          ? { value: { patch: { initial: { behaviour: initial } } } }
+          : null;
+      },
+    },
+    { tenantId },
+    {
+      ...host,
+      canManageCollections: (id) => id === creatorId && manager,
+      defaultSettings: () => structuredClone(settings),
+      resolvedCollectionMembers: async (t, collection) => {
+        assert.equal(t, tenantId);
+        assert.deepEqual(collection, profile);
+        return members.map((w) => ({ workId: w.workId }));
+      },
+    },
+    () => now,
+  );
+  let result;
+  try {
+    const draft = await service.begin(
+      creatorId,
+      actor,
+      body.operationId,
+      body.entry,
+    );
+    if (receipt) assert.deepEqual(writes, {});
+    else {
+      assert.deepEqual(writes.draft, draft);
+      assert.deepEqual(writes.receipt.result, draft);
+    }
+    result = { status: 200, body: draft, ...writes };
+  } catch (e) {
+    assert.ok(e.code && e.code !== "ERR_ASSERTION", e.stack);
+    assert.deepEqual(writes, {});
+    result = {
+      status: e.status ?? (e.code === "revision_conflict" ? 409 : 400),
+      body: { code: e.code, message: e.message },
+    };
+  }
+  assert.equal(
+    result.status,
+    status,
+    [cases.length, entry?.intent, result.body.message].join(" "),
+  );
+  add(input, result);
+  return writes.receipt;
+}
+for (const intent of ["new", "work", "collection"]) {
+  const entry = { intent, returnPath: "/studio/content?from=reader" };
+  const receipt = await start(entry);
+  assert.equal(receipt.result.arrangementConfirmed, intent !== "new");
+  await start(entry, { receipt });
+  await start(entry, { receipt, actor: "another" }, 409);
+}
+for (const entry of [
+  null,
+  {},
+  { intent: "story" },
+  { intent: "add" },
+  { intent: "announce" },
+  { intent: "preview" },
+  { intent: "new", returnPath: "//outside" },
+  { intent: "work", returnPath: "/studio/bad\\path" },
+  { intent: "new", returnPath: "/studio/" + "🚀".repeat(997) },
+])
+  await start(entry, {}, 400);
+await start({ intent: "new", returnPath: "/studio/" + "🚀".repeat(996) });
+await start(
+  { intent: "new" },
+  { body: { entry: { intent: "new" }, operationId: "bad/key" } },
+  400,
+);
+await start({ intent: "collection" }, { manager: false }, 403);
+for (const patch of [
+  { revision: -1 },
+  { revision: 1.5 },
+  { revision: undefined },
+  { kind: "file" },
+  { id: "bad/id" },
+]) {
+  await start({ intent: "work", target: { ...unit, ...patch } }, {}, 400);
+}
+const workStart = { intent: "add", target: unit };
+const baseWork = {
+  tenantId,
+  creatorId,
+  workId: unit.id,
+  revision: unit.revision,
+  primaryAssetId: "b",
+  title: "River",
+};
+const workInput = {
+  profile: baseWork,
+  manager: false,
+  assets: [
+    { assetId: "b", attachment: { caption: "First", altText: "A bridge" } },
+    { assetId: "a", attachment: {} },
+  ],
+};
+for (const patch of [
+  { creatorId: "somebody" },
+  { tenantId: "elsewhere" },
+  { status: "deleted" },
+  { status: "archived" },
+  { deletedAt: now },
+  { archivedAt: now },
+  { managementState: "archived" },
+]) {
+  await start(workStart, { profile: { ...baseWork, ...patch } }, 404);
+}
+await start(workStart, {}, 404);
+await start(workStart, { profile: { ...baseWork, revision: 8 } }, 409);
+const started = await start(workStart, workInput);
+assert.deepEqual(started.result.changes.orderedIds, ["b", "a"]);
+assert.equal(started.result.changes.componentMetadata.a.altText, "");
+await start(workStart, { receipt: started });
+await start({ ...workStart, intent: "preview" }, { receipt: started }, 409);
+const last = { ...timed, id: "last", updatedAt: "2026-02-20T12:00:00.000Z" };
+const others = [
+  { ...timed, id: "unfinished", state: "draft", updatedAt: now },
+  { ...timed, id: "unrelated", units: [collection], updatedAt: now },
+  { ...timed, id: "old", settings: source.settings },
+  last,
+  { ...last, id: "tie", settings: source.settings },
+];
+for (const intent of ["new", "work", "preview", "announce"]) {
+  const captured = await start(
+    { intent, target: unit },
+    { ...workInput, discovery: true, creatorInitial: "off", previous: others },
+  );
+  const row = captured.result;
+  assert.equal(row.settings.discovery, true);
+  assert.equal(row.settings.announce.mode, "off");
+  assert.equal(row.settings.releaseTime, undefined);
+  assert.deepEqual(row.previews, timed.previews);
+  assert.deepEqual(row.preset, timed.preset);
+  if (intent === "preview") assert.equal(row.settings.preview, "uploaded");
+}
+await start(workStart, {
+  ...workInput,
+  discovery: false,
+  settings: { ...settings, discovery: true },
+});
+const bookEntry = { intent: "announce", target: collection };
+const bookStart = {
+  profile: {
+    tenantId,
+    creatorId,
+    collectionId: collection.id,
+    title: "Series",
+    type: "series",
+  },
+  order: ["two", "one"],
+  members: ["one", "two", "from-child"].map((workId, i) => ({
+    tenantId,
+    creatorId,
+    workId,
+    revision: i + 1,
+  })),
+  catalogue: [
+    { tenantId, creatorId, collectionId: "other", volumeIds: ["elsewhere"] },
+    { tenantId, creatorId, collectionId: "beta", volumeIds: ["book"] },
+    {
+      tenantId,
+      creatorId,
+      collectionId: "alpha",
+      revision: 16,
+      volumeIds: ["other", "book"],
+    },
+  ],
+  settings,
+};
+await start(bookEntry, { manager: false }, 403);
+await start(bookEntry, {}, 404);
+await start(
+  bookEntry,
+  { ...bookStart, profile: { ...bookStart.profile, revision: 1 } },
+  409,
+);
+const volumeStart = await start(bookEntry, {
+  ...bookStart,
+  creatorInitial: "off",
+  initial: "draft",
+});
+assert.deepEqual(
+  volumeStart.result.units.map((u) => u.id),
+  ["book", "one", "two", "from-child"],
+);
+assert.deepEqual(volumeStart.result.changes.orderedIds, bookStart.order);
+assert.deepEqual(
+  volumeStart.result.hierarchy.children.map((c) => c.id),
+  ["beta", "alpha"],
+);
+assert.equal(volumeStart.result.settings.announce.mode, "after_publication");
+await start(bookEntry, { receipt: volumeStart });
+for (const prefs of [
+  { initial: "off" },
+  { creatorInitial: "off" },
+  { initial: "off", creatorInitial: "automatic" },
+]) {
+  const next = await start(bookEntry, { ...bookStart, ...prefs });
+  assert.equal(next.result.settings.announce.mode, "off");
+}
+console.log(
+  "Compared",
+  cases.length - beforeBegin,
+  "workflow starts, receipts and persisted drafts.",
+);
+
 const output = execFileSync(
   "cargo",
   [
