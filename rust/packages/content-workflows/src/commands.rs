@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use ubeeq_runtime_contracts::identity::{encoded_len, fingerprint};
 mod apply;
 pub mod begin;
+pub mod objects;
 pub mod presets;
 mod references;
 pub use references::{Dependency, References, Snapshot, Unit};
@@ -78,10 +79,7 @@ enum Intent {
 #[derive(Debug)]
 pub struct Command<'a> {
     action: Intent,
-    id: &'a str,
-    operation: &'a str,
-    digest: String,
-    expected: Option<u64>,
+    edit: Edit<'a>,
     preset: Option<&'a Value>,
     reviewed: Option<u64>,
 }
@@ -164,13 +162,6 @@ impl<'a> Command<'a> {
         input: &'a Value,
         reviewed: Option<u64>,
     ) -> Result<Self> {
-        let operation = input["operationId"]
-            .as_str()
-            .filter(|op| valid_id(op))
-            .ok_or_else(|| invalid("Use a stable operation identity."))?;
-        if !valid_id(id) {
-            return Err(missing());
-        }
         let label = match action {
             Intent::Cancel => "cancel",
             Intent::ApplyPreset => "apply-preset",
@@ -189,61 +180,36 @@ impl<'a> Command<'a> {
         }
         Ok(Self {
             action,
-            id,
-            operation,
-            digest: fingerprint(&identity),
-            expected: revision(&input["expectedRevision"]),
+            edit: Edit::parse(id, input, identity)?,
             preset: input.get("presetId"),
             reviewed,
         })
     }
     pub fn operation_id(&self) -> &str {
-        self.operation
+        self.edit.operation
     }
     pub fn workflow_id(&self) -> &str {
-        self.id
+        self.edit.id
     }
 
     fn replay(&self, scope: Scope<'_>, receipt: &Value) -> Result<Plan> {
-        if receipt["digest"] != self.digest {
-            return Err(conflict(
-                "This operation identity was used with different content.",
-            ));
-        }
-        let result = &receipt["result"];
-        let correct_state = match self.action {
-            Intent::Cancel => result["state"] == "cancelled",
-            Intent::RefreshReferences => references::complete(result),
-            Intent::ApplyPreset => {
-                result["state"] == "draft"
-                    && result["preset"]["id"].is_string()
-                    && self
-                        .reviewed
-                        .is_none_or(|rev| result["preset"]["revision"] == rev)
-                    && self
-                        .preset
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .is_none_or(|id| result["preset"]["id"] == id)
-            }
-        };
-        if !correct_state
-            || !scope.owns_draft(result)
-            || result["id"] != self.id
-            || result["revision"] != self.expected.ok_or_else(damaged)? + 1
-            || result["operationIds"]
-                .as_array()
-                .and_then(|ids| ids.last())
-                .is_none_or(|op| op != self.operation)
-            || result.get("review").is_some()
-            || !receipt["createdAt"].is_string()
-        {
-            return Err(damaged());
-        }
-        Ok(Plan {
-            response: draft(result)?,
-            update: None,
-        })
+        self.edit
+            .replay(scope, receipt, |result| match self.action {
+                Intent::Cancel => result["state"] == "cancelled",
+                Intent::RefreshReferences => references::complete(result),
+                Intent::ApplyPreset => {
+                    result["state"] == "draft"
+                        && result["preset"]["id"].is_string()
+                        && self
+                            .reviewed
+                            .is_none_or(|rev| result["preset"]["revision"] == rev)
+                        && self
+                            .preset
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .is_none_or(|id| result["preset"]["id"] == id)
+                }
+            })
     }
 
     /// The host supplies its UTC timestamp and a consistent snapshot.
@@ -257,22 +223,7 @@ impl<'a> Command<'a> {
     }
 
     fn editable(&self, scope: Scope<'_>, original: Option<&Value>) -> Result<u64> {
-        let original = original
-            .filter(|row| scope.owns_draft(row) && row["id"] == self.id)
-            .ok_or_else(missing)?;
-        let rev = original["revision"]
-            .as_u64()
-            .filter(|rev| (1..MAX_REVISION).contains(rev))
-            .ok_or_else(damaged)?;
-        if self.expected != Some(rev) || original["state"] != "draft" {
-            return Err(conflict(
-                "This preparation changed. Reload its current draft before saving.",
-            ));
-        }
-        if original["schemaVersion"] != 1 {
-            return Err(damaged());
-        }
-        Ok(rev)
+        self.edit.editable(scope, original)
     }
 
     fn edit(
@@ -294,6 +245,87 @@ impl<'a> Command<'a> {
             Intent::Cancel => row["state"] = json!("cancelled"),
             Intent::ApplyPreset => self.apply(scope, &mut row, &state)?,
             Intent::RefreshReferences => references.ok_or_else(damaged)?.apply(scope, &mut row)?,
+        }
+        self.edit.save(row, now, rev)
+    }
+}
+
+#[derive(Debug)]
+struct Edit<'a> {
+    id: &'a str,
+    operation: &'a str,
+    digest: String,
+    expected: Option<u64>,
+}
+impl<'a> Edit<'a> {
+    fn parse(id: &'a str, input: &'a Value, identity: Value) -> Result<Self> {
+        let operation = input["operationId"]
+            .as_str()
+            .filter(|op| valid_id(op))
+            .ok_or_else(|| invalid("Use a stable operation identity."))?;
+        if !valid_id(id) {
+            return Err(missing());
+        }
+        Ok(Self {
+            id,
+            operation,
+            digest: fingerprint(&identity),
+            expected: revision(&input["expectedRevision"]),
+        })
+    }
+    fn editable(&self, scope: Scope<'_>, original: Option<&Value>) -> Result<u64> {
+        let original = original
+            .filter(|row| scope.owns_draft(row) && row["id"] == self.id)
+            .ok_or_else(missing)?;
+        let rev = original["revision"]
+            .as_u64()
+            .filter(|rev| (1..MAX_REVISION).contains(rev))
+            .ok_or_else(damaged)?;
+        if self.expected != Some(rev) || original["state"] != "draft" {
+            return Err(conflict(
+                "This preparation changed. Reload its current draft before saving.",
+            ));
+        }
+        if original["schemaVersion"] != 1 {
+            return Err(damaged());
+        }
+        Ok(rev)
+    }
+
+    fn replay(
+        &self,
+        scope: Scope<'_>,
+        receipt: &Value,
+        valid: impl FnOnce(&Value) -> bool,
+    ) -> Result<Plan> {
+        if receipt["digest"] != self.digest {
+            return Err(conflict(
+                "This operation identity was used with different content.",
+            ));
+        }
+        let result = &receipt["result"];
+        if !valid(result)
+            || !scope.owns_draft(result)
+            || result["id"] != self.id
+            || result["revision"] != self.expected.ok_or_else(damaged)? + 1
+            || result["operationIds"]
+                .as_array()
+                .and_then(|ids| ids.last())
+                .is_none_or(|op| op != self.operation)
+            || result.get("review").is_some()
+            || !receipt["createdAt"].is_string()
+        {
+            return Err(damaged());
+        }
+        Ok(Plan {
+            response: draft(result)?,
+            update: None,
+        })
+    }
+
+    fn save(&self, mut row: Value, now: &str, rev: u64) -> Result<Plan> {
+        if now.is_empty() {
+            return Err(damaged());
         }
         row["revision"] = json!(rev + 1);
         row["updatedAt"] = json!(now);

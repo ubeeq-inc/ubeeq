@@ -41,6 +41,20 @@ fn unavailable(message: &'static str) -> Error {
         message,
     }
 }
+pub(super) fn requested_target(target: &Value, can_manage: bool) -> Result<Unit> {
+    if target["revision"]
+        .as_f64()
+        .is_none_or(|n| n.fract() != 0.0 || !(0.0..=MAX_REVISION as f64).contains(&n))
+        || target.as_object().is_none_or(|m| {
+            m.keys()
+                .any(|k| !matches!(k.as_str(), "id" | "kind" | "revision"))
+        })
+    {
+        return Err(invalid("Choose a valid content target."));
+    }
+    self::target(target, can_manage)
+}
+
 pub(super) fn target(row: &Value, can_manage: bool) -> Result<Unit> {
     let id = row["id"]
         .as_str()

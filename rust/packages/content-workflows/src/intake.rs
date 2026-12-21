@@ -33,30 +33,14 @@ fn stem(name: &str) -> String {
     prefix.unwrap_or(base).to_lowercase()
 }
 
-pub(super) fn suggest(entry: &Value, objects: &Value) -> Result<(Value, Value)> {
-    let objects = objects
-        .as_array()
-        .filter(|v| v.len() <= 250)
-        .ok_or(InvalidRecord)?;
-    let mut names = Vec::with_capacity(objects.len());
+pub(super) fn infer(entry: &Value, objects: &[Value]) -> Result<Value> {
     let mut count = 0;
     let mut references_collection = false;
     for o in objects {
-        let name = o["filename"].as_str().ok_or(InvalidRecord)?;
-        let id = o["id"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .ok_or(InvalidRecord)?;
-        let original = o["role"] == "original";
-        if original {
+        if o["role"] == "original" {
             count += 1;
             references_collection |= o["existingCollection"].is_object();
         }
-        let lower = name.to_ascii_lowercase();
-        let preview = ["preview", "watermarked", "thumb", "sample"]
-            .iter()
-            .any(|tag| lower.contains(tag));
-        names.push((id, original, preview, stem(name)));
     }
     let intent = entry["intent"].as_str().ok_or(InvalidRecord)?;
     let (arrangement, choice) = if let Some(target) = entry.get("target") {
@@ -70,6 +54,28 @@ pub(super) fn suggest(entry: &Value, objects: &Value) -> Result<(Value, Value)> 
     } else {
         ("work", false)
     };
+    Ok(json!({"arrangement":arrangement,"needsChoice":choice,"primaryCount":count}))
+}
+
+pub(super) fn suggest(entry: &Value, objects: &Value) -> Result<(Value, Value)> {
+    let objects = objects
+        .as_array()
+        .filter(|v| v.len() <= 250)
+        .ok_or(InvalidRecord)?;
+    let mut names = Vec::with_capacity(objects.len());
+    for o in objects {
+        let name = o["filename"].as_str().ok_or(InvalidRecord)?;
+        let id = o["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(InvalidRecord)?;
+        let original = o["role"] == "original";
+        let lower = name.to_ascii_lowercase();
+        let preview = ["preview", "watermarked", "thumb", "sample"]
+            .iter()
+            .any(|tag| lower.contains(tag));
+        names.push((id, original, preview, stem(name)));
+    }
     let mut pairs = Vec::new();
     for (id, _, preview, key) in &names {
         if !preview {
@@ -83,8 +89,5 @@ pub(super) fn suggest(entry: &Value, objects: &Value) -> Result<(Value, Value)> 
             .collect();
         pairs.push(json!({"objectId":id,"candidateIds":candidates}));
     }
-    Ok((
-        json!({"arrangement":arrangement,"needsChoice":choice,"primaryCount":count}),
-        Value::Array(pairs),
-    ))
+    Ok((infer(entry, objects)?, Value::Array(pairs)))
 }

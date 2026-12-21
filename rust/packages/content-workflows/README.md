@@ -131,6 +131,28 @@ drafts over 180,000 encoded bytes before saving. Media substitutions accept
 only supported announcement variables. Validation errors omit the original
 expression. Empty managed selections remain valid for work in progress.
 
+## Attach content and complete uploads
+
+Use `commands::objects::ObjectCommand` with an authenticated draft ID,
+the original JSON body and, for completion, the staged object ID. Resolve
+`dependencies` in the authorized home cell. Check current collection
+management permission even on receipt replay. Supply a missing asset as
+an explicit empty lookup. Stop on a failed read.
+
+For an original, call `check_original` on the scoped file before opening
+storage. Enforce the private Creator and file prefix, the configured size
+limit and the exact byte count. Compute lowercase SHA-256 over the immutable
+original in bounded chunks. Re-read the file after inspection. Pass both
+observations and the digest in `InspectedOriginal`. Never use a storage key,
+checksum or completion file ID from the editor.
+
+The plan normalizes authored blocks and checks referenced assets. It also
+preserves staged preview targets and uses a stable object identity on
+append. Commit the draft, receipt and audit together, conditioned on the
+original draft revision, access and every observed dependency. Return only
+the projection. A replay has no write. The host remains responsible for
+staging, storage and upload grants.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.
