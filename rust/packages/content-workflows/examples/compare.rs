@@ -3,15 +3,14 @@ use serde_json::Value;
 use serde_json::json;
 use std::io::{self, BufRead};
 use ubeeq_content_workflows::Scope;
-use ubeeq_content_workflows::commands::{Action, Command, State, WorkMedia};
+use ubeeq_content_workflows::commands::{
+    Action, Command, Dependency, References, Snapshot, State, Unit, WorkMedia,
+};
 
 fn edit(s: Scope<'_>, input: &Value) -> Value {
-    let action = match input["action"].as_str().unwrap() {
-        "cancel" => Action::Cancel,
-        "reviewed" => Action::ApplyReviewedPreset,
-        "apply" => Action::ApplyPreset,
-        _ => panic!("unknown action"),
-    };
+    let id = input["id"].as_str().unwrap();
+    let body = &input["body"];
+    let now = input["now"].as_str().unwrap();
     let work_media = input["works"]
         .as_object()
         .unwrap()
@@ -35,9 +34,38 @@ fn edit(s: Scope<'_>, input: &Value) -> Value {
         presets: input["presets"].as_array().unwrap(),
         work_media,
     };
-    match Command::parse(action, input["id"].as_str().unwrap(), &input["body"])
-        .and_then(|c| c.plan(s, state, input["now"].as_str().unwrap()))
-    {
+    let result = if input["action"] == "refresh" {
+        Command::refresh(id, body).and_then(|cmd| {
+            let mut references = References {
+                can_manage_collections: input["manager"] == true,
+                ..Default::default()
+            };
+            if let Some(row) = state.draft.filter(|_| state.receipt.is_none()) {
+                for (unit, need) in cmd.dependencies(s, row, references.can_manage_collections)? {
+                    let data = match &unit {
+                        Unit::Work(k) => &input["targets"]["work"][k],
+                        Unit::Collection(k) => &input["targets"]["collection"][k],
+                    };
+                    let value = (!data.is_null()).then(|| Snapshot {
+                        profile: data["profile"].clone(),
+                        ordered_ids: (need == Dependency::RevisionAndOrder)
+                            .then(|| serde_json::from_value(data["order"].clone()).unwrap()),
+                    });
+                    references.units.insert(unit, value);
+                }
+            }
+            cmd.plan_refresh(s, state, now, &references)
+        })
+    } else {
+        let action = match input["action"].as_str().unwrap() {
+            "cancel" => Action::Cancel,
+            "reviewed" => Action::ApplyReviewedPreset,
+            "apply" => Action::ApplyPreset,
+            _ => panic!("unknown action"),
+        };
+        Command::parse(action, id, body).and_then(|cmd| cmd.plan(s, state, now))
+    };
+    match result {
         Ok(plan) => {
             let mut result = json!({"status":200,"body":plan.response});
             if let Some(update) = plan.update {

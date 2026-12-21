@@ -152,3 +152,139 @@ fn reviewed_preset_requires_a_version_and_a_trustworthy_inventory() {
         assert_eq!(plan(&[unsafe_preset]).unwrap_err().status, 503);
     }
 }
+
+fn volume_draft() -> Value {
+    let mut d = draft();
+    let volume = json!({"kind":"collection","id":"same","revision":2});
+    d["entry"] = json!({"intent":"add","target":volume});
+    d["units"] = json!([{"kind":"work","id":"same","revision":1},volume]);
+    d["changes"] = json!({"id":"change","state":"applied","target":volume,"additions":["new","second"],"orderedIds":["old"],"replacements":[]});
+    d
+}
+fn sources() -> References {
+    References{can_manage_collections:true,units:[
+       (Unit::Work("same".into()),Some(Snapshot{
+          profile:json!({"tenantId":"tenant","creatorId":"c","workId":"same","revision":9}),ordered_ids:None})),
+       (Unit::Collection("same".into()),Some(Snapshot{
+          profile:json!({"tenantId":"tenant","creatorId":"c","collectionId":"same","revision":17}),
+          ordered_ids:Some(vec!["second".into(),"first".into(),"second".into()])})),
+    ].into()}
+}
+
+#[test]
+fn refresh_resolves_each_typed_target_once_and_keeps_first_occurrence_order() {
+    let input = body();
+    let command = Command::refresh("w", &input).unwrap();
+    let row = volume_draft();
+    let needs = command.dependencies(scope(), &row, true).unwrap();
+    assert_eq!(needs.len(), 2);
+    assert_eq!(needs[&Unit::Work("same".into())], Dependency::Revision);
+    assert_eq!(
+        needs[&Unit::Collection("same".into())],
+        Dependency::RevisionAndOrder
+    );
+    let stored = command
+        .plan_refresh(scope(), state(&row), NOW, &sources())
+        .unwrap()
+        .update
+        .unwrap();
+    assert_eq!(stored.draft["units"][0]["revision"], 9);
+    assert_eq!(stored.draft["entry"]["target"]["revision"], 17);
+    assert_eq!(stored.draft["changes"]["target"]["revision"], 17);
+    assert_eq!(
+        stored.draft["changes"]["orderedIds"],
+        json!(["second", "first", "new"])
+    );
+    assert_eq!(row, volume_draft());
+    let denied = command.dependencies(scope(), &row, false).unwrap_err();
+    assert_eq!(denied.status, 403);
+    let mut older = row.clone();
+    older["revision"] = json!(6);
+    assert_eq!(
+        command
+            .dependencies(scope(), &older, true)
+            .unwrap_err()
+            .status,
+        409
+    );
+}
+
+#[test]
+fn absence_scope_and_unobserved_order_cannot_be_confused() {
+    let input = body();
+    let cmd = Command::refresh("w", &input).unwrap();
+    let row = volume_draft();
+    let reject = |observed: &References| {
+        cmd.plan_refresh(scope(), state(&row), NOW, observed)
+            .unwrap_err()
+            .status
+    };
+    let key = Unit::Collection("same".into());
+    let mut observed = sources();
+    observed.units.remove(&key);
+    assert_eq!(reject(&observed), 503);
+    observed.units.insert(key.clone(), None);
+    assert_eq!(reject(&observed), 404);
+    let mut observed = sources();
+    observed
+        .units
+        .get_mut(&key)
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .ordered_ids = None;
+    assert_eq!(reject(&observed), 503);
+    for (field, status) in [("collectionId", 503), ("tenantId", 404), ("creatorId", 404)] {
+        let mut observed = sources();
+        observed
+            .units
+            .get_mut(&key)
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .profile[field] = json!("foreign");
+        assert_eq!(reject(&observed), status);
+    }
+    let mut observed = sources();
+    observed.can_manage_collections = false;
+    assert_eq!(reject(&observed), 403);
+    assert!(cmd.plan(scope(), state(&row), NOW).is_err());
+}
+
+#[test]
+fn refresh_receipt_checks_current_role_and_never_reopens_its_references() {
+    let input = body();
+    let cmd = Command::refresh("w", &input).unwrap();
+    let row = volume_draft();
+    let plan = cmd
+        .plan_refresh(scope(), state(&row), NOW, &sources())
+        .unwrap();
+    let receipt = plan.update.unwrap().receipt;
+    let replay = |r: &Value, manager| {
+        cmd.plan_refresh(
+            scope(),
+            State {
+                receipt: Some(r),
+                ..State::default()
+            },
+            NOW,
+            &References {
+                can_manage_collections: manager,
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(replay(&receipt, false).unwrap_err().status, 403);
+    let prior = replay(&receipt, true).unwrap();
+    assert_eq!(prior.response, plan.response);
+    assert!(prior.update.is_none());
+    let mut inconsistent = receipt.clone();
+    inconsistent["result"]["changes"]["target"]["revision"] = json!(92);
+    assert_eq!(replay(&inconsistent, true).unwrap_err().status, 503);
+    let mut stale = receipt.clone();
+    stale["result"]["changes"]["state"] = json!("applied");
+    assert_eq!(replay(&stale, true).unwrap_err().status, 503);
+    let mut exposed = receipt.clone();
+    exposed["result"]["previews"] = json!([{"representationIds":["stale"]}]);
+    assert_eq!(replay(&exposed, true).unwrap_err().status, 503);
+}

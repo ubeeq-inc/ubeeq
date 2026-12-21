@@ -51,6 +51,28 @@ command. Replays return the prior projection with no update. Return only
 owns durable state, audit evidence and any notification. Applying a preset
 does not grant delivery or publication rights.
 
+## Refreshing Work and collection references
+
+Use `Command::refresh` with the workflow ID and original operation body.
+After authorizing the caller, read the receipt first. For a new edit,
+call `dependencies` with the saved draft and current collection authority.
+Supply one guarded profile in `References` per typed key. For
+`RevisionAndOrder` include the effective list of Work or asset IDs in
+storage order, even when empty. A confirmed absence is an explicit
+`None`. Stop on read failure or a partial list.
+
+Call `plan_refresh` with that snapshot. For replay, supply only the
+receipt and current authority. The host must recheck collection management
+rights even when the original receipt exists. This additional check
+prevents access to prior membership order after a role change.
+
+The edit refreshes every draft reference, reopens hierarchy and ordering
+changes, appends unique pending additions to the current order, clears
+derived representation IDs and invalidates the prior review. It preserves
+recipe source versions. Guard every referenced profile, ordered source,
+membership generation and permission in the same transaction as the draft
+and receipt. The edit changes no Work, membership or published content.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.

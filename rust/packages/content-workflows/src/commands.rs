@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use ubeeq_runtime_contracts::identity::{encoded_len, fingerprint};
 mod apply;
+mod references;
+pub use references::{Dependency, References, Snapshot, Unit};
 mod validation;
 
 type Result<T> = std::result::Result<T, Error>;
@@ -59,12 +61,21 @@ pub enum Action {
     ApplyReviewedPreset,
 }
 
+// Internal intents can evolve without breaking exhaustive matches on the
+// public Action enum. Both preset routes persist the same intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Intent {
+    Cancel,
+    ApplyPreset,
+    RefreshReferences,
+}
+
 /// Capture the exact legacy command fields. A missing field and a supplied
 /// null have different identities. The reviewed route shares the apply
 /// identity but makes the selected version mandatory.
 #[derive(Debug)]
 pub struct Command<'a> {
-    action: Action,
+    action: Intent,
     id: &'a str,
     operation: &'a str,
     digest: String,
@@ -131,6 +142,26 @@ impl<'a> Command<'a> {
         } else {
             None
         };
+        let intent = if apply {
+            Intent::ApplyPreset
+        } else {
+            Intent::Cancel
+        };
+        Self::parse_edit(intent, id, input, reviewed)
+    }
+
+    /// A refresh depends entirely on the existing draft and the host's
+    /// consistent view of its references. Ignore client-supplied order or revisions.
+    pub fn refresh(id: &'a str, input: &'a Value) -> Result<Self> {
+        Self::parse_edit(Intent::RefreshReferences, id, input, None)
+    }
+
+    fn parse_edit(
+        action: Intent,
+        id: &'a str,
+        input: &'a Value,
+        reviewed: Option<u64>,
+    ) -> Result<Self> {
         let operation = input["operationId"]
             .as_str()
             .filter(|op| valid_id(op))
@@ -138,14 +169,19 @@ impl<'a> Command<'a> {
         if !valid_id(id) {
             return Err(missing());
         }
-        let mut identity = json!({"id":id,"action":if apply{"apply-preset"}else{"cancel"}});
+        let label = match action {
+            Intent::Cancel => "cancel",
+            Intent::ApplyPreset => "apply-preset",
+            Intent::RefreshReferences => "refresh-references",
+        };
+        let mut identity = json!({"id":id,"action":label});
         let mut include = |key: &str| {
             if let Some(field) = input.get(key) {
                 identity[key] = field.clone()
             }
         };
         include("expectedRevision");
-        if apply {
+        if action == Intent::ApplyPreset {
             include("presetId");
             include("expectedPresetRevision");
         }
@@ -174,8 +210,9 @@ impl<'a> Command<'a> {
         }
         let result = &receipt["result"];
         let correct_state = match self.action {
-            Action::Cancel => result["state"] == "cancelled",
-            _ => {
+            Intent::Cancel => result["state"] == "cancelled",
+            Intent::RefreshReferences => references::complete(result),
+            Intent::ApplyPreset => {
                 result["state"] == "draft"
                     && result["preset"]["id"].is_string()
                     && self
@@ -211,11 +248,14 @@ impl<'a> Command<'a> {
     /// Conditional persistence must also guard the generation and every
     /// admission dependency. No state is changed by this method.
     pub fn plan(&self, scope: Scope<'_>, state: State<'_>, now: &str) -> Result<Plan> {
-        if let Some(receipt) = state.receipt {
-            return self.replay(scope, receipt);
+        if self.action == Intent::RefreshReferences {
+            return Err(damaged());
         }
-        let original = state
-            .draft
+        self.edit(scope, state, now, None)
+    }
+
+    fn editable(&self, scope: Scope<'_>, original: Option<&Value>) -> Result<u64> {
+        let original = original
             .filter(|row| scope.owns_draft(row) && row["id"] == self.id)
             .ok_or_else(missing)?;
         let rev = original["revision"]
@@ -227,13 +267,31 @@ impl<'a> Command<'a> {
                 "This preparation changed. Reload its current draft before saving.",
             ));
         }
-        if original["schemaVersion"] != 1 || now.is_empty() {
+        if original["schemaVersion"] != 1 {
             return Err(damaged());
         }
-        let mut row = original.clone();
+        Ok(rev)
+    }
+
+    fn edit(
+        &self,
+        scope: Scope<'_>,
+        state: State<'_>,
+        now: &str,
+        references: Option<&References>,
+    ) -> Result<Plan> {
+        if let Some(receipt) = state.receipt {
+            return self.replay(scope, receipt);
+        }
+        let rev = self.editable(scope, state.draft)?;
+        if now.is_empty() {
+            return Err(damaged());
+        }
+        let mut row = state.draft.ok_or_else(missing)?.clone();
         match self.action {
-            Action::Cancel => row["state"] = json!("cancelled"),
-            _ => self.apply(scope, &mut row, &state)?,
+            Intent::Cancel => row["state"] = json!("cancelled"),
+            Intent::ApplyPreset => self.apply(scope, &mut row, &state)?,
+            Intent::RefreshReferences => references.ok_or_else(damaged)?.apply(scope, &mut row)?,
         }
         row["revision"] = json!(rev + 1);
         row["updatedAt"] = json!(now);
