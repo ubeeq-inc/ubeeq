@@ -298,12 +298,21 @@ impl<'a> Edit<'a> {
         receipt: &Value,
         valid: impl FnOnce(&Value) -> bool,
     ) -> Result<Plan> {
+        self.replay_result(scope, receipt, &receipt["result"], valid)
+    }
+
+    fn replay_result(
+        &self,
+        scope: Scope<'_>,
+        receipt: &Value,
+        result: &Value,
+        valid: impl FnOnce(&Value) -> bool,
+    ) -> Result<Plan> {
         if receipt["digest"] != self.digest {
             return Err(conflict(
                 "This operation identity was used with different content.",
             ));
         }
-        let result = &receipt["result"];
         if !valid(result)
             || !scope.owns_draft(result)
             || result["id"] != self.id

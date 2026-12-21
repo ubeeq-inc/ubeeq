@@ -150,8 +150,27 @@ The plan normalizes authored blocks and checks referenced assets. It also
 preserves staged preview targets and uses a stable object identity on
 append. Commit the draft, receipt and audit together, conditioned on the
 original draft revision, access and every observed dependency. Return only
-the projection. A replay has no write. The host remains responsible for
-staging, storage and upload grants.
+the projection. A replay has no write. The host controls storage and upload grants.
+
+## Stage an original
+
+Parse `commands::objects::stage::Stage` with the authorized workflow
+ID and request. Resolve `upload().work_id()` in the same tenant,
+Creator and home cell. Pass the current draft, operation receipt,
+pending file and any linked Work to `plan`. Supply an authorized
+private Creator prefix ending in a slash and the host's byte limit.
+The library derives both identities and builds the pending original
+from accepted fields only. The editor cannot set the storage key,
+owner, sharing flags or file ID.
+
+For an update, condition on current access, the draft revision, the
+linked Work and absence of the file and receipt. Commit the pending
+file, file audit, draft, preparation audit and receipt atomically.
+A matching replay returns the same projection without an update.
+Recheck permission, the linked Work and the exact pending original
+before issuing a short-lived upload grant. Refuse to refresh a grant
+if the file has changed, disappeared or completed. Store no upload
+URL, headers or grant in the draft, audit or receipt.
 
 ## Local checks
 

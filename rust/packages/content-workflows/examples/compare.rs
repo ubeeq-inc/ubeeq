@@ -233,10 +233,56 @@ fn object(s: Scope<'_>, input: &Value) -> Value {
     }
 }
 
+fn stage(s: Scope<'_>, input: &Value) -> Value {
+    use ubeeq_content_workflows::commands::objects::stage::{Intake, Stage, StageError};
+    let body = &input["body"];
+    let result = Stage::parse(input["id"].as_str().unwrap(), body)
+        .map_err(StageError::from)
+        .and_then(|cmd| {
+            let local = input["local"] == true;
+            let prefix = if local {
+                "author/originals/"
+            } else {
+                "private-originals/author/originals/"
+            };
+            let work = body["upload"]["publishingWorkId"]
+                .as_str()
+                .and_then(|k| input["targets"]["work"][k].get("profile"));
+            cmd.plan(
+                s,
+                Intake {
+                    draft: input.get("row"),
+                    receipt: input.get("receipt"),
+                    current_file: input.get("current"),
+                    prefix,
+                    max_bytes: if local { 1024 } else { 5 * 1024u64.pow(3) },
+                    publishing_work: work,
+                    now: input["now"].as_str().unwrap(),
+                },
+            )
+        });
+    match result {
+        Ok(plan) => {
+            let mut out = json!({"status":200,"body":plan.response});
+            if let Some(write) = plan.update {
+                out["draft"] = write.draft;
+                out["receipt"] = write.receipt;
+                out["file"] = plan.response["file"].clone();
+            }
+            out
+        }
+        Err(e) => json!({"status":e.status,"body":{"code":e.code,"message":e.message}}),
+    }
+}
+
 fn main() {
     let s = Scope::new("tenant", "author").unwrap();
     for line in io::stdin().lock().lines() {
         let input: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        if input["command"] == "stage" {
+            println!("{}", stage(s, &input));
+            continue;
+        }
         if input["command"] == "object" {
             println!("{}", object(s, &input));
             continue;

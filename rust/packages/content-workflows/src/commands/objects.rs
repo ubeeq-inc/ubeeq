@@ -4,6 +4,7 @@
 use super::*;
 use std::collections::BTreeSet;
 mod blocks;
+pub mod stage;
 
 #[derive(Debug)]
 pub struct ObjectCommand<'a> {
@@ -390,18 +391,23 @@ impl<'a> ObjectCommand<'a> {
                     };
                     row["title"] = json!(blocks::prefix(title, 300)?);
                 }
-                row["objects"]
-                    .as_array_mut()
-                    .ok_or_else(damaged)?
-                    .push(item);
-                if row["arrangementConfirmed"] != true {
-                    row["arrangement"] =
-                        crate::intake::infer(&row["entry"], objects(&row)?)?["arrangement"].clone();
-                }
+                push(&mut row, item)?;
             }
         }
         self.edit.save(row, now, rev)
     }
+}
+
+fn push(row: &mut Value, item: Value) -> Result<()> {
+    row["objects"]
+        .as_array_mut()
+        .ok_or_else(damaged)?
+        .push(item);
+    if row["arrangementConfirmed"] != true {
+        row["arrangement"] =
+            crate::intake::infer(&row["entry"], objects(row)?)?["arrangement"].clone();
+    }
+    Ok(())
 }
 
 fn author(
