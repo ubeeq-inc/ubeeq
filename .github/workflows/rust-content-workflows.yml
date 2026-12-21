@@ -1,0 +1,53 @@
+name: Rust content workflows
+
+on:
+  pull_request:
+    paths:
+      - rust/packages/content-workflows/**
+      - packages/portability/src/content-preparations.ts
+      - packages/core/src/content-workflows.ts
+      - packages/runtime/src/content-preparations.ts
+      - scripts/verify-content-workflows-rust-parity.mjs
+      - package-lock.json
+      - .github/workflows/rust-content-workflows.yml
+  push:
+    branches: [main]
+    paths:
+      - rust/packages/content-workflows/**
+      - packages/portability/src/content-preparations.ts
+      - packages/core/src/content-workflows.ts
+      - packages/runtime/src/content-preparations.ts
+      - scripts/verify-content-workflows-rust-parity.mjs
+      - package-lock.json
+      - .github/workflows/rust-content-workflows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Verify the locked Rust library
+        run: |
+          manifest=rust/packages/content-workflows/Cargo.toml
+          cargo fetch --locked --manifest-path "$manifest"
+          cargo fmt --check --manifest-path "$manifest"
+          cargo test --locked --offline --manifest-path "$manifest"
+          cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
+      - run: npm ci
+      - run: npm run build
+      - name: Compare workflow reads and portable archives against the original functions
+        run: node scripts/verify-content-workflows-rust-parity.mjs
