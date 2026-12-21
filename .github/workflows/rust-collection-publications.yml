@@ -1,0 +1,53 @@
+name: Rust collection publications
+
+on:
+  pull_request:
+    paths:
+      - rust/packages/collection-publications/**
+      - rust/packages/ecmascript-date/**
+      - packages/core/src/collection-publications.ts
+      - packages/runtime/src/retained-preparation-host.ts
+      - scripts/verify-collection-publications-rust-parity.mjs
+      - package-lock.json
+      - .github/workflows/rust-collection-publications.yml
+  push:
+    branches: [main]
+    paths:
+      - rust/packages/collection-publications/**
+      - rust/packages/ecmascript-date/**
+      - packages/core/src/collection-publications.ts
+      - packages/runtime/src/retained-preparation-host.ts
+      - scripts/verify-collection-publications-rust-parity.mjs
+      - package-lock.json
+      - .github/workflows/rust-collection-publications.yml
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTUP_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Verify the locked Rust library
+        run: |
+          manifest=rust/packages/collection-publications/Cargo.toml
+          cargo fetch --locked --manifest-path "$manifest"
+          cargo fmt --check --manifest-path "$manifest"
+          cargo test --locked --offline --manifest-path "$manifest"
+          cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
+      - run: npm ci
+      - run: npm run build
+      - name: Compare release and membership decisions against the original functions
+        run: node scripts/verify-collection-publications-rust-parity.mjs
