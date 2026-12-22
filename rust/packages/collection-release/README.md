@@ -123,6 +123,25 @@ for the scheduling zones on the host. Missing zones fail validation.
 Template failures use fixed messages to avoid echoing saved input.
 Validation grants no delivery permission.
 
+## Inherited announcement preferences
+
+Use `plans::preferences::defaults(time_zone)` when a Creator has no saved
+settings. Both triggers start disabled. `plans::preferences::resolve(input)`
+accepts a Creator revision and settings plus optional collection and
+release revisions with patches. Supply positive safe integer revisions.
+A release overrides the collection, which overrides the Creator. A
+non-null group replaces the entire prior group. Null inherits it.
+Use `plans::preferences::validate_schedule` to check timing and late rules
+for one destination independently of an entire trigger.
+The result of resolution contains the effective settings, each group's source and the
+contributing revisions. Both final triggers must validate.
+
+Unknown groups fail validation. An error can name a short identifier.
+Other keys receive a fixed error so control characters and large values
+stay out of diagnostics. A host must bind the records to the same scope
+and check permissions, current revisions and destination availability
+before saving. Resolving preferences performs no writes or delivery.
+
 ## Destination candidates
 
 `observations::Destinations` accepts a tenant, Creator and collection from

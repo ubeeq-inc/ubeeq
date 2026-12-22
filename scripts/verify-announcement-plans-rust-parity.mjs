@@ -6,7 +6,10 @@ import {
   createAnnouncementPlan,
   announcementDestinationKey,
   defaultCollectionAnnouncementPreferences,
+  resolveCollectionAnnouncementPreferences,
   validateCollectionAnnouncementPreferences,
+  validateAnnouncementLatePolicy,
+  validateAnnouncementTiming,
   resolveAnnouncementCivilTime,
   evaluateAnnouncementPlan,
   announcementLogicalRow,
@@ -499,6 +502,54 @@ for (const key of Object.keys(source)) {
   }
 }
 
+// Resolve whole preference groups from the three stored revisions.
+for (const timeZone of ["UTC", "Etc/UTC", "America/Winnipeg", "Asia/Kathmandu", "Not/AZone", ""])
+  add("defaults", { timeZone });
+const creatorLayer = { revision: 2, settings };
+const resolve = (layers) => add("resolve", { layers });
+resolve({ creator: creatorLayer });
+for (const layer of ["creator", "collection", "release"]) {
+  for (const revision of [0, -1, 1.5, "1", null, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1])
+    resolve({ creator: creatorLayer, [layer]: { ...(layer === "creator" ? creatorLayer : { patch: {} }), revision } });
+}
+for (const kind of ["initial", "additions"]) {
+  for (const group of [
+    ...Object.entries(active).map(([key, value]) => ({ [key]: value })),
+    { ...active }, { ...active, behaviour: "automatic" }, { unknown: null },
+    { behaviour: "unavailable" }, { template: null }, { media: managed([asset(1)]) },
+    { timing: { mode: "after_publication", timeZone: "America/Winnipeg" } },
+    { completion: { mode: "unknown" } }, { timing: { mode: "pending" } },
+  ]) {
+    const patch = { [kind]: group };
+    const creator = { ...creatorLayer, settings: { ...settings, [kind]: active } };
+    resolve({ creator, collection: { revision: 3, patch } });
+    resolve({ creator, release: { revision: 5, patch } });
+    resolve({
+      creator,
+      collection: { revision: 3, patch },
+      release: { revision: 7, patch: { [kind]: { ...active, template: null } } },
+    });
+  }
+}
+
+for (const timing of [
+  settings.initial.timing,
+  { mode: "delay_after_publication", durationMs: 0, timeZone: "UTC" },
+  { mode: "delay_after_parent", durationMs: 60000, timeZone: "Asia/Tokyo" },
+  { mode: "delay_after_parent", durationMs: -1, timeZone: "UTC" },
+  { mode: "after_publication", timeZone: "Wrong/Zone" },
+  { mode: "missing" },
+]) {
+  for (const latePolicy of [
+    settings.initial.latePolicy,
+    { mode: "send_when_ready", maximumLatenessMs: null },
+    { mode: "hold", maximumLatenessMs: 0 },
+    { mode: "hold", maximumLatenessMs: -1 },
+    { mode: "send_when_ready" },
+    { mode: "unknown", maximumLatenessMs: null },
+  ]) add("schedule", { timing, latePolicy });
+}
+
 function original(input) {
   switch (input.operation) {
     case "destination": {
@@ -508,6 +559,14 @@ function original(input) {
         key: announcementDestinationKey(input.binding),
       };
     }
+    case "defaults":
+      return defaultCollectionAnnouncementPreferences(input.timeZone);
+    case "resolve":
+      return resolveCollectionAnnouncementPreferences(input.layers);
+    case "schedule":
+      validateAnnouncementTiming(input.timing);
+      validateAnnouncementLatePolicy(input.latePolicy);
+      return null;
     case "preferences":
       validateCollectionAnnouncementPreferences(input.settings);
       return null;

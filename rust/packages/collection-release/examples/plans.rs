@@ -14,6 +14,9 @@ fn run(input: &Value) -> Result<Value, PlanError> {
                 code: "INVALID_INPUT",
                 message: "A bounded, nonempty identity is required.",
             }),
+        "defaults" => plans::preferences::defaults(input["timeZone"].as_str().unwrap()),
+        "schedule" => plans::preferences::validate_schedule(&input["timing"], &input["latePolicy"])
+            .map(|_| Value::Null),
         "preferences" => plans::preferences::validate(&input["settings"]).map(|_| Value::Null),
         "create" => plans::create(&input["fields"]),
         "evaluate" => plans::evaluate(input),
@@ -46,9 +49,18 @@ fn main() {
     let inputs: Vec<Value> = serde_json::from_reader(std::io::stdin().lock()).unwrap();
     let output: Vec<_> = inputs
         .iter()
-        .map(|input| match run(input) {
-            Ok(result) => json!({"result":result}),
-            Err(e) => json!({"error":e.code,"message":e.message}),
+        .map(|input| {
+            if input["operation"] == "resolve" {
+                match plans::preferences::resolve(&input["layers"]) {
+                    Ok(result) => json!({"result":result}),
+                    Err(e) => json!({"error":e.code,"message":e.message}),
+                }
+            } else {
+                match run(input) {
+                    Ok(result) => json!({"result":result}),
+                    Err(e) => json!({"error":e.code,"message":e.message}),
+                }
+            }
         })
         .collect();
     serde_json::to_writer(std::io::stdout().lock(), &output).unwrap();
