@@ -113,3 +113,35 @@ request body and key, and check current scope and actor before responding.
 Run `node scripts/verify-collection-metadata-requests-rust.mjs` after the
 build to compare request results, receipt replay, view projections and
 signed imports with local fixtures. No network access is required.
+
+## Endpoints and publishing review
+
+Use `service::catalog::Directory` with the authorized Creator, tenant and
+home cell. Supply a complete projection of current assignments per account,
+its gallery inventory and the Creator's publication destinations. Omit
+tokens, application secrets and unrelated account data. If an account has
+assignment rows they take precedence over its historical Creator fields.
+Treat failed or incomplete reads as failures. An empty list is authoritative.
+Reject a changed assignment, remote subject or destination before commit.
+
+A native observation first looks up the presentation saved for this exact
+destination. A connected website that cannot separate metadata from draft
+content reports unavailable fields. A platform read uses `FreshRead` with
+a verified account and a remote folder identifier. Do not pass a local
+inventory ID to the provider. Bind any prefetched results to the current
+request, verified actor and account. Preserve missing fields separately
+from explicit clears and include only the allowed raw cells.
+
+`catalog::review::Review` compares a Creator's publishing targets. Check
+read permission before invoking it, independently of the feature switch
+for metadata writes. Derive `can_manage` from active membership. The
+DeviantArt comparison hides editing controls for Featured, preserves
+the order of mappings, merges duplicate destinations and distinguishes
+pending jobs, missing covers, changed sources and unknown evidence.
+Use only authorized, display-safe job projections and preview URLs.
+The comparison issues no provider writes and creates no proposals.
+
+Run the package's locked tests for local coverage of account assignment,
+cross-cell rejection, public links, destinations, folder reads, overrides,
+job precedence and sanitized partial failures. Hosts supply the outbound
+transport, token renewal and current authorization checks.
