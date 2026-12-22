@@ -6,8 +6,11 @@ use std::collections::BTreeSet;
 
 mod apply;
 mod commands;
+pub mod import;
 mod preview;
+pub mod requests;
 mod state;
+pub mod view;
 pub use commands::execute;
 pub use state::{latest_snapshot, unavailable_capabilities};
 

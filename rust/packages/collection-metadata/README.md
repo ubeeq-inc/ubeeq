@@ -2,8 +2,8 @@
 
 This Rust library implements the field, graph and proposal rules in
 `packages/core/src/collection-metadata.ts`. It works on a private JSON
-snapshot with trusted ID and UTC clock ports. It has no storage, credential
-or network access.
+snapshot with trusted ID and UTC clock ports. The host supplies all storage, signing keys
+and network access.
 
 - Read the existing collection, metadata state and graph within one
   tenant, Creator and home cell. Check the caller and the actor recorded on
@@ -69,3 +69,47 @@ do not schedule background work or sign import requests.
 Run `node scripts/verify-collection-metadata-commands-rust.mjs` for command
 and transition comparisons with deterministic local observations. Include
 the existing field and graph suite when changing this service.
+
+## Request handling
+
+Use `service::requests::Request` for an HTTP command. Authenticate the
+session, check feature availability and management access and resolve the
+collection by its complete scope. Acquire a fenced lease before loading
+its current metadata. A command key must be a nonempty string of at most
+200 UTF-16 units. The header takes precedence. Command identity covers
+the operation and payload, with revision preconditions checked separately.
+A new receipt also carries `actorId`. Existing receipts without an actor
+remain readable after authorization. Prevent receipt mutation or reuse.
+
+On `Decision::Commit` the plan already includes the next state revision and
+receipt. Apply the same conditional transaction required by the lower-level
+planner above. Resolve uncertain commits by reloading the receipt. For a
+rejected approval use `blocked` only under the original valid lease, with
+freshly loaded state and the original safe error. Never save the rejected
+working copy. Render the private view on the committed snapshot for both
+first delivery and replay. Include `Cache-Control: private, no-store` and
+resolve authorized covers through the host. Return only sanitized errors.
+
+## Metadata imports
+
+`service::import` signs a private, metadata-only review for four minutes
+with HMAC-SHA256 and unpadded base64url. Supply an independent, high-entropy
+server key. Tokens **contain plaintext**. Keep previews out of logs, public
+caches and background messages. The current review also binds purpose,
+tenant, home cell and selected gallery. Refresh any outstanding older
+previews. The maximum encoded size is 512 KiB. Enforce smaller storage and
+transport limits in the host when necessary.
+
+Check current membership and the assigned account at review and again on
+save. The host must bind all external reads to its trusted endpoint registry.
+The planner verifies the reviewed snapshot against a fresh observation,
+including the title when it is taken implicitly from the preview. It creates
+a private draft and preserves provenance. The host must require absence
+of both target records and check graph ownership and permissions in the
+same transaction. Neither a preview nor a retry authorizes publication.
+Completed commands can replay after preview expiry. Use the identical
+request body and key, and check current scope and actor before responding.
+
+Run `node scripts/verify-collection-metadata-requests-rust.mjs` after the
+build to compare request results, receipt replay, view projections and
+signed imports with local fixtures. No network access is required.

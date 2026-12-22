@@ -1,5 +1,5 @@
 //! Collection metadata planning on a private working copy. This package
-//! has no transport, persistence or credential access. Callers are responsible
+//! never opens a network, persistence or credential store. Callers are responsible
 //! for scoped reads, fresh permissions and an atomic conditional commit.
 mod fields;
 mod planner;

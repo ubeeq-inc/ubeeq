@@ -18,6 +18,7 @@ on:
       - packages/core/src/collection-metadata*.ts
       - scripts/verify-collection-metadata-rust.mjs
       - scripts/verify-collection-metadata-commands-rust.mjs
+      - scripts/verify-collection-metadata-requests-rust.mjs
       - packages/runtime/src/creator-intake.ts
       - packages/runtime/src/creator-collections.ts
       - packages/runtime/src/retained-repository-store.ts
@@ -51,6 +52,7 @@ on:
       - packages/core/src/collection-metadata*.ts
       - scripts/verify-collection-metadata-rust.mjs
       - scripts/verify-collection-metadata-commands-rust.mjs
+      - scripts/verify-collection-metadata-requests-rust.mjs
       - packages/runtime/src/creator-intake.ts
       - packages/runtime/src/creator-collections.ts
       - packages/runtime/src/retained-repository-store.ts
@@ -136,6 +138,7 @@ jobs:
           cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
           node scripts/verify-collection-metadata-rust.mjs
           node scripts/verify-collection-metadata-commands-rust.mjs
+          node scripts/verify-collection-metadata-requests-rust.mjs
       - name: Compare runtime Creator registration and durable receipts
         env:
           RUSTUP_TOOLCHAIN: 1.100.0
