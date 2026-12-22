@@ -477,8 +477,37 @@ for (const localDateTime of [
   absolute({ timeZone: "America/Winnipeg", localDateTime, instant: now });
 }
 
+// Serialized identity and tuple order must survive a host change. Input
+// records can include unrelated metadata that must stay out of a binding.
+const source = {
+  provider: "local",
+  accountId: "creator",
+  connectionId: "native:creator",
+  targetId: "works",
+  postType: "collection",
+};
+for (const key of Object.keys(source)) {
+  for (const value of [
+    "plain", "東京", "path/@?=", "one\"two", "back\\slash", "with space",
+    "x".repeat(1000), "🪷".repeat(500), "x\u0085", "a\u2028b", "a\u2029b",
+    undefined, null, 0, true, [], {}, "", "\n", "a\u007fb", "\uFEFFvalue",
+    "value\u00a0", "x".repeat(1001), "🪷".repeat(501),
+  ]) {
+    add("destination", {
+      binding: { ...source, [key]: value, internal: "never returned" },
+    });
+  }
+}
+
 function original(input) {
   switch (input.operation) {
+    case "destination": {
+      const { provider, accountId, connectionId, targetId, postType } = input.binding;
+      return {
+        binding: { provider, accountId, connectionId, targetId, postType },
+        key: announcementDestinationKey(input.binding),
+      };
+    }
     case "preferences":
       validateCollectionAnnouncementPreferences(input.settings);
       return null;

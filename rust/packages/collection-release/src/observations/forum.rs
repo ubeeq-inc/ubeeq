@@ -3,7 +3,7 @@
 use super::*;
 use crate::evaluate;
 
-fn binding(destination: &Value) -> Result<Value> {
+pub(super) fn binding(destination: &Value) -> Result<Value> {
     let preferred = |key: &str| match destination.get(key).filter(|v| !v.is_null()) {
         Some(value) => identity(value.as_str().ok_or(InvalidInput)?),
         None => field(destination, "communityInstallationId"),
