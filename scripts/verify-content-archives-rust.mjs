@@ -256,6 +256,14 @@ export async function compareArchives({ fixture, check, recordCommand }) {
   rejected((a) => (a.drafts.at(-1).tenantId = "other"));
   rejected((a) => (a.schemaVersion = 2));
   rejected((a) => (a.destinationBindingsRequireReview = false));
+  for (const [key, value] of [
+    ["title", null],
+    ["title", { text: "unknown shape" }],
+    ["arrangementConfirmed", null],
+    ["arrangementConfirmed", "false"],
+  ]) {
+    rejected((a) => (a.drafts[0][key] = value), "Invalid portable preparation.");
+  }
   rejected(
     (a) => (a.drafts.at(-1).review = { id: "send" }),
     "Invalid portable preparation.",
@@ -462,6 +470,14 @@ export async function compareArchives({ fixture, check, recordCommand }) {
   });
   await restore(one, "other-owner", { ...file, creatorId: "someone" });
   await restore({ ...one, drafts: [] }, "empty");
+  // Preserve historical omissions in both the receipt hash and draft.
+  for (const fields of [["title"], ["arrangementConfirmed"], ["title", "arrangementConfirmed"]]) {
+    const older = copy(one);
+    for (const field of fields) delete older.drafts[0][field];
+    await restore(older, "legacy-" + fields.join("-"), file);
+    for (const field of fields)
+      assert.equal(Object.hasOwn(batches.at(-1).tx.writes[0].value, field), false);
+  }
   const item = batches[4];
   for (const fields of [
     { cellId: "other" },
