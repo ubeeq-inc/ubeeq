@@ -75,6 +75,73 @@
       "status": 404
     },
     {
+      "id": "external-registration",
+      "method": "POST",
+      "path": "/v1/auth/sign-up",
+      "status": 404,
+      "body": {}
+    },
+    {
+      "id": "verification-status",
+      "method": "GET",
+      "path": "/v1/auth/email-verification",
+      "status": 404
+    },
+    {
+      "id": "verification-request",
+      "method": "POST",
+      "path": "/v1/auth/email-verification",
+      "status": 404,
+      "body": {}
+    },
+    {
+      "id": "verification-finish",
+      "method": "POST",
+      "path": "/v1/auth/email-verification/complete",
+      "status": 404,
+      "body": {}
+    },
+    {
+      "id": "inbox-invalid",
+      "method": "POST",
+      "path": "/v1/federation/inbox",
+      "status": 400,
+      "body": {}
+    },
+    {
+      "id": "inbox-policy",
+      "method": "POST",
+      "path": "/v1/federation/inbox",
+      "status": 403,
+      "body": {
+        "envelope": {
+          "payload": {
+            "type": "publication_reference",
+            "actor": {
+              "id": "writer",
+              "handle": "writer",
+              "host": "remote.example.test",
+              "profileUrl": "https://remote.example.test/writer",
+              "inboxUrl": "https://remote.example.test/inbox"
+            },
+            "publication": {
+              "id": "reference",
+              "actorId": "writer",
+              "canonicalUrl": "https://remote.example.test/work",
+              "publishedAt": "2026-01-01T00:00:00.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "contributors-disabled",
+      "method": "POST",
+      "path": "/v1/creators/author/invitations",
+      "status": 403,
+      "body": {}
+    },
+    {
       "id": "sign-in-owner",
       "method": "POST",
       "path": "/v1/auth/sign-in",
@@ -472,7 +539,7 @@
         "idempotencyKey": "upload_1",
         "mimeType": "image/png",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 201
     },
@@ -486,9 +553,47 @@
         "idempotencyKey": "upload_1",
         "mimeType": "image/png",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 201
+    },
+    {
+      "id": "content-invalid",
+      "method": "PUT",
+      "path": "/v1/uploads/$upload/content",
+      "status": 400,
+      "user": "owner",
+      "body": {}
+    },
+    {
+      "id": "content-missing",
+      "method": "PUT",
+      "path": "/v1/uploads/missing/content",
+      "status": 404,
+      "user": "owner",
+      "body": {
+        "base64": "YWJj"
+      }
+    },
+    {
+      "id": "content-checksum",
+      "method": "PUT",
+      "path": "/v1/uploads/$upload/content",
+      "status": 400,
+      "user": "owner",
+      "body": {
+        "base64": "YWJk"
+      }
+    },
+    {
+      "id": "content-direct",
+      "method": "PUT",
+      "path": "/v1/uploads/$upload/content",
+      "status": 405,
+      "user": "owner",
+      "body": {
+        "base64": "YWJj"
+      }
     },
     {
       "id": "initiate-sealed",
@@ -500,7 +605,7 @@
         "idempotencyKey": "upload_1",
         "mimeType": "image/png",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 409,
       "uploadState": "sealed",
@@ -514,7 +619,7 @@
       "body": {
         "workId": "$work",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 409,
       "uploadState": "sealed",
@@ -530,7 +635,7 @@
         "idempotencyKey": "upload_1",
         "mimeType": "image/png",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 409,
       "uploadState": "retained",
@@ -544,7 +649,7 @@
       "body": {
         "workId": "$work",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 409,
       "uploadState": "retained",
@@ -560,7 +665,7 @@
         "idempotencyKey": "upload_1",
         "mimeType": "image/png",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 409,
       "uploadState": "legacy",
@@ -574,7 +679,7 @@
       "body": {
         "workId": "$work",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 409,
       "uploadState": "legacy",
@@ -588,7 +693,7 @@
       "body": {
         "workId": "$work",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 202
     },
@@ -600,7 +705,7 @@
       "body": {
         "workId": "$work",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 202
     },
@@ -612,9 +717,19 @@
       "body": {
         "workId": "$work",
         "byteLength": 3,
-        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "checksum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
       },
       "status": 202
+    },
+    {
+      "id": "content-completed",
+      "method": "PUT",
+      "path": "/v1/uploads/$upload/content",
+      "status": 204,
+      "user": "owner",
+      "body": {
+        "base64": "YWJj"
+      }
     },
     {
       "id": "delete",
@@ -689,6 +804,168 @@
       "status": 200
     },
     {
+      "id": "publish-foreign",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "other",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "native"
+      },
+      "status": 403
+    },
+    {
+      "id": "publish-held",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "owner",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "native"
+      },
+      "status": 409,
+      "hold": "active"
+    },
+    {
+      "id": "publish-live",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "owner",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "native"
+      },
+      "status": 201,
+      "hold": "released"
+    },
+    {
+      "id": "publish-replay",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "owner",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "native"
+      },
+      "status": 200
+    },
+    {
+      "id": "publish-conflict",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "owner",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "local"
+      },
+      "status": 409
+    },
+    {
+      "id": "publish-replay-foreign",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "other",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "native"
+      },
+      "status": 403
+    },
+    {
+      "id": "public-live",
+      "method": "GET",
+      "path": "/v1/public/works/imported-work",
+      "status": 200
+    },
+    {
+      "id": "public-held",
+      "method": "GET",
+      "path": "/v1/public/works/imported-work",
+      "status": 404,
+      "hold": "active"
+    },
+    {
+      "id": "public-released",
+      "method": "GET",
+      "path": "/v1/public/works/imported-work",
+      "status": 200,
+      "hold": "released"
+    },
+    {
+      "id": "withdraw-live",
+      "method": "PUT",
+      "path": "/v1/works/imported-work/publications/native",
+      "user": "owner",
+      "body": {
+        "published": false
+      },
+      "status": 200
+    },
+    {
+      "id": "withdraw-replay",
+      "method": "PUT",
+      "path": "/v1/works/imported-work/publications/native",
+      "user": "owner",
+      "body": {
+        "published": false
+      },
+      "status": 200
+    },
+    {
+      "id": "publish-withdrawn-replay",
+      "method": "POST",
+      "path": "/v1/works/imported-work/publications",
+      "user": "owner",
+      "idempotencyKey": "release-1",
+      "body": {
+        "destination": "native"
+      },
+      "status": 200
+    },
+    {
+      "id": "public-withdrawn",
+      "method": "GET",
+      "path": "/v1/public/works/imported-work",
+      "status": 404
+    },
+    {
+      "id": "studio-withdraw",
+      "method": "PUT",
+      "path": "/studio/works/imported-work/publications/native",
+      "status": 200,
+      "user": "owner",
+      "body": {
+        "published": false
+      }
+    },
+    {
+      "id": "collection-delete-stale",
+      "method": "DELETE",
+      "path": "/v1/collections/$collection",
+      "status": 409,
+      "user": "owner",
+      "body": {
+        "revision": 1
+      }
+    },
+    {
+      "id": "collection-delete",
+      "method": "DELETE",
+      "path": "/v1/collections/$collection",
+      "status": 200,
+      "user": "owner",
+      "body": {
+        "revision": 3
+      }
+    },
+    {
+      "id": "collections-after-delete",
+      "method": "GET",
+      "path": "/v1/collections",
+      "status": 200,
+      "user": "owner"
+    },
+    {
       "id": "sign-out",
       "method": "POST",
       "path": "/v1/auth/sign-out",
@@ -712,6 +989,137 @@
       "path": "/v1/operations/regional/routes",
       "user": "owner",
       "status": 404
+    },
+    {
+      "id": "regional-absent",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/routing/creators/absent",
+      "status": 404
+    },
+    {
+      "id": "regional-read",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/routing/creators/directory",
+      "status": 200
+    },
+    {
+      "id": "regional-local",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/routing/creators/directory",
+      "status": 307,
+      "query": "path=%2Fv1%2Fworks%3Fitem%3D1%26kind%3Dpost"
+    },
+    {
+      "id": "regional-double-slash",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/routing/creators/directory",
+      "status": 500,
+      "query": "path=%2F%2Fother.example.test"
+    },
+    {
+      "id": "regional-external",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/routing/creators/directory",
+      "status": 500,
+      "query": "path=https%3A%2F%2Fother.example.test"
+    },
+    {
+      "id": "directory-no-session",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 401
+    },
+    {
+      "id": "directory-create",
+      "method": "POST",
+      "path": "/v1/creators",
+      "user": "owner",
+      "body": {
+        "handle": "writer",
+        "displayName": "Writer",
+        "idempotencyKey": "creator_1"
+      },
+      "status": 201,
+      "regional": true
+    },
+    {
+      "id": "directory-denied",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 403,
+      "user": "customer"
+    },
+    {
+      "id": "directory-empty",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 200,
+      "user": "owner"
+    },
+    {
+      "id": "directory-first",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 200,
+      "user": "owner",
+      "query": "limit=1"
+    },
+    {
+      "id": "directory-middle",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 200,
+      "user": "owner",
+      "query": "limit=1&cursor=$cursor"
+    },
+    {
+      "id": "directory-last",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 200,
+      "user": "owner",
+      "query": "limit=5&cursor=$cursor"
+    },
+    {
+      "id": "directory-all",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 200,
+      "user": "owner"
+    },
+    {
+      "id": "directory-spoofed-creator",
+      "regional": true,
+      "method": "GET",
+      "path": "/v1/migrations/me",
+      "status": 200,
+      "user": "owner",
+      "query": "creatorId=foreign"
+    },
+    {
+      "id": "directory-read-only",
+      "regional": true,
+      "method": "POST",
+      "path": "/v1/migrations",
+      "status": 503,
+      "body": {
+        "destinationCellId": "b",
+        "destinationRegion": "us-east-2",
+        "destinationEndpoint": "https://b.example.test"
+      },
+      "user": "owner"
     }
   ],
   "helpers": {

@@ -2,11 +2,17 @@ import {cpSync,existsSync,mkdirSync,readFileSync,readdirSync,realpathSync,rmSync
 import {basename,dirname,join,relative,resolve,sep} from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),api=join(root,'apps/reference-api'),output=join(api,'lambda-package');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),api=join(root,'apps/reference-api');
+const isolated=process.argv[2]==='--isolated';
+const output=join(isolated?process.cwd():api,'lambda-package');
 const read=path=>JSON.parse(readFileSync(path,'utf8'));
 const copy=(source,target,options={})=>{mkdirSync(dirname(target),{recursive:true});cpSync(source,target,{recursive:true,...options});};
 if(!existsSync(join(api,'dist/lambda.js')))throw Error('Build @ubeeq/reference-api before packaging its Lambda artifact.');
-rmSync(output,{recursive:true,force:true});mkdirSync(output,{recursive:true});copy(join(api,'dist'),output);
+// Tests package directly into a fresh directory outside the checkout.
+// Only the normal, fixed build destination can replace a previous package.
+if(!isolated)rmSync(output,{recursive:true,force:true});
+mkdirSync(output);
+copy(join(api,'dist'),output);
 copy(join(root,'apps/web-reference/src'),join(output,'web-reference'));
 if(existsSync(join(root,'apps/web-reference/dist')))copy(join(root,'apps/web-reference/dist'),join(output,'dist'));
 const workspaces=new Map();
