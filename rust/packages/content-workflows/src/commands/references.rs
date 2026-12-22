@@ -213,6 +213,25 @@ pub(super) fn profile_revision(row: &Value, scope: Scope<'_>, unit: &Unit) -> Re
 }
 
 impl References {
+    /// Saves and reviews must observe the stated revision. Only an explicit
+    /// reference refresh may replace a stale version with a new one.
+    pub(super) fn check(&self, scope: Scope<'_>, reference: &Value) -> Result<()> {
+        let unit = requested_target(reference, self.can_manage_collections)?;
+        let found = self
+            .units
+            .get(&unit)
+            .ok_or_else(damaged)?
+            .as_ref()
+            .ok_or_else(|| {
+                unavailable("Choose available content owned by this Creator Identity.")
+            })?;
+        let revision = profile_revision(&found.profile, scope, &unit)?;
+        if reference["revision"].as_f64() != Some(revision as f64) {
+            return Err(conflict("The content changed. Refresh its preparation."));
+        }
+        Ok(())
+    }
+
     pub(super) fn apply(&self, scope: Scope<'_>, row: &mut Value) -> Result<()> {
         let mut order = None;
         visit(row, self.can_manage_collections, |unit, need, reference| {

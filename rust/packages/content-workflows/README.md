@@ -190,6 +190,27 @@ Commit the new draft, receipt and audit together. Return the projection
 and leave the current draft untouched on replay. An edit clears the
 previous review. No edit publishes a Work or changes an original.
 
+## Accept a private draft save
+
+Use `commands::save::Save::parse` with the workflow ID and the original
+request. Resolve the receipt first. For a new request call `dependencies`,
+load all referenced profiles at their observed revisions and provide
+the scoped preset list and host default settings. Use a consistent
+partition generation. A missing record differs from a failed read.
+
+Commit the proposed draft, insert-only receipt, optional operation
+and audit together. Guard the observed generation, draft, actor, role,
+Creator, tenant, cell and holds. A replay has no write at this stage.
+The host still checks authority before every read or write.
+
+- `Decision::Incomplete` returns the editor projection. No child
+  operation exists.
+- `Decision::Accepted` preserves the original snapshot under the save
+  identity. Keep it private. After commit, resume only this operation,
+  checking its durable state and its child receipts before each step.
+  The HTTP save response must wait for completion. Acceptance alone
+  creates no Work, asset, Collection, release or notification.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.
