@@ -60,6 +60,32 @@ and gallery membership in the deployed snapshot, and a durable URL.
 Snapshots and hosting configuration stay with the caller. The library
 does no hosting or network operations.
 
+## First delivery plans
+
+Use `plans::create` for reviewed authoring inputs and `plans::evaluate`
+for current publication, hold and schedule evidence. Bind every lookup to
+the verified tenant, Creator and home cell. The host supplies the active
+actor and policy. Keep plan revision and destination generation separate.
+
+`reserve` records a stable identity. Only `complete`, committed with the
+matching authoring record, makes that identity visible to `logical_row`.
+For a lost reply, read the current revision before repeating the command.
+`replace_unsent` requires all pending steps together. Retain the returned
+tombstones in the same commit. Reconcile uncertain results before retrying.
+
+Run `check_send` inside a conditional claim against the stored plan and step
+with current permission, policy, source and link checks. Never accept these
+flags from an HTTP body. The caller must commit the claim and persist an
+attempt before contacting a provider. `aggregate` reports the logical
+delivery state. Preserve individual receipts and visibility separately,
+especially for a provider draft.
+
+These functions consume domain JSON from the core announcement plan
+contract. They preserve unknown plan fields for existing readers. Creation
+rejects injected reservations, schedules and release evidence. Revision and
+generation increments stop at the largest safe integer. Commit proposals
+with conditional writes, an audit and any required outbox records.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and
@@ -71,4 +97,5 @@ npm ci
 npm run build --workspace @ubeeq/core
 cargo test --locked --manifest-path rust/packages/collection-release/Cargo.toml
 node scripts/verify-collection-release-rust-parity.mjs
+node scripts/verify-announcement-plans-rust-parity.mjs
 ```

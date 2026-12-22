@@ -8,6 +8,7 @@ on:
       - rust/packages/runtime-contracts/**
       - packages/core/src/websites.ts
       - scripts/verify-collection-release-rust-parity.mjs
+      - scripts/verify-announcement-plans-rust-parity.mjs
       - packages/core/src/**announcement*.ts
       - packages/core/src/collection-release-readiness.ts
       - packages/core/src/index.ts
@@ -22,6 +23,7 @@ on:
       - rust/packages/runtime-contracts/**
       - packages/core/src/websites.ts
       - scripts/verify-collection-release-rust-parity.mjs
+      - scripts/verify-announcement-plans-rust-parity.mjs
       - packages/core/src/**announcement*.ts
       - packages/core/src/collection-release-readiness.ts
       - packages/core/src/index.ts
@@ -61,7 +63,7 @@ jobs:
           cargo clippy --locked --offline --all-targets -- -D warnings
           cargo test --locked --offline
       - run: node scripts/verify-announcement-template-rust-parity.mjs
-      - name: Validate scoped publication observations and readiness
+      - name: Validate publication evidence and announcement plans
         working-directory: rust/packages/collection-release
         run: |
           cargo fetch --locked
@@ -69,3 +71,4 @@ jobs:
           cargo clippy --locked --offline --all-targets -- -D warnings
           cargo test --locked --offline
       - run: node scripts/verify-collection-release-rust-parity.mjs
+      - run: node scripts/verify-announcement-plans-rust-parity.mjs
