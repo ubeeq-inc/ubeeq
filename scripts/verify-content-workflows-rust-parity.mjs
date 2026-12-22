@@ -1,5 +1,6 @@
 // Synthetic fixtures only. The original service reads its own scoped records.
 import assert from "node:assert/strict";
+import { compareChildren } from "./content-workflow-save-parity.mjs";
 import { execFileSync } from "node:child_process";
 import {
   announcementDestinationKey,
@@ -2326,6 +2327,7 @@ async function compareSaveAcceptance() {
   );
 }
 await compareSaveAcceptance();
+await compareChildren({ source, now, host, add, object, settings });
 const output = execFileSync(
   "cargo",
   [

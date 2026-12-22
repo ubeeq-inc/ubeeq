@@ -6,5 +6,6 @@ publish = false
 license-file = "LICENSE"
 
 [dependencies]
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ubeeq-runtime-contracts = { path = "../runtime-contracts" }

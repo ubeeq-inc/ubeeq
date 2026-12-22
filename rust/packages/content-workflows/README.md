@@ -211,6 +211,33 @@ The host still checks authority before every read or write.
   The HTTP save response must wait for completion. Acceptance alone
   creates no Work, asset, Collection, release or notification.
 
+## Resume private Work assembly
+
+Load the operation, current draft and every receipt at
+`Accepted::child_ids` inside the same authorized partition. Call
+`Accepted::next` with the latest collection management permission.
+The planner reconstructs progress from a contiguous prefix of receipts.
+Stop if a receipt disagrees with the draft or a read failed. Never
+guess whether a child ran after a lost response.
+
+- For a child with a reference, call `link` with the current scoped
+  profile and revision. No new Work or asset is necessary.
+- For new content, resolve `work_id` and `file_ids`. Supply current
+  canonical assets in order, the other Works’ occupied aliases and
+  trusted private storage prefixes ending in a slash. Include every
+  source, using `None` only for a confirmed miss. The metadata adapter
+  may project descriptive fields and add safety declarations. It must
+  preserve earlier affirmative declarations and Work identity.
+- Commit the draft, insert-only child receipt, optional Work change,
+  ordered attachments, original compatibility projections and audit
+  together. Guard the draft, pending operation, access, holds, Work
+  revision, aliases, asset order and sources. A rejected condition
+  requires fresh reads. Keep private keys and stored metadata internal.
+- Repeat from durable state until `Step::Assembled`. This returns the
+  ordered IDs for the final transaction, including repeated Work IDs
+  or pending intake IDs when editing an existing Work. The parent
+  still needs completion. No child publishes content.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.

@@ -335,7 +335,7 @@ impl<'a> Edit<'a> {
         })
     }
 
-    fn save(&self, mut row: Value, now: &str, rev: u64) -> Result<Plan> {
+    fn advanced(mut row: Value, now: &str, rev: u64, operation: &str) -> Result<Value> {
         if now.is_empty() {
             return Err(damaged());
         }
@@ -344,13 +344,17 @@ impl<'a> Edit<'a> {
         row.as_object_mut().ok_or_else(damaged)?.remove("review");
         let ops = row["operationIds"].as_array_mut().ok_or_else(damaged)?;
         ops.drain(..ops.len().saturating_sub(99));
-        ops.push(json!(self.operation));
+        ops.push(json!(operation));
         validation::validate(&row)?;
         if encoded_len(&row) > 180_000 {
             return Err(invalid(
                 "This preparation is too large. Split it into smaller batches.",
             ));
         }
+        Ok(row)
+    }
+    fn save(&self, row: Value, now: &str, rev: u64) -> Result<Plan> {
+        let row = Self::advanced(row, now, rev, self.operation)?;
         let response = draft(&row)?;
         let receipt = json!({"digest":self.digest,"createdAt":now,"result":row});
         Ok(Plan {
