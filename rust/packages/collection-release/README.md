@@ -86,6 +86,26 @@ rejects injected reservations, schedules and release evidence. Revision and
 generation increments stop at the largest safe integer. Commit proposals
 with conditional writes, an audit and any required outbox records.
 
+## Delivery history
+
+Use `plans::history::History::new(tenant, creator, plan, limit, cursor)`
+after verifying access and the home cell. The default page size is 50,
+with a valid range of 1 to 100. A cursor binds to the tenant, Creator,
+plan, size and version. It does not authenticate a reader.
+
+Call `observe` first for the deliveries referenced by current steps, then
+for the delivery identities in verified activity snapshots. The last
+observation of a delivery sets its sort time. The descending order uses
+UTF-16 comparisons of the creation timestamp followed by a colon and the
+delivery ID. Preserve the original timestamp spelling across reads.
+
+Use `page().ids()` to load scoped records in order. Pass one element per
+ID to `Page::render`. Use `None` for a confirmed missing delivery and
+propagate temporary storage failures. Missing deliveries count toward the
+page boundary and total. An empty page can have a continuation cursor.
+Only an allowlist of fields and durable remote links can reach the output.
+Recheck authority and source revisions before returning the result.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

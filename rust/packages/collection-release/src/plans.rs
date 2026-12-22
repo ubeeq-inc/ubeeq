@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use time::OffsetDateTime;
 mod delivery;
+pub mod history;
 pub use delivery::{aggregate, check_send, replace_unsent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
