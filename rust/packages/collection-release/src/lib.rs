@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
 
 mod evidence;
+pub mod exposure;
 pub mod observations;
 pub mod plans;
 pub use evidence::instant;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { announcementDestinationKey, evaluateCollectionReleaseReadiness } from '@ubeeq/core';
+import { announcementDestinationKey, evaluateCollectionReleaseReadiness, finishCollectionReleaseReservation, recordCollectionReleaseExposure } from '@ubeeq/core';
 
 const now = '2026-10-06T12:00:00.250Z';
 const releaseId = 'release-77';
@@ -118,3 +118,74 @@ assert.equal(actual.length,expected.length);
 for(const [i,reference] of expected.entries())assert.deepEqual(actual[i],reference,cases[i].name);
 const count=expected.filter(r=>r.output?.ready).length,invalid=expected.filter(r=>r.error).length;
 console.log('Matched '+expected.length+' Node/Rust release readiness cases ('+count+' ready, '+(expected.length-count-invalid)+' blocked, '+invalid+' invalid).');
+
+// Exercise the public baseline transitions independently of link readiness.
+// Preserve original evidence even when a later observation supplies a new URL.
+const proposals = [];
+const baseline = {
+  tenantId: 'tenant', creatorId: 'creator', collectionId: 'collection',
+  schemaVersion: 1, initialized: true, revision: 3, releasedWorkIds: [], evidence: [],
+  initialClaimReleaseId: releaseId, marker: {preserve: true},
+  reservations: [
+    {releaseId, kind: 'initial', workIds: ['work-1', 'work-2']},
+    {releaseId: 'other', kind: 'additions', workIds: ['work-3']},
+  ],
+};
+function propose(operation, input, saved = baseline, expectedRevision = saved.revision) {
+  const record = {...input, operation, baseline: saved, expectedRevision};
+  const first = structuredClone(record);
+  let outcome;
+  try {
+    outcome = {output: operation === 'record' ? recordCollectionReleaseExposure(record)
+      : finishCollectionReleaseReservation(saved, expectedRevision, input.releaseId)};
+  } catch (error) {
+    assert.ok(['INVALID_INPUT', 'REVIEW_REQUIRED', 'GENERATION_CONFLICT'].includes(error.code));
+    outcome = {error: error.code};
+  }
+  assert.deepEqual(record, first);
+  // Compare the persisted JSON form, where cleared optional fields are absent.
+  proposals.push({record: first, outcome: JSON.parse(JSON.stringify(outcome))});
+  return outcome.output;
+}
+for (const kind of ['native', 'website', 'external_gallery', 'collection_forum', 'adapter']) {
+  const rows = [copy(1, kind), copy(2), {...copy(1, kind), resultId: 'secondary',
+    publicationId: 'alt', target: {...target, targetId: 'second'}}, copy(3)];
+  for (let mask = 0; mask < 16; mask++) {
+    const input = fixture(rows);
+    input.observations = input.observations.filter((_, i) => mask & (1 << i));
+    input.observations.push({...observation(rows[0]), releaseId: 'other'});
+    const saved = propose('record', input);
+    assert.ok(saved);
+    assert.ok(!saved.releasedWorkIds.includes('work-3'));
+    const replay = structuredClone(input);
+    for (const o of replay.observations) o.evidence.reference = 'different';
+    assert.deepEqual(propose('record', replay, saved), saved);
+    const released = propose('finish', input, saved);
+    assert.deepEqual(released.evidence, saved.evidence);
+    assert.deepEqual(propose('finish', input, released), released);
+  }
+}
+const complete = fixture([copy(1),copy(2)]);
+const previous = propose('finish', complete, propose('record', complete));
+propose('record', fixture([{...copy(1),contentRevision:'later'}]), previous);
+propose('record', fixture([copy(3)]), previous);
+propose('record', {...complete, observations: [...complete.observations, complete.observations[0]]});
+for (const operation of ['record','finish']) {
+  propose(operation, complete, baseline, 1);
+  propose(operation, complete, {...baseline, schemaVersion: 2});
+  propose(operation, complete, {...baseline, initialized: false});
+  propose(operation, complete, {...baseline, tenantId: ''});
+  propose(operation, complete, {...baseline, initialClaimReleaseId:'other'});
+}
+const transitions = spawnSync('cargo', ['run','--locked','--offline','--quiet','--example','exposure',
+  '--manifest-path','rust/packages/collection-release/Cargo.toml'], {
+  input: JSON.stringify(proposals.map(p => p.record)), encoding:'utf8', maxBuffer:8*1024*1024
+});
+if (transitions.error) throw transitions.error;
+assert.equal(transitions.status, 0, transitions.stderr);
+const baselineResults = JSON.parse(transitions.stdout);
+assert.equal(baselineResults.length, proposals.length);
+for (const [i, comparison] of proposals.entries()) {
+  assert.deepEqual(baselineResults[i], comparison.outcome, 'release baseline case '+i);
+}
+console.log('Matched '+proposals.length+' release exposure and reservation cases.');
