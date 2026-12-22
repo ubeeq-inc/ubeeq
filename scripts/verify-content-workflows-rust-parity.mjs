@@ -312,6 +312,30 @@ const rich = {
 };
 await detail(rich);
 await detail({ ...rich, state: "cancelled" });
+// Older private transfers can lack display and editor progress fields.
+// They must remain readable after restoration and on the next export.
+for (const omitted of [
+  ["title"],
+  ["checkpoint"],
+  ["title", "checkpoint", "arrangementConfirmed", "collectionType"],
+]) {
+  const restored = {
+    ...source,
+    entry: { intent: "add", target: unit },
+    units: [unit],
+    operationIds: [],
+  };
+  for (const name of omitted) delete restored[name];
+  await detail(restored);
+  add(
+    { command: "workflows", rows: drafts },
+    { items: await service.list(creatorId) },
+  );
+  add(
+    { command: "export", rows: drafts, presets: [] },
+    await service.exportArchive(creatorId),
+  );
+}
 const current = captureContentPreset({
   id: "gallery",
   creatorId,
