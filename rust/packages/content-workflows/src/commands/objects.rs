@@ -4,6 +4,10 @@
 use super::*;
 use std::collections::BTreeSet;
 mod blocks;
+pub use blocks::content_asset_references;
+pub(super) fn check_body(value: &Value) -> Result<()> {
+    blocks::check(value)
+}
 pub mod stage;
 
 #[derive(Debug)]

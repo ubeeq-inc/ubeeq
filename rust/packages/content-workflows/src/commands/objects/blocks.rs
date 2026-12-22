@@ -57,6 +57,41 @@ fn name(v: &Value) -> Option<&str> {
     v.as_str().map(trim).filter(|s| !s.is_empty())
 }
 
+/// Collect identities from recognized editor blocks and media comparisons.
+/// File IDs and external URLs never supply a canonical asset identity.
+/// Includes only nested blocks reachable through a supported parent. The
+/// host remains responsible for checking attachment and access evidence.
+pub fn content_asset_references<'a>(
+    body: &'a Value,
+    media: &'a Value,
+) -> std::result::Result<BTreeSet<&'a str>, crate::ReadError> {
+    check(body).map_err(|_| crate::ReadError::InvalidRecord)?;
+    let mut refs = BTreeSet::new();
+    let mut stack = vec![body];
+    while let Some(rows) = stack.pop() {
+        for row in rows.as_array().into_iter().flatten() {
+            if !name(&row["type"]).is_some_and(|t| TYPES.split_ascii_whitespace().any(|k| k == t)) {
+                continue;
+            }
+            if let Some(id) = name(either(row, "mediaId", "assetId")) {
+                refs.insert(id);
+            }
+            stack.push(either(row, "blocks", "children"));
+        }
+    }
+    for row in media.as_array().into_iter().flatten() {
+        let Some(id) = name(either(row, "mediaId", "assetId")) else {
+            continue;
+        };
+        refs.insert(id);
+        let item = either(&row["comparison"], "comparisonItem", "item");
+        if let Some(id) = name(either(item, "mediaId", "assetId")) {
+            refs.insert(id);
+        }
+    }
+    Ok(refs)
+}
+
 fn normalize(
     input: &Value,
     parent: &str,

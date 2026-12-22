@@ -4,24 +4,38 @@ on:
   pull_request:
     paths:
       - rust/packages/content-workflows/**
+      - rust/packages/portability/**
+      - rust/packages/ecmascript-date/**
       - rust/packages/runtime-contracts/**
       - packages/persistence/src/publication-copies.ts
-      - packages/portability/src/content-preparations.ts
+      - packages/portability/src/content-*.ts
+      - packages/portability/src/index.ts
+      - packages/core/src/content-blocks.ts
+      - packages/core/src/content-media.ts
+      - packages/core/src/content-asset-references.ts
       - packages/core/src/content-workflows.ts
       - packages/runtime/src/content-preparations.ts
       - scripts/verify-content-workflows-rust-parity.mjs
+      - scripts/verify-content-portability-rust-parity.mjs
       - package-lock.json
       - .github/workflows/rust-content-workflows.yml
   push:
     branches: [main]
     paths:
       - rust/packages/content-workflows/**
+      - rust/packages/portability/**
+      - rust/packages/ecmascript-date/**
       - rust/packages/runtime-contracts/**
       - packages/persistence/src/publication-copies.ts
-      - packages/portability/src/content-preparations.ts
+      - packages/portability/src/content-*.ts
+      - packages/portability/src/index.ts
+      - packages/core/src/content-blocks.ts
+      - packages/core/src/content-media.ts
+      - packages/core/src/content-asset-references.ts
       - packages/core/src/content-workflows.ts
       - packages/runtime/src/content-preparations.ts
       - scripts/verify-content-workflows-rust-parity.mjs
+      - scripts/verify-content-portability-rust-parity.mjs
       - package-lock.json
       - .github/workflows/rust-content-workflows.yml
 
@@ -57,7 +71,16 @@ jobs:
           cargo fmt --check --manifest-path "$manifest"
           cargo test --locked --offline --manifest-path "$manifest"
           cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
+      - name: Check the content export and import library
+        run: |
+          manifest=rust/packages/portability/Cargo.toml
+          cargo fetch --locked --manifest-path "$manifest"
+          cargo fmt --check --manifest-path "$manifest"
+          cargo test --locked --offline --manifest-path "$manifest"
+          cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
       - run: npm ci
       - run: npm run build
       - name: Compare workflow reads, draft commands and portable archives against the original functions
         run: node scripts/verify-content-workflows-rust-parity.mjs
+      - name: Compare export graphs and import preflight with the original functions
+        run: node scripts/verify-content-portability-rust-parity.mjs

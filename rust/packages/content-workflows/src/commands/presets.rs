@@ -9,6 +9,10 @@ use std::collections::BTreeSet;
 mod announcement;
 mod setup;
 
+pub(super) fn check_reusable(row: &Value) -> Result<()> {
+    setup::reusable(row).map(|_| ())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
     Capture,
