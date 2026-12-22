@@ -172,6 +172,24 @@ before issuing a short-lived upload grant. Refuse to refresh a grant
 if the file has changed, disappeared or completed. Store no upload
 URL, headers or grant in the draft, audit or receipt.
 
+## Revise a draft
+
+Use `commands::revise::Revise` with the current editor's scope,
+the workflow ID and a request containing `expectedRevision`,
+`operationId` and `patch`. Supported fields cover the title,
+arrangement, confirmation, checkpoint, settings, object roles,
+order, child collections and pending component changes. A revision
+can select only existing references or staged additions. Removed
+components lose their captions and alternative text. A removed primary
+falls back to the first remaining component.
+
+Derive the management permission from live membership and check it
+again on replay for collection selection. Condition the transaction
+on that membership, the current draft and the absence of a receipt.
+Commit the new draft, receipt and audit together. Return the projection
+and leave the current draft untouched on replay. An edit clears the
+previous review. No edit publishes a Work or changes an original.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.

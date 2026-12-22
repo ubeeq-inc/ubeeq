@@ -591,69 +591,77 @@ async function edit(action, opts = {}, status = 200) {
   let expected;
   try {
     const value =
-      action === "stage"
-        ? await service.stageUpload(
+      action === "patch"
+        ? await service.revise(
             creatorId,
             id,
             body.expectedRevision,
             body.operationId,
-            body.upload,
-            prepare,
+            body.patch,
           )
-        : action === "object"
-          ? await service.addObject(
+        : action === "stage"
+          ? await service.stageUpload(
               creatorId,
               id,
               body.expectedRevision,
               body.operationId,
-              body.object,
+              body.upload,
+              prepare,
             )
-          : action === "complete"
-            ? await service.completeUpload(
+          : action === "object"
+            ? await service.addObject(
                 creatorId,
                 id,
-                objectId,
                 body.expectedRevision,
                 body.operationId,
+                body.object,
               )
-            : action === "capture"
-              ? await service.capturePreset(
+            : action === "complete"
+              ? await service.completeUpload(
                   creatorId,
                   id,
+                  objectId,
                   body.expectedRevision,
                   body.operationId,
-                  body.preset,
                 )
-              : action === "revise"
-                ? await service.revisePreset(
+              : action === "capture"
+                ? await service.capturePreset(
                     creatorId,
                     id,
                     body.expectedRevision,
                     body.operationId,
-                    body.patch,
+                    body.preset,
                   )
-                : action === "cancel"
-                  ? await service.cancel(
+                : action === "revise"
+                  ? await service.revisePreset(
                       creatorId,
                       id,
                       body.expectedRevision,
                       body.operationId,
+                      body.patch,
                     )
-                  : action === "refresh"
-                    ? await service.refreshReferences(
+                  : action === "cancel"
+                    ? await service.cancel(
                         creatorId,
                         id,
                         body.expectedRevision,
                         body.operationId,
                       )
-                    : await service.applyPreset(
-                        creatorId,
-                        id,
-                        body.expectedRevision,
-                        body.operationId,
-                        body.presetId,
-                        body.expectedPresetRevision,
-                      );
+                    : action === "refresh"
+                      ? await service.refreshReferences(
+                          creatorId,
+                          id,
+                          body.expectedRevision,
+                          body.operationId,
+                        )
+                      : await service.applyPreset(
+                          creatorId,
+                          id,
+                          body.expectedRevision,
+                          body.operationId,
+                          body.presetId,
+                          body.expectedPresetRevision,
+                        );
     if (action === "capture") command.presetId = value.id;
     expected = { body: value, status: 200, ...writes };
     if (receipt) {
@@ -1885,6 +1893,225 @@ async function compareStagedUploads() {
   );
 }
 await compareStagedUploads();
+async function compareDraftRevisions() {
+  const before = cases.length;
+  const images = [
+    object("Park.png", 1),
+    { ...object("Trees.jpg", 2), sourceFileId: "source-2" },
+  ];
+  const pair = { ...source, objects: images, review: { id: "prior" } };
+  const revise = (patch, row = pair, status = 200, options = {}) =>
+    edit("patch", { row, body: { ...standard, patch }, ...options }, status);
+  const first = {
+    title: "City Park",
+    arrangement: "collection",
+    arrangementConfirmed: true,
+    checkpoint: "preview",
+    settings: { ...source.settings, access: "free" },
+    classifications: [{ id: "image-2", role: "preview", targets: ["image-1"] }],
+    objectOrder: ["image-2", "image-1"],
+  };
+  const receipt = await revise(first);
+  assert.equal(receipt.result.objects[0].provenance, "uploaded_prepared");
+  assert.equal(receipt.result.review, undefined);
+  await revise(first, null, 200, { receipt });
+  await revise({ ...first, title: "Other" }, source, 409, { receipt });
+  await revise(first, pair, 403, { manager: false });
+  await revise(first, null, 404);
+  await revise(first, { ...pair, state: "accepted" }, 409);
+  await revise({}, source);
+  await revise({ title: "" }, source, 200, { manager: false });
+  await revise({ title: "🌳".repeat(150) });
+  for (const value of [
+    "content",
+    "organize",
+    "access",
+    "preview",
+    "publish",
+    "announce",
+    "review",
+  ]) {
+    await revise({ checkpoint: value });
+  }
+  for (const arrangement of ["separate_works", "work", "collection"]) {
+    await revise({ arrangement, arrangementConfirmed: true });
+    await revise({ arrangement }, solo);
+  }
+  const change = (id, role, targets = []) => ({ id, role, targets });
+  for (const role of [
+    "preview",
+    "cover",
+    "attachment",
+    "original",
+    "excluded",
+  ]) {
+    await revise({ classifications: [change("image-2", role, ["image-1"])] });
+  }
+  const targeted = {
+    ...pair,
+    entry: { intent: "add", target: unit },
+    arrangement: "work",
+  };
+  await revise({ arrangement: "collection" }, targeted, 400);
+  await revise(
+    { classifications: [change("image-2", "cover", [unit.id])] },
+    targeted,
+  );
+  await revise(
+    { classifications: [change("image-2", "cover", [unit.id])] },
+    { ...pair, units: [unit] },
+  );
+  await revise({ arrangement: "work" }, { ...targeted, units: [unit] });
+  await revise(
+    { arrangement: "collection" },
+    { ...targeted, units: [unit] },
+    409,
+  );
+  await revise(
+    { classifications: [change("image-1", "excluded")] },
+    { ...pair, objects: [{ ...images[0], result: unit }, images[1]] },
+    409,
+  );
+  const collectionItem = {
+    ...images[0],
+    provenance: "existing",
+    existingCollection: collection,
+  };
+  const child = { id: "child", revision: 4, kind: "collection" };
+  const grouped = {
+    ...pair,
+    objects: [collectionItem, images[1]],
+    hierarchy: { state: "saved", children: [child] },
+  };
+  for (const ids of [
+    [child.id],
+    [],
+    [collection.id],
+    [collection.id, child.id],
+  ]) {
+    await revise({ childCollectionIds: ids }, grouped);
+  }
+  await revise({ classifications: [change("image-1", "excluded")] }, grouped);
+  await revise(
+    { classifications: [change("image-1", "preview")] },
+    grouped,
+    400,
+  );
+  await revise(
+    { childCollectionIds: [collection.id, collection.id] },
+    grouped,
+    400,
+  );
+  await revise({ childCollectionIds: ["missing"] }, grouped, 400);
+  const changes = {
+    id: "pending",
+    target: unit,
+    orderedIds: ["left", "right"],
+    additions: ["later"],
+    replacements: [],
+    state: "applied",
+    primaryId: "left",
+    componentMetadata: {
+      left: { altText: "old" },
+      right: { caption: "existing" },
+    },
+  };
+  const editing = { ...targeted, changes };
+  const revised = await revise({ pendingOrder: ["right", "later"] }, editing);
+  assert.equal(revised.result.changes.primaryId, "right");
+  assert.deepEqual(revised.result.changes.componentMetadata, {
+    right: { caption: "existing" },
+  });
+  await revise({ pendingOrder: [] }, editing);
+  await revise({ primaryId: "right" }, editing);
+  await revise(
+    {
+      pendingOrder: ["later", "left"],
+      primaryId: "left",
+      componentMetadata: {
+        later: { altText: "new", caption: "z".repeat(2000) },
+      },
+    },
+    editing,
+  );
+  const same = await revise(
+    {
+      pendingOrder: changes.orderedIds,
+      primaryId: "left",
+      componentMetadata: {
+        right: changes.componentMetadata.right,
+        left: changes.componentMetadata.left,
+      },
+    },
+    editing,
+  );
+  assert.equal(same.result.changes.state, "applied");
+  await revise({ componentMetadata: {} }, editing);
+  for (const patch of [
+    { pendingOrder: null },
+    { pendingOrder: ["later", "later"] },
+    { pendingOrder: ["foreign"] },
+    { primaryId: "later" },
+    { pendingOrder: [], primaryId: "right" },
+    { componentMetadata: null },
+    { componentMetadata: [] },
+    { componentMetadata: { foreign: {} } },
+    { componentMetadata: { left: { title: "wrong" } } },
+    { componentMetadata: { left: { altText: 8 } } },
+    { componentMetadata: { left: { caption: "z".repeat(2001) } } },
+  ]) {
+    await revise(patch, editing, 400);
+  }
+  for (const patch of [
+    undefined,
+    null,
+    { unknown: true },
+    { title: false },
+    { title: "a".repeat(301) },
+    { arrangement: "anything" },
+    { checkpoint: "later" },
+    { settings: {} },
+    { settings: { ...source.settings, publishDestinations: [{}] } },
+    { arrangementConfirmed: "yes" },
+    { objectOrder: ["image-1"] },
+    { objectOrder: ["image-2", "image-2"] },
+    { objectOrder: ["image-1", "other"] },
+    { classifications: {} },
+    { classifications: [change("image-2", "unknown")] },
+    { classifications: [change("other", "preview")] },
+    {
+      classifications: [
+        change("image-1", "original"),
+        change("image-1", "excluded"),
+      ],
+    },
+    {
+      classifications: [
+        change("image-1", "excluded"),
+        change("image-2", "preview", ["image-1"]),
+      ],
+    },
+    {
+      classifications: [
+        change("image-2", "preview", ["image-1"]),
+        change("image-1", "excluded"),
+      ],
+    },
+    { classifications: [change("image-2", "preview", ["unknown"])] },
+    { classifications: [{ id: "image-2", role: "original" }] },
+    { pendingOrder: [] },
+    { primaryId: "image-1" },
+    { componentMetadata: {} },
+  ]) {
+    await revise(patch, pair, 400);
+  }
+  console.log(
+    "Compared",
+    cases.length - before,
+    "workflow revisions, statuses, retained order and receipts.",
+  );
+}
+await compareDraftRevisions();
 const output = execFileSync(
   "cargo",
   [
