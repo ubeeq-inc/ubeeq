@@ -15,6 +15,8 @@ on:
       - packages/core/src/content-blocks.ts
       - packages/core/src/content-media.ts
       - scripts/verify-post-content-rust.mjs
+      - packages/core/src/collection-metadata*.ts
+      - scripts/verify-collection-metadata-rust.mjs
       - packages/runtime/src/creator-intake.ts
       - packages/runtime/src/creator-collections.ts
       - packages/runtime/src/retained-repository-store.ts
@@ -45,6 +47,8 @@ on:
       - packages/core/src/content-blocks.ts
       - packages/core/src/content-media.ts
       - scripts/verify-post-content-rust.mjs
+      - packages/core/src/collection-metadata*.ts
+      - scripts/verify-collection-metadata-rust.mjs
       - packages/runtime/src/creator-intake.ts
       - packages/runtime/src/creator-collections.ts
       - packages/runtime/src/retained-repository-store.ts
@@ -119,6 +123,16 @@ jobs:
           cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
           node scripts/verify-profile-content-rust-parity.mjs
           node scripts/verify-post-content-rust.mjs
+      - name: Compare collection metadata proposals and graph ownership
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          manifest=rust/packages/collection-metadata/Cargo.toml
+          cargo fetch --locked --manifest-path "$manifest"
+          cargo fmt --check --manifest-path "$manifest"
+          cargo test --locked --offline --manifest-path "$manifest"
+          cargo clippy --locked --offline --all-targets --manifest-path "$manifest" -- -D warnings
+          node scripts/verify-collection-metadata-rust.mjs
       - name: Compare runtime Creator registration and durable receipts
         env:
           RUSTUP_TOOLCHAIN: 1.100.0
