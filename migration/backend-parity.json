@@ -228,12 +228,12 @@
         "command": "node scripts/verify-reference-api-rust-parity.mjs",
         "driver": {
           "path": "scripts/verify-reference-api-rust-parity.mjs",
-          "sha256": "c56b1b30829e967ad477520692eb41cb1999a5180b16fbe20a805fd8d20f19e1"
+          "sha256": "1cdbb065ae9d8653d2bc524d6712130e273dfb3bcc700c68381c36e813baac73"
         },
         "fixtures": [
           {
             "path": "migration/reference-api-parity.json",
-            "sha256": "5a3d18ab8170afc27e4dd22f12d9c7d41f0e79af1e9c6ffcc74cba647143a77f"
+            "sha256": "61e42c0c75cad441180b717aad4709eaf88991778a30df58c6b93836c170ab64"
           }
         ],
         "rustSources": [
@@ -337,7 +337,20 @@
               "import",
               "imported",
               "complete",
-              "delete"
+              "delete",
+              "publish-live",
+              "public-live",
+              "public-released",
+              "withdraw-live",
+              "regional-read",
+              "regional-local",
+              "directory-first",
+              "directory-middle",
+              "directory-last",
+              "content-completed",
+              "studio-withdraw",
+              "collection-delete",
+              "collections-after-delete"
             ]
           },
           "invalid-input": {
@@ -347,7 +360,13 @@
               "invalid-import",
               "upload-invalid",
               "stale",
-              "conflict"
+              "conflict",
+              "publish-conflict",
+              "regional-double-slash",
+              "inbox-invalid",
+              "content-invalid",
+              "content-checksum",
+              "collection-delete-stale"
             ]
           },
           "authorization": {
@@ -358,7 +377,20 @@
               "second",
               "foreign",
               "claim-no-operations",
-              "regional"
+              "regional",
+              "publish-foreign",
+              "publish-held",
+              "publish-replay-foreign",
+              "public-held",
+              "public-withdrawn",
+              "directory-denied",
+              "directory-no-session",
+              "directory-spoofed-creator",
+              "regional-external",
+              "external-registration",
+              "verification-request",
+              "inbox-policy",
+              "contributors-disabled"
             ]
           },
           "replay": {
@@ -368,7 +400,12 @@
               "upload-replay",
               "complete-replay",
               "import-replay",
-              "manifest-conflict"
+              "manifest-conflict",
+              "publish-replay",
+              "withdraw-replay",
+              "publish-withdrawn-replay",
+              "content-completed",
+              "studio-withdraw"
             ]
           },
           "partial-failure": {
