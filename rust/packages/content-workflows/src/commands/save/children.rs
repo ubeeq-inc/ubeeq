@@ -105,6 +105,32 @@ impl Accepted {
                 "This preparation changed. Reload its current draft before saving.",
             ));
         }
+        let Progress {
+            expected,
+            next,
+            work_ids,
+        } = self.progress(scope, current, receipts, can_manage)?;
+        if &expected != current {
+            return Err(damaged());
+        }
+        if let Some(child) = next {
+            return Ok(Step::Child(child));
+        }
+        Ok(Step::Assembled(Assembled {
+            parent: self,
+            current,
+            work_ids,
+        }))
+    }
+    pub(super) fn progress<'a>(
+        &'a self,
+        scope: Scope<'a>,
+        current: &'a Value,
+        receipts: &BTreeMap<String, Value>,
+        can_manage: bool,
+    ) -> Result<Progress<'a>> {
+        let snapshot = self.snapshot();
+        let completion = self.completion_id();
         let mut expected = snapshot.clone();
         expected["state"] = json!("accepted");
         let revision = revision(&snapshot["revision"])
@@ -127,6 +153,9 @@ impl Accepted {
                 continue;
             }
             let child = Child::new(self, current, scope, original, can_manage)?;
+            if child.receipt_id() == completion {
+                return Err(damaged());
+            }
             if let Some(receipt) = receipts.get(child.receipt_id()) {
                 if next.is_some() {
                     return Err(damaged());
@@ -139,12 +168,6 @@ impl Accepted {
                 next = Some(child)
             }
         }
-        if &expected != current {
-            return Err(damaged());
-        }
-        if let Some(child) = next {
-            return Ok(Step::Child(child));
-        }
         if target {
             for item in snapshot["objects"].as_array().ok_or_else(damaged)? {
                 if matches!(item["role"].as_str(), Some("cover" | "attachment"))
@@ -154,12 +177,18 @@ impl Accepted {
                 }
             }
         }
-        Ok(Step::Assembled(Assembled {
-            parent: self,
-            current,
+        Ok(Progress {
+            expected,
+            next,
             work_ids,
-        }))
+        })
     }
+}
+
+pub(super) struct Progress<'a> {
+    pub(super) expected: Value,
+    pub(super) next: Option<Child<'a>>,
+    pub(super) work_ids: Vec<String>,
 }
 
 impl<'a> Child<'a> {

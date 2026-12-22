@@ -1,5 +1,5 @@
-// Stop the real workflow service at its final parent transaction. Compare
-// every intermediate commit independently with the Rust recovery planner.
+// Compare the real service at each commit. Interrupt after the last
+// child, resume by workflow ID, then replay after a later draft edit.
 import assert from "node:assert/strict";
 import { publicationIdentityHash as hash } from "@ubeeq/persistence";
 import { ContentWorkflowService } from "@ubeeq/runtime/content-preparations";
@@ -20,7 +20,9 @@ export async function compareChildren({
   const finish = hash([body.operationId, "complete"]);
   let commits = 0,
     complete = 0,
-    failures = 0;
+    failures = 0,
+    finished = 0,
+    resumes = 0;
   const photo = (index, role = "original", targets = [], media = "image") => ({
     ...object("Café #" + index + ".jpg", index, role),
     targets,
@@ -91,6 +93,26 @@ export async function compareChildren({
       files[key] = value ? { ...files[key], ...value } : null;
     }
     const stop = Symbol("end of children");
+    let interrupted = false,
+      finishedReceipt,
+      organization,
+      writesAfterSave = 0;
+    const state = {
+      revision: 7,
+      mappings: [],
+      pending: [],
+      observations: [],
+      workPublicationHistory: { old: now },
+    };
+    const result = () =>
+      structuredClone({
+        draft,
+        operation,
+        receipt: finishedReceipt,
+        receiptId: finish,
+        organization: organization ?? null,
+      });
+
     const bucket = (k) => {
       assert.ok(
         k.startsWith("content-workflow:" + tenantId + ":" + creatorId + ":"),
@@ -115,21 +137,32 @@ export async function compareChildren({
       supportsConditionalTransactions: true,
       run: async (run) => run(),
       list: async (k) => {
+        if (bucket(k) === "operation") return structuredClone([operation]);
         assert.equal(bucket(k), "preset");
         return [];
       },
       get: async (k, key) => {
+        if (bucket(k) === "operation") {
+          assert.equal(key, body.operationId);
+          return structuredClone(operation);
+        }
         if (bucket(k) === "draft") {
           assert.equal(key, id);
           return structuredClone(draft);
         }
         assert.equal(bucket(k), "receipt");
         if (key === body.operationId) {
-          assert.equal(receipt, undefined);
-          return;
+          return structuredClone(receipt);
         }
+        if (children[key]) return structuredClone(children[key]);
+        if (key === finish && finishedReceipt)
+          return structuredClone(finishedReceipt);
         assert.equal(current, undefined);
         if (key === finish) {
+          if (!interrupted) {
+            interrupted = true;
+            throw stop;
+          }
           if (snapshot.entry.target?.kind === "work") {
             ids.push(
               ...objects
@@ -149,7 +182,8 @@ export async function compareChildren({
           }
           add(input(), { assembled: ids });
           complete++;
-          throw stop;
+          current = { ...input(), stage: "complete", state };
+          return;
         }
         assert.equal(children[key], undefined);
         current = input();
@@ -157,6 +191,7 @@ export async function compareChildren({
       },
       put: async (k, key, value) => {
         const kind = bucket(k);
+        if (finishedReceipt) writesAfterSave++;
         if (kind === "draft") {
           assert.equal(key, id);
           draft = structuredClone(value);
@@ -172,6 +207,12 @@ export async function compareChildren({
           assert.equal(value.result.state, "accepted");
           assert.deepEqual(value.result, operation);
           receipt = structuredClone(value);
+          return;
+        }
+        if (key === finish) {
+          assert.equal(operation.state, "completed");
+          assert.deepEqual(value.result, draft);
+          finishedReceipt = structuredClone(value);
           return;
         }
         const result = structuredClone({ draft, child: key, record: value });
@@ -204,6 +245,22 @@ export async function compareChildren({
       getCreatorCollection: async (t, id) => {
         assert.equal(t, tenantId);
         return structuredClone(collections[id]);
+      },
+      getCollectionOrganization: async (t, c) => {
+        assert.equal(t, tenantId);
+        assert.equal(c, creatorId);
+        return structuredClone(state);
+      },
+      commitCollectionOrganization: async (data) => {
+        assert.equal(organization, undefined);
+        assert.equal(data.expectedRevision, state.revision);
+        const key = data.collection.collectionId;
+        assert.equal(
+          data.expectedCollectionRevision,
+          collections[key]?.revision ?? 0,
+        );
+        organization = structuredClone(data);
+        collections[key] = structuredClone(data.collection);
       },
       listWorksByCreator: async () => Object.values(works),
       createWork: async (row) => {
@@ -260,8 +317,37 @@ export async function compareChildren({
       assert.fail("A complete save must reach the final transaction");
     } catch (error) {
       if (error === stop) {
-        assert.equal(options.fail, undefined);
-        return;
+        try {
+          options.onResume?.(works);
+          const response = await service.resume(creatorId, id);
+          assert.equal(options.fail, undefined);
+          assert.ok(finishedReceipt);
+          assert.deepEqual(response, draft);
+          add(current, result());
+          finished++;
+          current = undefined;
+          const settled = structuredClone(response);
+          draft.title = "An unrelated later edit";
+          draft.revision++;
+          const replay = await service.saveDraft(
+            creatorId,
+            id,
+            body.expectedRevision,
+            body.operationId,
+          );
+          assert.deepEqual(replay, settled);
+          assert.equal(draft.title, "An unrelated later edit");
+          assert.equal(writesAfterSave, 0);
+          add(
+            { ...input(), stage: "replay", completed: finishedReceipt },
+            { response: replay },
+          );
+          resumes++;
+          return;
+        } catch (failure) {
+          if (!options.fail) throw failure;
+          error = failure;
+        }
       }
       assert.ok(
         current && error.code && error.code === options.fail,
@@ -353,9 +439,96 @@ export async function compareChildren({
     },
     collections: { book: { ...common, collectionId: "book" } },
   });
-  await fixture([one, photo(2, "cover")], {
-    patch: { entry: { intent: "edit", target: ref } },
+  const edit = (target, more = {}) => ({
+    entry: { intent: "add", target },
+    units: [target],
+    changes: {
+      id: "changes",
+      target,
+      orderedIds: ["prior"],
+      additions: [],
+      state: "applied",
+      replacements: [],
+      ...more,
+    },
   });
+  const priorWork = { prior: { ...common, workId: "prior" } };
+  await fixture([one, photo(2, "cover")], {
+    patch: edit(ref),
+    works: priorWork,
+  });
+  await fixture([one, photo(2, "cover"), photo(3, "attachment")], {
+    patch: edit(ref, { primaryId: "prior", additions: [one.id] }),
+    works: priorWork,
+  });
+  await fixture([{ ...one, result: ref }, photo(2, "attachment")], {
+    patch: edit(ref),
+    works: priorWork,
+  });
+  await fixture([one], {
+    patch: edit(ref, { additions: [one.id] }),
+    works: priorWork,
+  });
+  await fixture([one], {
+    patch: edit(ref),
+    works: priorWork,
+    onResume: (dictionary) => delete dictionary.prior,
+    fail: "not_found",
+  });
+  await fixture([one], {
+    patch: edit(ref),
+    works: priorWork,
+    onResume: (dictionary) => dictionary.prior.revision++,
+    fail: "revision_conflict",
+  });
+  const book = { kind: "collection", id: "book", revision: 5 };
+  const books = { book: { ...common, collectionId: "book" } };
+  await fixture([one, two], {
+    patch: { ...edit(book), arrangement: "collection" },
+    collections: books,
+  });
+  const group = workId("collection"),
+    create = { arrangement: "collection", title: "Café 冬" };
+  await fixture([one, two], { patch: create });
+  await fixture([one, article(2)], { patch: create });
+  await fixture([linked, { ...linked, id: "copy" }], {
+    patch: create,
+    works: priorWork,
+  });
+  const volume = {
+    ...create,
+    settings: {
+      ...source.settings,
+      structure: { collectionType: "volume", cover: "none", order: "intake" },
+    },
+    hierarchy: { state: "draft", children: [book] },
+  };
+  await fixture([collection, one], { patch: volume, collections: books });
+  await fixture([{ ...collection, role: "excluded" }, one], {
+    patch: volume,
+    collections: books,
+  });
+  const existing = {
+    ...common,
+    collectionId: group,
+    type: "collection",
+    coverAssetId: "old",
+    visibility: "private",
+  };
+  await fixture([one, two], {
+    patch: create,
+    collections: { [group]: existing },
+  });
+  await fixture([article(1)], {
+    patch: create,
+    collections: { [group]: existing },
+  });
+  await fixture([one], {
+    patch: create,
+    collections: { [group]: { ...existing, status: "published" } },
+    fail: "revision_conflict",
+  });
+
   const prior = { ...common, workId: work };
   await fixture([one], { works: { [work]: prior } });
   await fixture([article(1)], {
@@ -410,8 +583,12 @@ export async function compareChildren({
     commits,
     "save children,",
     complete,
-    "finished sequences and",
+    "assembled sequences,",
+    finished,
+    "completions,",
+    resumes,
+    "replays and",
     failures,
-    "child denials.",
+    "denials.",
   );
 }

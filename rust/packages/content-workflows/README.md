@@ -238,6 +238,37 @@ guess whether a child ran after a lost response.
   or pending intake IDs when editing an existing Work. The parent
   still needs completion. No child publishes content.
 
+## Complete or replay a save
+
+For an explicit resume, supply the scoped draft and the complete
+operation list to `commands::save::resume`. Resolve the original
+command and receipt with the current caller’s authority. An ambiguous
+operation or failed read requires reconciliation. With no pending save,
+return only the current editor projection.
+
+Read `Accepted::completion_id` before continuing. If a final receipt
+exists, call `replay_completion` with the original operation, current
+management permission and all child receipts. Return the verified
+projection without writing to the draft. A later edit remains intact.
+
+Once all children are assembled, load `Assembled::dependencies` at
+their recorded revisions. If `Accepted::collection_id` is present, also
+resolve the scoped organization state, profile and aliases. Call
+`Assembled::complete` and commit the following in one transaction.
+
+- Check the still-pending operation, draft, receipt set, unit versions
+  and current tenant, Creator, cell, role and hold conditions.
+- For a collection, guard organization and collection revisions, slug
+  availability and membership before saving the proposed profile and
+  ordered members. Carry forward publication history and existing
+  organization state. New collections start private.
+- Persist the returned draft, completed operation, insert-only completion
+  receipt and host audit together. Return only `response` after commit.
+  On a lost reply, read the receipt again before doing further work.
+
+Completing a save returns to review. A proposed edit to an existing
+target remains pending until the separate approval and apply commands.
+
 ## Local checks
 
 Use Node 22.5 or newer and a Rust 2024 toolchain from the repository root.

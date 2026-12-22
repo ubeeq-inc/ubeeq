@@ -7,9 +7,13 @@ use std::collections::BTreeSet;
 mod assembly;
 mod attachments;
 mod children;
+mod collection;
+mod complete;
 pub use assembly::{WorkInput, WorkUpdate};
 pub use attachments::Attachment;
 pub use children::{Assembled, Child, ChildPlan, Step};
+pub use collection::Organization;
+pub use complete::{Completion, resume};
 
 #[derive(Debug)]
 pub struct Save<'a>(Edit<'a>);
