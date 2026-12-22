@@ -433,6 +433,7 @@ async function edit(action, opts = {}, status = 200) {
   } = opts;
   let reads = 0;
   const intake = action === "object" || action === "complete";
+  const saveDraft = action === "accept-save";
   const presetEdit = action === "capture" || action === "revise";
   const command = {
     command:
@@ -444,6 +445,7 @@ async function edit(action, opts = {}, status = 200) {
             ? "preset-edit"
             : "edit",
     ...(action === "stage" ? { local, current } : {}),
+    ...(saveDraft ? { defaults: defaultContentPreparation() } : {}),
     ...(intake ? { file, current, checksum, objectId, assets } : {}),
     ...(presetEdit
       ? {
@@ -465,8 +467,26 @@ async function edit(action, opts = {}, status = 200) {
   };
   const writes = {};
   let previousVersion;
+  let depth = 0;
+  const accepted = Symbol("stop after durable acceptance");
   const storage = {
     ...atomic,
+    async run(operation) {
+      depth++;
+      try {
+        const result = await operation();
+        // Interrupt after the first outer transaction, before the
+        // service assembles a single child. Exercise nested reads too.
+        if (saveDraft && depth === 1 && result?.state === "accepted") {
+          assert.deepEqual(result, (receipt ?? writes.receipt).result);
+          assert.deepEqual(writes.operation, receipt ? undefined : result);
+          throw accepted;
+        }
+        return result;
+      } finally {
+        depth--;
+      }
+    },
     get: async (k, key) => {
       if (k === "content-workflow:tenant:author:receipt") {
         assert.equal(key, body.operationId);
@@ -496,7 +516,11 @@ async function edit(action, opts = {}, status = 200) {
         previousVersion = undefined;
         return;
       }
-      assert.ok(bucket === "draft" || bucket === "receipt");
+      assert.ok(
+        bucket === "draft" ||
+          bucket === "receipt" ||
+          (saveDraft && bucket === "operation"),
+      );
       assert.equal(key, bucket === "draft" ? id : body.operationId);
       assert.equal(writes[bucket], undefined);
       writes[bucket] = structuredClone(value);
@@ -525,7 +549,7 @@ async function edit(action, opts = {}, status = 200) {
         lookup(t, "collection", k).order.map((workId) => ({ workId })),
       getCreatorById: async (c) => ({ creatorId: c, status: "active" }),
       getWork: async (t, k) => {
-        if (action === "refresh" || intake)
+        if (action === "refresh" || intake || saveDraft)
           return lookup(t, "work", k)?.profile;
         assert.equal(t, tenantId);
         assert.ok(Object.hasOwn(works, k));
@@ -542,6 +566,10 @@ async function edit(action, opts = {}, status = 200) {
     {
       ...host,
       canManageCollections: (id) => id === creatorId && manager,
+      defaultSettings: () => {
+        assert.ok(saveDraft);
+        return defaultContentPreparation();
+      },
       inspectOriginal: async (source) => {
         assert.ok(file);
         assert.deepEqual(source, file);
@@ -590,8 +618,14 @@ async function edit(action, opts = {}, status = 200) {
   };
   let expected;
   try {
-    const value =
-      action === "patch"
+    const value = saveDraft
+      ? await service.saveDraft(
+          creatorId,
+          id,
+          body.expectedRevision,
+          body.operationId,
+        )
+      : action === "patch"
         ? await service.revise(
             creatorId,
             id,
@@ -671,16 +705,27 @@ async function edit(action, opts = {}, status = 200) {
         presetEdit ? writes.versions.at(-1) : writes.draft,
         action === "stage" ? value.draft : value,
       );
-      assert.deepEqual(writes.receipt.result, value);
+      assert.deepEqual(
+        writes.receipt.result,
+        saveDraft ? { state: "saved_incomplete", draft: value } : value,
+      );
     }
   } catch (e) {
-    assert.ok(e.code && e.code !== "ERR_ASSERTION", e.stack);
-    expected = {
-      status: e.status ?? (e.code === "revision_conflict" ? 409 : 400),
-      body: { code: e.code, message: e.message },
-    };
-    assert.deepEqual(writes, {});
+    if (e === accepted) {
+      const { state, draft, id } = (receipt ?? writes.receipt).result;
+      if (receipt) assert.deepEqual(writes, {});
+      else assert.equal(writes.draft.state, "accepted");
+      expected = { status: 200, body: { state, draft, id }, ...writes };
+    } else {
+      assert.ok(e.code && e.code !== "ERR_ASSERTION", e.stack);
+      expected = {
+        status: e.status ?? (e.code === "revision_conflict" ? 409 : 400),
+        body: { code: e.code, message: e.message },
+      };
+      assert.deepEqual(writes, {});
+    }
   }
+  assert.equal(depth, 0);
   assert.equal(
     expected.status,
     status,
@@ -2112,6 +2157,175 @@ async function compareDraftRevisions() {
   );
 }
 await compareDraftRevisions();
+async function compareSaveAcceptance() {
+  const before = cases.length;
+  const ready = {
+    ...solo,
+    arrangement: "work",
+    arrangementConfirmed: true,
+    review: { id: "reviewed" },
+    operationIds: Array.from({ length: 100 }, (_, i) => "accepted-" + i),
+  };
+  const gallery = {
+    ...collectionUnit,
+    arrangement: "collection",
+    arrangementConfirmed: true,
+  };
+  const paired = {
+    ...preview,
+    arrangement: "work",
+    arrangementConfirmed: true,
+    objects: [solo.objects[0], { ...preview.objects[1], targets: ["image-3"] }],
+  };
+  const save = (row = ready, extra = {}, status = 200) =>
+    edit("accept-save", { row, presets: [], ...extra }, status);
+  const incomplete = await save(source);
+  assert.equal(incomplete.result.state, "saved_incomplete");
+  const accepted = await save();
+  assert.equal(accepted.result.state, "accepted");
+  assert.equal(accepted.result.draft.revision, 2);
+  assert.equal(accepted.result.draft.review.id, "reviewed");
+  for (const receipt of [incomplete, accepted]) {
+    await save(null, { receipt });
+    await save(gallery, { receipt });
+    await save(
+      null,
+      { receipt, body: { ...standard, expectedRevision: 4 } },
+      409,
+    );
+  }
+  await save(null, {}, 404);
+  await save(ready, { body: {} }, 400);
+  await save(ready, { body: { ...standard, operationId: "?" } }, 400);
+  await save(ready, { body: { operationId: "no-revision" } }, 409);
+  for (const state of ["cancelled", "accepted"])
+    await save({ ...ready, state }, {}, 409);
+  for (const title of ["", "  ", "\uFEFF", "\u0085"])
+    await save({ ...ready, title });
+  for (const state of ["pending", "processing", "failed", "reference"]) {
+    await save({ ...ready, objects: [{ ...ready.objects[0], state }] });
+  }
+  for (const role of ["cover", "attachment", "excluded", "preview"]) {
+    await save(
+      { ...ready, objects: [{ ...ready.objects[0], role }] },
+      {},
+      ["attachment", "cover"].includes(role) ? 400 : 200,
+    );
+  }
+  await save(gallery, { manager: false }, 403);
+  await save({ ...source, arrangement: "collection" }, { manager: false }, 403);
+  const album = await save(gallery);
+  assert.equal(album.result.draft.collectionType, "gallery");
+  await save({ ...gallery, arrangementConfirmed: false });
+  await save({
+    ...gallery,
+    objects: [gallery.objects[0], { ...gallery.objects[1], media: "video" }],
+  });
+  await save({ ...gallery, arrangement: "separate_works" });
+  for (const role of ["cover", "attachment", "preview"]) {
+    await save({
+      ...gallery,
+      objects: [...gallery.objects, object("extra", 7, role)],
+    });
+    await save({
+      ...gallery,
+      objects: [
+        ...gallery.objects,
+        { ...object("extra", 7, role), targets: ["image-1"] },
+      ],
+    });
+  }
+  await save(
+    { ...ready, objects: [ready.objects[0], ready.objects[0]] },
+    {},
+    400,
+  );
+  await save(
+    {
+      ...gallery,
+      arrangement: "work",
+      objects: [
+        {
+          ...gallery.objects[0],
+          existingWork: unit,
+          provenance: "existing",
+          state: "reference",
+        },
+        gallery.objects[1],
+      ],
+    },
+    {},
+    409,
+  );
+  await save({
+    ...gallery,
+    objects: [
+      {
+        ...gallery.objects[0],
+        existingCollection: collection,
+        provenance: "existing",
+        state: "reference",
+      },
+    ],
+  });
+  await save({
+    ...ready,
+    settings: { ...ready.settings, preview: "uploaded" },
+  });
+  await save({
+    ...ready,
+    settings: { ...ready.settings, preview: "uploaded" },
+    previews: rich.previews,
+  });
+  const preferred = await save(ready, { presets: [general, image, article] });
+  assert.equal(preferred.result.draft.preset.id, "image");
+  await save(ready, { presets: [image, { ...image, id: "other" }] }, 400);
+  await save(ready, { presets: [{ ...image, archived: true }, general] });
+  await save(
+    { ...ready, settings: { ...ready.settings, access: "free" } },
+    { presets: [image] },
+  );
+  await save(
+    { ...ready, preset: { id: "older", revision: 1, name: "Older" } },
+    { presets: [general] },
+  );
+  await save(gallery, { presets: [typed] });
+  await save(paired, { presets: [prepared] });
+  const pairedPreset = await save(paired, { presets: [image, prepared] });
+  assert.equal(pairedPreset.result.draft.preset.id, "image");
+  assert.equal(pairedPreset.result.draft.settings.preview, "uploaded");
+  const linked = {
+    ...source,
+    entry: { intent: "edit", target: unit },
+    units: [unit],
+  };
+  for (const profile of [
+    null,
+    targetWork({ creatorId: "different" }),
+    targetWork({ tenantId: "other" }),
+    targetWork({ archivedAt: instant }),
+    targetWork({ managementState: "archived" }),
+    targetWork({ status: "deleted" }),
+  ]) {
+    await save(linked, { targets: { work: { asset: profile } } }, 404);
+  }
+  await save(linked, { targets }, 409);
+  await save(linked, {
+    targets: { work: { asset: targetWork({ revision: 7 }) } },
+    presets: [image, general],
+  });
+  await save({ ...linked, units: [collection] }, { manager: false }, 403);
+  await save(
+    { ...linked, units: [collection] },
+    { targets: { collection: { book: targetVolume({ revision: 0 }) } } },
+  );
+  console.log(
+    "Compared",
+    cases.length - before,
+    "save decisions, accepted operations, incomplete drafts and retries.",
+  );
+}
+await compareSaveAcceptance();
 const output = execFileSync(
   "cargo",
   [

@@ -39,6 +39,57 @@ fn preset_edit(s: Scope<'_>, input: &Value, state: State<'_>) -> Value {
     }
 }
 
+fn accept_save(s: Scope<'_>, input: &Value, state: State<'_>) -> Value {
+    use ubeeq_content_workflows::commands::save::{Decision, Save};
+    let result = Save::parse(input["id"].as_str().unwrap(), &input["body"]).and_then(|save| {
+        let mut refs = References {
+            can_manage_collections: input["manager"] == true,
+            ..Default::default()
+        };
+        if let Some(row) = state.draft.filter(|_| state.receipt.is_none()) {
+            for unit in save.dependencies(s, row, refs.can_manage_collections)? {
+                let value = match &unit {
+                    Unit::Work(id) => &input["targets"]["work"][id],
+                    Unit::Collection(id) => &input["targets"]["collection"][id],
+                };
+                refs.units.insert(
+                    unit,
+                    (!value.is_null()).then(|| Snapshot {
+                        profile: value["profile"].clone(),
+                        ordered_ids: None,
+                    }),
+                );
+            }
+        }
+        save.plan(
+            s,
+            state,
+            &refs,
+            &input["defaults"],
+            input["now"].as_str().unwrap(),
+        )
+    });
+    match result {
+        Ok(plan) => {
+            let mut out = match plan.decision {
+                Decision::Accepted(op) => {
+                    json!({"status":200,"body":{"state":"accepted","draft":op.snapshot(),"id":op.operation_id()}})
+                }
+                Decision::Incomplete(row) => json!({"status":200,"body":row}),
+            };
+            if let Some(update) = plan.update {
+                out["draft"] = update.draft;
+                out["receipt"] = update.receipt;
+                if let Some(operation) = update.operation {
+                    out["operation"] = operation;
+                }
+            }
+            out
+        }
+        Err(e) => json!({"status":e.status,"body":{"code":e.code,"message":e.message}}),
+    }
+}
+
 fn edit(s: Scope<'_>, input: &Value) -> Value {
     let id = input["id"].as_str().unwrap();
     let body = &input["body"];
@@ -66,6 +117,9 @@ fn edit(s: Scope<'_>, input: &Value) -> Value {
         presets: input["presets"].as_array().unwrap(),
         work_media,
     };
+    if input["action"] == "accept-save" {
+        return accept_save(s, input, state);
+    }
     if input["command"] == "preset-edit" {
         return preset_edit(s, input, state);
     }
