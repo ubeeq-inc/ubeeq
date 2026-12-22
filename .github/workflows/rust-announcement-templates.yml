@@ -5,6 +5,8 @@ on:
     paths:
       - rust/packages/announcement-templates/**
       - rust/packages/collection-release/**
+      - rust/packages/runtime-contracts/**
+      - packages/core/src/websites.ts
       - scripts/verify-collection-release-rust-parity.mjs
       - packages/core/src/**announcement*.ts
       - packages/core/src/collection-release-readiness.ts
@@ -17,6 +19,8 @@ on:
     paths:
       - rust/packages/announcement-templates/**
       - rust/packages/collection-release/**
+      - rust/packages/runtime-contracts/**
+      - packages/core/src/websites.ts
       - scripts/verify-collection-release-rust-parity.mjs
       - packages/core/src/**announcement*.ts
       - packages/core/src/collection-release-readiness.ts
