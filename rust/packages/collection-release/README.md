@@ -123,6 +123,22 @@ for the scheduling zones on the host. Missing zones fail validation.
 Template failures use fixed messages to avoid echoing saved input.
 Validation grants no delivery permission.
 
+## Destination candidates
+
+`observations::Destinations` accepts a tenant, Creator and collection from
+the current authorized cell. Supply the native provider name or records
+for an enabled gallery mapping, a channel or a named website gallery.
+`Destination::from_binding` accepts an existing selection. Only the five
+identity fields and the original tuple key are retained from a binding.
+A recognized gallery can also supply a canonical public URL. Folder IDs
+alone cannot identify a public gallery number.
+
+The host must verify the current role, site edit access, account assignment,
+installation and product capabilities before projecting any choices.
+A missing account can preserve a mapping for repair. A candidate cannot
+authorize delivery or satisfy a release requirement. No operation looks up
+credentials or contacts a provider.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

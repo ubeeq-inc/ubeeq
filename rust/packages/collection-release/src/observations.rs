@@ -6,9 +6,11 @@ use super::{InvalidInput, destination_key, field, identity, instant};
 use serde_json::{Value, json};
 use ubeeq_announcement_templates::durable_url;
 
+mod destinations;
 mod forum;
 mod gallery;
 mod website;
+pub use destinations::{Destination, Destinations};
 pub use gallery::Gallery;
 pub use website::Website;
 

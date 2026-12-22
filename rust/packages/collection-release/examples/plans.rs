@@ -1,5 +1,6 @@
 //! Compare JSON fixtures locally. No storage or network clients.
 use serde_json::{Value, json};
+use ubeeq_collection_release::observations::Destination;
 use ubeeq_collection_release::plans::{self, PlanError};
 
 fn run(input: &Value) -> Result<Value, PlanError> {
@@ -7,6 +8,12 @@ fn run(input: &Value) -> Result<Value, PlanError> {
     let revision = input["expectedRevision"].as_u64().unwrap_or(0);
     let now = input["now"].as_str().unwrap_or_default();
     match input["operation"].as_str().unwrap() {
+        "destination" => Destination::from_binding(&input["binding"])
+            .map(|v| json!({"binding":v.binding(),"key":v.key()}))
+            .map_err(|_| PlanError {
+                code: "INVALID_INPUT",
+                message: "A bounded, nonempty identity is required.",
+            }),
         "preferences" => plans::preferences::validate(&input["settings"]).map(|_| Value::Null),
         "create" => plans::create(&input["fields"]),
         "evaluate" => plans::evaluate(input),

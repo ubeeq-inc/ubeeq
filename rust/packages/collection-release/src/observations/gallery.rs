@@ -51,7 +51,7 @@ fn gallery_number(raw: &str, username: &str, id: &str) -> Option<String> {
     Some(parts[2].to_owned())
 }
 
-fn link(account: &Value, gallery: &Value, id: &str) -> Option<String> {
+pub(super) fn link(account: &Value, gallery: &Value, id: &str) -> Option<String> {
     let username = account["externalUsername"].as_str()?;
     if username.is_empty()
         || username.len() > 1000
