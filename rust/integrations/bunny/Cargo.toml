@@ -1,0 +1,10 @@
+[package]
+name = "ubeeq-bunny"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+description = "Validate and format unsigned Bunny Stream and Storage links"
+
+[dev-dependencies]
+serde_json = "1"
