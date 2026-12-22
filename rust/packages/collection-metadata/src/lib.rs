@@ -4,6 +4,7 @@
 mod fields;
 mod planner;
 mod routes;
+pub mod service;
 
 pub use fields::{
     FIELDS, Field, apply_native_metadata, assert_editable_metadata, assert_metadata_patch,

@@ -38,3 +38,34 @@ From the repository root after installing and building the workspaces,
 run `cargo test --locked --manifest-path rust/packages/collection-metadata/Cargo.toml`
 and `node scripts/verify-collection-metadata-rust.mjs`. The example binary
 accepts only local test fixtures. No live platform or storage is needed.
+
+## Metadata commands
+
+Use `service::execute` for initialize, relate, refresh, configure-preview,
+propose, copy-preview, apply, reject, pause, resume and detach. Implement
+`service::Host` against trusted current records in one tenant, Creator and
+home cell. Supply read-only adapters and sanitized errors, including for
+reads on behalf of a saved authorizer. Validate every endpoint binding
+and cover reference. A native publication change updates the independent
+presentation map. It never invokes a provider or publishes a Work.
+
+A successful plan holds the private working state, any updated collection
+and graph, the original graph revision, result ID and the set of actors
+whose permission must remain valid. The set includes actors successfully
+checked before an adapter read that subsequently failed. Preserve failures
+such as a paused refresh and the resulting audit event. Discard any working
+copy on error. A preview of a route change checks the graph without acquiring
+a reservation. Once a change is approved the host must recheck the graph
+and commit it with the other changes.
+
+The host owns the lease and idempotency receipt. Bind a stable command ID
+to the operation, body, caller and resource. Recheck authority on replay.
+Require the expected metadata, collection, organization and graph revisions.
+Increment the metadata state revision and append the command receipt before
+calling `validate_metadata_commit`. Conditionally persist the plan and audit
+entries in one transaction or reject the entire update. These functions
+do not schedule background work or sign import requests.
+
+Run `node scripts/verify-collection-metadata-commands-rust.mjs` for command
+and transition comparisons with deterministic local observations. Include
+the existing field and graph suite when changing this service.
