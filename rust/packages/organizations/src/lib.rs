@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 pub use ubeeq_ecmascript_date::{LocalTime, Utc};
 
+pub mod directory;
 mod invitation;
 pub use invitation::prepare_invitation_acceptance;
 
