@@ -5,6 +5,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 mod apply;
+pub mod catalog;
 mod commands;
 pub mod import;
 mod preview;

@@ -484,12 +484,14 @@ dependencies = [
  "icu_collator",
  "icu_locale_core",
  "icu_normalizer",
+ "percent-encoding",
  "regex",
  "serde_json",
  "sha2",
  "ubeeq-ecmascript-date",
  "ubeeq-profile-content",
  "ubeeq-runtime-contracts",
+ "url",
 ]
 
 [[package]]
