@@ -26,6 +26,25 @@ holds. Two observations for the same result in this release resolve neither
 copy. An invalid frozen manifest returns `InvalidInput` before any progress
 is reported.
 
+## Building observations
+
+Use `observations::Copy::new` with a scoped requirement and one timestamp
+for the whole read. The caller supplies trusted tenant, Creator, collection
+and release identifiers, and must authorize the sources in the issuing cell.
+Resolve visibility, holds, source availability and effective collection
+membership before supplying a placement. Check the connection, installation
+and collection binding before supplying a gallery or forum delivery.
+
+Use `native_work`, `native_collection` or `gallery` for each copy, then
+`forum` with the full requirement list and those observations. A summary
+depends on independent confirmation of the same Work. Ambiguous deliveries
+remain unknown. A gallery needs evidence of membership in the exact folder.
+Destination fields are projected to five identifiers and links must pass
+the durable URL check. Use `unconfirmed` for a known pending, failed,
+unsupported or uncertain outcome. Propagate read failures and invalid
+inputs to the caller. A single observation cannot establish readiness.
+Pass the entire set to `evaluate` to check duplicates, timing and links.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

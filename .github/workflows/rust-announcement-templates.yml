@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - rust/packages/announcement-templates/**
+      - rust/packages/collection-release/**
+      - scripts/verify-collection-release-rust-parity.mjs
       - packages/core/src/**announcement*.ts
       - packages/core/src/collection-release-readiness.ts
       - packages/core/src/index.ts
@@ -14,6 +16,8 @@ on:
     branches: [main]
     paths:
       - rust/packages/announcement-templates/**
+      - rust/packages/collection-release/**
+      - scripts/verify-collection-release-rust-parity.mjs
       - packages/core/src/**announcement*.ts
       - packages/core/src/collection-release-readiness.ts
       - packages/core/src/index.ts
@@ -53,3 +57,11 @@ jobs:
           cargo clippy --locked --offline --all-targets -- -D warnings
           cargo test --locked --offline
       - run: node scripts/verify-announcement-template-rust-parity.mjs
+      - name: Validate scoped publication observations and readiness
+        working-directory: rust/packages/collection-release
+        run: |
+          cargo fetch --locked
+          cargo fmt --check
+          cargo clippy --locked --offline --all-targets -- -D warnings
+          cargo test --locked --offline
+      - run: node scripts/verify-collection-release-rust-parity.mjs
