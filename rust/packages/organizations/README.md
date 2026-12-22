@@ -25,6 +25,33 @@ revisions before persistence. Operations preserve domain errors and proposal
 shapes. The host still owns request validation, idempotency, storage
 conditions, append-only audit and durable delivery.
 
+## Organization directory
+
+The `directory` module prepares membership and invitation decisions in a
+metadata-only directory. A host can expose workspace activation separately.
+Issuing or accepting a directory invitation cannot grant workspace access.
+
+Pass normalized addresses and the current verified account to this API.
+Use organization and membership records in the public core shape, without
+internal storage fields. Scope every lookup to the tenant and cell. Load
+all members including ended memberships, and reject incomplete joins. Load
+the account's active and suspended memberships for limits, and count only
+unexpired pending invitations against the invitation limit.
+
+Use a fresh random token on issuance and resend. Supply only the digest to
+the library. Persist the invitation, captured issuer revision and immutable
+audit in the same transaction. Derive the decline indicator from that audit.
+Store changes with conditions covering all membership and invitation
+inventory, active account evidence and actor authority used to authorize
+the operation. A stale writer must repeat authorization on a fresh snapshot.
+Use a scoped command receipt to prevent a retry from minting a new token or
+sending a second message after an ambiguous outcome.
+
+Return the `response` projection of a change. Never expose the private
+invitation record, digest, delivery secret or internal recovery metadata.
+A recipient needs both a verified matching address and proof of the current
+invitation to accept or decline. Recheck the issuer at acceptance.
+
 ## Local checks
 
 From the repository root, install with `npm ci` and build the TypeScript
