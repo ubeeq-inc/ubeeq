@@ -9,6 +9,8 @@ on:
       - adapters/aws/**
       - packages/storage/**
       - packages/core/src/creator-collections.ts
+      - packages/core/src/organizations.ts
+      - scripts/verify-organizations-rust-parity.mjs
       - scripts/verify-creator-collections-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
@@ -28,6 +30,8 @@ on:
       - adapters/aws/**
       - packages/storage/**
       - packages/core/src/creator-collections.ts
+      - packages/core/src/organizations.ts
+      - scripts/verify-organizations-rust-parity.mjs
       - scripts/verify-creator-collections-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
@@ -92,6 +96,14 @@ jobs:
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/creator-collections/Cargo.toml -- -D warnings
       - name: Compare collection operations with the core service
         run: node scripts/verify-creator-collections-rust-parity.mjs
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/organizations/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/organizations/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/organizations/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/organizations/Cargo.toml -- -D warnings
+      - name: Compare organization and workspace permissions with core
+        run: node scripts/verify-organizations-rust-parity.mjs
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
   current-account-parity:
