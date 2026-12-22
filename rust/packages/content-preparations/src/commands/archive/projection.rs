@@ -278,8 +278,10 @@ pub(super) fn draft(mut d: Value, import: bool) -> Result<Value> {
     if d["schemaVersion"] != 1
         || revision(&d["revision"])? == 0
         || import && (d["state"] != "draft" || !d["review"].is_null())
-        || !d["arrangementConfirmed"].is_boolean()
-        || !d["title"].is_string()
+        // Early archives omit either editor field. Inserting defaults here
+        // would change the fingerprint of an already accepted command.
+        || d.get("arrangementConfirmed").is_some_and(|v| !v.is_boolean())
+        || d.get("title").is_some_and(|v| !v.is_string())
     {
         return Err(invalid("Invalid portable preparation."));
     }

@@ -153,6 +153,11 @@ leaves a failed object requiring explicit replacement. The planner also
 rechecks referenced child Collections and returns their hierarchy to draft
 for fresh review. No prior grouping or delivery authorization carries over.
 
+Some earlier archives omit `title`, `arrangementConfirmed` or both. The
+archive planner preserves those omissions in the stored draft and the
+receipt fingerprint. A missing field grants no confirmation. When present,
+the title must be a string and the confirmation flag must be a boolean.
+
 `Plan::Restore` is a continuation. Call `Restore::next` with a fresh
 authorized read set and clock. For each `Step::Commit`, conditionally insert
 the row, any version history and receipt together. Recheck every input,
