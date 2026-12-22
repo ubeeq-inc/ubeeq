@@ -5,7 +5,8 @@ fn require(ok: bool) -> Result<()> {
 fn literal(s: &str) -> bool {
     !s.contains("{{") && !s.contains("}}")
 }
-fn variables(s: &str) -> Result<()> {
+/// Validate substitutions without requiring values or rendering the text.
+pub fn variables(s: &str) -> Result<()> {
     for cap in VAR.captures_iter(s) {
         require(
             COUNTS.contains(&&cap[1])
@@ -121,7 +122,8 @@ fn presentation(v: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn template(t: &Value) -> Result<()> {
+/// Validate all layers, independent of which destination is selected.
+pub fn template(t: &Value) -> Result<()> {
     require(serde_json::to_vec(t).map_err(|_| InvalidInput)?.len() <= 200000)?;
     blocks(list(&t["blocks"])?)?;
     if let Some(overrides) = t.get("destinationOverrides") {
