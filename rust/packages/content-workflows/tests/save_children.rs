@@ -3,8 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use ubeeq_content_workflows::{
     Scope,
     commands::{
-        Error, References, State,
-        save::{Accepted, Child, ChildPlan, Decision, Save, SavePlan, Step, WorkInput},
+        Error, References, Snapshot, State, Unit,
+        save::{
+            Accepted, Child, ChildPlan, Decision, Organization, Save, SavePlan, Step, WorkInput,
+            resume,
+        },
     },
 };
 
@@ -351,4 +354,249 @@ fn changed_progress_cannot_be_appended_to_a_saved_work() {
         data.work = work;
         assert_eq!(assemble(child, data).unwrap_err().code, "revision_conflict");
     }
+}
+
+fn collection_step() -> (Accepted, Value, ChildPlan, References) {
+    let mut row = ready();
+    row["arrangement"] = json!("collection");
+    row["title"] = json!("Ⅳ 世界");
+    let (parent, op, draft) = accept(&row);
+    let occupied = BTreeSet::new();
+    let child = next(&parent, &op, &draft, &Receipts::new());
+    let data = input(&child, &occupied);
+    let result = assemble(child, data).unwrap();
+    let profile = result.work.as_ref().unwrap().work.clone();
+    let unit = Unit::Work(profile["workId"].as_str().unwrap().into());
+    let refs = References {
+        can_manage_collections: true,
+        units: BTreeMap::from([(
+            unit,
+            Some(Snapshot {
+                profile,
+                ordered_ids: None,
+            }),
+        )]),
+    };
+    (parent, op, result, refs)
+}
+fn organization() -> Value {
+    json!({"revision":17,"mappings":[],"observations":[],"pending":[],"workPublicationHistory":{"prior":NOW}})
+}
+#[test]
+fn save_and_replay_bind_the_entire_original_operation() {
+    let (parent, op, result, refs) = collection_step();
+    let receipts = BTreeMap::from([(result.receipt_id, result.receipt)]);
+    let Step::Assembled(finished) = parent
+        .next(scope(), &op, &result.draft, &receipts, true)
+        .unwrap()
+    else {
+        panic!()
+    };
+    let occupied = BTreeSet::new();
+    let state = organization();
+    let commit = finished
+        .complete(
+            scope(),
+            &refs,
+            Some(Organization {
+                state: &state,
+                collection: None,
+                occupied: &occupied,
+            }),
+            NOW,
+        )
+        .unwrap();
+    let data = commit.organization.as_ref().unwrap();
+    assert_eq!(
+        data["state"]["workPublicationHistory"],
+        state["workPublicationHistory"]
+    );
+    assert_eq!(data["state"]["revision"], 18);
+    assert_eq!(data["expectedRevision"], 17);
+    assert_eq!(data["expectedCollectionRevision"], 0);
+    assert_eq!(
+        data["collection"]["coverAssetId"],
+        result.work.unwrap().work["primaryAssetId"]
+    );
+    assert!(
+        data["collection"]["slug"]
+            .as_str()
+            .unwrap()
+            .starts_with("collection-")
+    );
+    assert_eq!(data["collection"]["status"], "draft");
+    assert_eq!(data["collection"]["visibility"], "private");
+    assert_eq!(data["members"][0]["position"], 0);
+    assert_eq!(commit.operation["state"], "completed");
+    assert_eq!(commit.draft["checkpoint"], "review");
+    assert_eq!(commit.draft["revision"], 9);
+    assert_eq!(commit.receipt["result"], commit.draft);
+    assert_eq!(commit.draft["operationIds"][2], commit.receipt_id);
+    let replay = |op: &Value, receipts: &Receipts, record: &Value, allowed: bool| {
+        parent.replay_completion(scope(), op, receipts, record, allowed)
+    };
+    assert_eq!(
+        replay(&commit.operation, &receipts, &commit.receipt, true).unwrap(),
+        commit.response
+    );
+    assert!(replay(&op, &receipts, &commit.receipt, true).is_err());
+    assert!(replay(&commit.operation, &Receipts::new(), &commit.receipt, true).is_err());
+    assert_eq!(
+        replay(&commit.operation, &receipts, &commit.receipt, false)
+            .unwrap_err()
+            .status,
+        403
+    );
+    let other = Scope::new("other", "c").unwrap();
+    assert_eq!(
+        parent
+            .replay_completion(other, &commit.operation, &receipts, &commit.receipt, true)
+            .unwrap_err()
+            .status,
+        404
+    );
+    for (path, value) in [
+        ("/result/id", json!("other")),
+        ("/result/units/0/id", json!("other")),
+        ("/result/title", json!("not saved")),
+        ("/result/revision", json!(10)),
+        ("/result/creatorId", json!("other")),
+        ("/result/checkpoint", json!("content")),
+        ("/result/operationIds/2", json!("other")),
+        ("/result/units/0/revision", json!(0)),
+        ("/digest", json!("wrong")),
+    ] {
+        let mut wrong = commit.receipt.clone();
+        *wrong.pointer_mut(path).unwrap() = value;
+        assert!(
+            replay(&commit.operation, &receipts, &wrong, true).is_err(),
+            "{path}"
+        );
+    }
+}
+#[test]
+fn reject_missing_or_unavailable_completion_dependencies() {
+    let (parent, op, result, mut refs) = collection_step();
+    let receipts = BTreeMap::from([(result.receipt_id, result.receipt)]);
+    let Step::Assembled(finished) = parent
+        .next(scope(), &op, &result.draft, &receipts, true)
+        .unwrap()
+    else {
+        panic!()
+    };
+    let occupied = BTreeSet::new();
+    let state = organization();
+    let org = || {
+        Some(Organization {
+            state: &state,
+            collection: None,
+            occupied: &occupied,
+        })
+    };
+    assert!(finished.complete(scope(), &refs, None, NOW).is_err());
+    assert_eq!(
+        finished
+            .complete(Scope::new("tenant", "other").unwrap(), &refs, org(), NOW)
+            .unwrap_err()
+            .status,
+        404
+    );
+    refs.can_manage_collections = false;
+    assert_eq!(
+        finished
+            .complete(scope(), &refs, org(), NOW)
+            .unwrap_err()
+            .status,
+        403
+    );
+    refs.can_manage_collections = true;
+    for row in [
+        json!({"tenantId":"foreign","revision":2}),
+        json!({"revision":-1}),
+        json!({"revision":9_007_199_254_740_991_u64}),
+    ] {
+        assert!(
+            finished
+                .complete(
+                    scope(),
+                    &refs,
+                    Some(Organization {
+                        state: &row,
+                        collection: None,
+                        occupied: &occupied
+                    }),
+                    NOW
+                )
+                .is_err()
+        );
+    }
+    let existing = json!({"collectionId":parent.collection_id().unwrap(),"tenantId":"other","creatorId":"c","status":"draft","revision":5});
+    assert!(
+        finished
+            .complete(
+                scope(),
+                &refs,
+                Some(Organization {
+                    state: &state,
+                    collection: Some(&existing),
+                    occupied: &occupied
+                }),
+                NOW
+            )
+            .is_err()
+    );
+    let entry = refs.units.values_mut().next().unwrap();
+    entry.as_mut().unwrap().profile["revision"] = json!(3);
+    assert_eq!(
+        finished
+            .complete(scope(), &refs, org(), NOW)
+            .unwrap_err()
+            .status,
+        409
+    );
+    *refs.units.values_mut().next().unwrap() = None;
+    assert_eq!(
+        finished
+            .complete(scope(), &refs, org(), NOW)
+            .unwrap_err()
+            .status,
+        404
+    );
+    refs.units.clear();
+    assert_eq!(
+        finished
+            .complete(scope(), &refs, org(), NOW)
+            .unwrap_err()
+            .status,
+        503
+    );
+}
+#[test]
+fn resume_never_guesses_between_pending_saves() {
+    let (parent, op, result, _) = collection_step();
+    let row = &result.draft;
+    let operations = std::slice::from_ref(&op);
+    assert_eq!(
+        resume(scope(), "w", row, operations, true).unwrap(),
+        Some(body())
+    );
+    assert_eq!(resume(scope(), "w", row, &[], true).unwrap(), None);
+    assert_eq!(
+        resume(scope(), "w", parent.snapshot(), operations, true).unwrap(),
+        None
+    );
+    assert_eq!(
+        resume(scope(), "w", row, operations, false)
+            .unwrap_err()
+            .status,
+        403
+    );
+    assert!(resume(scope(), "w", row, &[op.clone(), op.clone()], true).is_err());
+    assert!(resume(scope(), "other", row, operations, true).is_err());
+    let mut other = op.clone();
+    other["draft"]["tenantId"] = json!("other");
+    assert!(resume(scope(), "w", row, &[other], true).is_err());
+    let mut changed = row.clone();
+    changed["revision"] = json!(9);
+    assert!(resume(scope(), "w", &changed, operations, true).is_err());
 }

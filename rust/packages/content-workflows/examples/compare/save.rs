@@ -1,7 +1,7 @@
 use super::*;
 use ubeeq_content_workflows::commands::{
     Error,
-    save::{Decision, Save, Step, WorkInput},
+    save::{Decision, Organization, Save, Step, WorkInput, resume},
 };
 
 fn step(scope: Scope<'_>, test: &Value) -> Result<Value, Error> {
@@ -22,7 +22,43 @@ fn step(scope: Scope<'_>, test: &Value) -> Result<Value, Error> {
         panic!()
     };
     let receipts = serde_json::from_value(test["children"].clone()).unwrap();
+    if test["stage"] == "replay" {
+        return parent
+            .replay_completion(scope, op, &receipts, &test["completed"], true)
+            .map(|response| json!({"response":response}));
+    }
+    if test["stage"] == "complete" {
+        assert_eq!(
+            resume(scope, id, &test["draft"], std::slice::from_ref(op), true)?.unwrap(),
+            test["body"]
+        );
+    }
     let child = match parent.next(scope, op, &test["draft"], &receipts, true)? {
+        Step::Assembled(ready) if test["stage"] == "complete" => {
+            for unit in ready.dependencies(true)?.into_keys() {
+                let row = match &unit {
+                    Unit::Work(id) => &test["works"][id],
+                    Unit::Collection(id) => &test["collections"][id],
+                };
+                refs.units.insert(
+                    unit,
+                    (!row.is_null()).then(|| Snapshot {
+                        profile: row.clone(),
+                        ordered_ids: None,
+                    }),
+                );
+            }
+            let occupied = Default::default();
+            let organization = parent.collection_id().map(|id| Organization {
+                state: &test["state"],
+                occupied: &occupied,
+                collection: test["collections"].get(&id),
+            });
+            let finish = ready.complete(scope, &refs, organization, now)?;
+            return Ok(
+                json!({"draft":finish.draft,"operation":finish.operation,"receipt":finish.receipt,"receiptId":finish.receipt_id,"organization":finish.organization}),
+            );
+        }
         Step::Assembled(ready) => return Ok(json!({"assembled":ready.work_ids()})),
         Step::Child(child) => child,
     };
