@@ -122,10 +122,10 @@ fn base(row: &Value) -> Result<()> {
 }
 pub(super) fn summary(row: &Value) -> Result<Value> {
     base(row)?;
-    if !row["title"].is_string()
+    if row.get("title").is_some_and(|v| !v.is_string())
         || !row["updatedAt"].is_string()
         || !row["entry"]["intent"].is_string()
-        || !row["checkpoint"].is_string()
+        || row.get("checkpoint").is_some_and(|v| !v.is_string())
         || !row["state"].is_string()
     {
         return Err(InvalidRecord);

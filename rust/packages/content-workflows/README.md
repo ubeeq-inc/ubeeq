@@ -10,6 +10,11 @@ and authorize the read. Check physical record keys and scope before calling
 before sending a response. Some records such as presets carry no tenant
 field, so only the host can identify their partition.
 
+Restored version 1 drafts can omit `title`, `checkpoint` or both. Listing,
+opening and re-exporting those drafts preserves each omission. A supplied
+title or checkpoint must still be a string. The draft needs a valid schema,
+identity, entry intent, revision, state and update time as before.
+
 - `workflows` returns the editor's summaries in reverse update order, with
   stable ties. Use canonical UTC timestamps and supply rows in storage order.
 - `workflow` reads one private draft and suggests grouping and preview pairs.

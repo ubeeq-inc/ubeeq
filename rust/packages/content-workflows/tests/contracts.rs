@@ -146,6 +146,32 @@ fn nested_credential_and_unsupported_schema_stop_the_read() {
     assert_eq!(scope().workflows(&[r]), Err(ReadError::InvalidRecord));
 }
 #[test]
+fn omitted_historical_fields_remain_absent_and_malformed_values_still_fail() {
+    let mut r = row();
+    let fields = ["title", "checkpoint"];
+    for key in fields {
+        r.as_object_mut().unwrap().remove(key);
+    }
+    let draft = scope().workflow("A", &r).unwrap();
+    let list = scope().workflows(std::slice::from_ref(&r)).unwrap();
+    let export = scope().export(std::slice::from_ref(&r), &[]).unwrap();
+    for key in fields {
+        for view in [&draft["draft"], &list["items"][0], &export["drafts"][0]] {
+            assert!(view.get(key).is_none());
+        }
+        for invalid in [Value::Null, json!(false), json!(1), json!({}), json!([])] {
+            let mut v = r.clone();
+            v[key] = invalid;
+            assert_eq!(scope().workflow("A", &v), Err(ReadError::InvalidRecord));
+            assert_eq!(
+                scope().workflows(std::slice::from_ref(&v)),
+                Err(ReadError::InvalidRecord)
+            );
+            assert_eq!(scope().export(&[v], &[]), Err(ReadError::InvalidRecord));
+        }
+    }
+}
+#[test]
 fn pair_suggestions_preserve_duplicates_by_id_and_exclude_the_object_itself() {
     let mut r = row();
     r["objects"] = json!([
