@@ -471,52 +471,55 @@ for (const cover of [
   );
   await add(advance(one, p), "apply", review(p), options);
 }
-const out = JSON.parse(
-  execFileSync(
-    "cargo",
-    [
-      "run",
-      "--offline",
-      "--locked",
-      "--quiet",
-      "--manifest-path",
-      "rust/packages/collection-metadata/Cargo.toml",
-      "--example",
-      "commands",
-    ],
-    {
-      cwd,
-      input: JSON.stringify(cases),
-      encoding: "utf8",
-      maxBuffer: 32 * 1024 * 1024,
-    },
-  ),
-);
-assert.equal(out.length, cases.length);
-for (const [index, actual] of out.entries()) {
-  const input = cases[index];
-  try {
-    assert.deepEqual(actual, expected[index]);
-  } catch (e) {
-    console.error(
-      "Mismatch in case " +
-        index +
-        " " +
-        input.operation +
-        " " +
-        JSON.stringify(input.body),
-    );
-    throw e;
+export { cases, expected };
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const out = JSON.parse(
+    execFileSync(
+      "cargo",
+      [
+        "run",
+        "--offline",
+        "--locked",
+        "--quiet",
+        "--manifest-path",
+        "rust/packages/collection-metadata/Cargo.toml",
+        "--example",
+        "commands",
+      ],
+      {
+        cwd,
+        input: JSON.stringify(cases),
+        encoding: "utf8",
+        maxBuffer: 32 * 1024 * 1024,
+      },
+    ),
+  );
+  assert.equal(out.length, cases.length);
+  for (const [index, actual] of out.entries()) {
+    const input = cases[index];
+    try {
+      assert.deepEqual(actual, expected[index]);
+    } catch (e) {
+      console.error(
+        "Mismatch in case " +
+          index +
+          " " +
+          input.operation +
+          " " +
+          JSON.stringify(input.body),
+      );
+      throw e;
+    }
   }
+  console.log(
+    "Matched " +
+      cases.length +
+      " collection commands, " +
+      expected.filter((v) => v.failure).length +
+      " rejected, " +
+      cases.filter((c) => c.operation === "apply").length +
+      " apply attempts and " +
+      expected.reduce((n, v) => n + v.reads, 0) +
+      " adapter reads.",
+  );
 }
-console.log(
-  "Matched " +
-    cases.length +
-    " collection commands, " +
-    expected.filter((v) => v.failure).length +
-    " rejected, " +
-    cases.filter((c) => c.operation === "apply").length +
-    " apply attempts and " +
-    expected.reduce((n, v) => n + v.reads, 0) +
-    " adapter reads.",
-);

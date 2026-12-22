@@ -75,6 +75,29 @@ pub(super) fn validate_state(state: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn validate_observation(endpoint: &Value, obs: &Observation) -> Result<()> {
+    let snapshot = &obs.snapshot;
+    id(snapshot)?;
+    if snapshot["endpointIdentity"] != endpoint["identity"]
+        || !obs.capabilities["revision"].is_string()
+    {
+        return Err(invalid_record());
+    }
+    for field in FIELDS {
+        let key = field.name();
+        let cell = &snapshot["fields"][key];
+        match cell["available"].as_bool() {
+            Some(true)
+                if cell.get("value").is_some()
+                    && snapshot["hashes"][key] == field_hash(field, &cell["value"]) => {}
+            Some(false) if snapshot["hashes"].get(key).is_none() => (),
+            _ => return Err(invalid_record()),
+        }
+    }
+
+    Ok(())
+}
+
 pub(super) fn changed(p: &Value, snapshot: &Value, only_remaining: bool) -> Result<bool> {
     for change in rows(p, "changes")? {
         let field = string(&change["field"])?;
@@ -182,24 +205,9 @@ impl<H: Host> Editor<'_, H> {
     ) -> Result<Observation> {
         let endpoint = &self.state["connections"][i]["endpoint"];
         let obs = self.host.read(c, &self.state, actor, endpoint)?;
+        validate_observation(endpoint, &obs)?;
         let snapshot = &obs.snapshot;
         let sid = id(snapshot)?;
-        if snapshot["endpointIdentity"] != endpoint["identity"]
-            || !obs.capabilities["revision"].is_string()
-        {
-            return Err(invalid_record());
-        }
-        for field in FIELDS {
-            let key = field.name();
-            let cell = &snapshot["fields"][key];
-            match cell["available"].as_bool() {
-                Some(true)
-                    if cell.get("value").is_some()
-                        && snapshot["hashes"][key] == field_hash(field, &cell["value"]) => {}
-                Some(false) if snapshot["hashes"].get(key).is_none() => (),
-                _ => return Err(invalid_record()),
-            }
-        }
         let history = list(&mut self.state, "snapshots")?;
         if history.iter().any(|s| s["id"] == sid && s != snapshot) {
             return Err(invalid_record());
