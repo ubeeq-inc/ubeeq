@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 mod evidence;
 pub mod observations;
+pub mod plans;
 pub use evidence::instant;
 use evidence::{reason, usable_link};
 
