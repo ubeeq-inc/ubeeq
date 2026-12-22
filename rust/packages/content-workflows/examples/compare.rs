@@ -69,7 +69,11 @@ fn edit(s: Scope<'_>, input: &Value) -> Value {
     if input["command"] == "preset-edit" {
         return preset_edit(s, input, state);
     }
-    let result = if input["action"] == "refresh" {
+    let result = if input["action"] == "patch" {
+        use ubeeq_content_workflows::commands::revise::Revise;
+        Revise::parse(id, body)
+            .and_then(|cmd| cmd.plan(s, state.draft, state.receipt, input["manager"] == true, now))
+    } else if input["action"] == "refresh" {
         Command::refresh(id, body).and_then(|cmd| {
             let mut references = References {
                 can_manage_collections: input["manager"] == true,

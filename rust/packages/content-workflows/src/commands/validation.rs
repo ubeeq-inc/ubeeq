@@ -83,9 +83,13 @@ fn objects(rows: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn draft_settings(value: &Value) -> Result<()> {
+    settings::validate(value)
+}
+
 pub(super) fn validate(row: &Value) -> Result<()> {
     objects(&row["objects"])?;
-    settings::validate(&row["settings"])
+    draft_settings(&row["settings"])
 }
 
 pub(super) fn preset(settings: &Value) -> Result<()> {

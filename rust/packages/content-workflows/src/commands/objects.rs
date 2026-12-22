@@ -88,7 +88,7 @@ fn no_original() -> Error {
         message: "Choose a completed, available original owned by this Creator.",
     }
 }
-fn present(value: &Value) -> bool {
+pub(super) fn present(value: &Value) -> bool {
     !value.is_null() && value != "" && value != false && value.as_f64() != Some(0.)
 }
 fn without_extension(name: &str) -> &str {
@@ -97,7 +97,7 @@ fn without_extension(name: &str) -> &str {
         .map(|(root, _)| root)
         .unwrap_or(name)
 }
-fn objects(row: &Value) -> Result<&[Value]> {
+pub(super) fn objects(row: &Value) -> Result<&[Value]> {
     row["objects"]
         .as_array()
         .map(Vec::as_slice)

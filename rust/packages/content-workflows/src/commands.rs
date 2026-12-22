@@ -11,6 +11,7 @@ pub mod begin;
 pub mod objects;
 pub mod presets;
 mod references;
+pub mod revise;
 pub use references::{Dependency, References, Snapshot, Unit};
 mod validation;
 
