@@ -9,3 +9,5 @@ license = "MIT"
 ubeeq-announcement-templates = { path = "../announcement-templates" }
 serde_json = { version = "1", features = ["preserve_order"] }
 time = { version = "0.3", features = ["parsing", "large-dates"] }
+percent-encoding = "2"
+url = "2"
