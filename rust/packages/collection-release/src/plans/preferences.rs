@@ -6,7 +6,9 @@ use crate::{destination_key, identity};
 use serde_json::Value;
 use std::collections::HashSet;
 use ubeeq_announcement_templates::{validate_template, validate_text};
+mod inheritance;
 mod timing;
+pub use inheritance::{ResolutionError, defaults, resolve};
 
 const DESTINATIONS: PlanError =
     invalid("Select distinct announcement destinations before enabling this trigger.");
@@ -58,12 +60,19 @@ fn media(value: &Value) -> Result<()> {
     }
 }
 
+/// Check a per-destination schedule with the same rules as a full trigger.
+/// This does not select a destination or grant permission to send.
+pub fn validate_schedule(timing: &Value, late_policy: &Value) -> Result<()> {
+    timing::validate(timing)?;
+    late_limit(late_policy)?;
+    Ok(())
+}
+
 fn common(row: &Value, active: bool) -> Result<HashSet<String>> {
     validate_template(&row["template"]).map_err(|_| TEMPLATE)?;
     let keys = destinations(&row["destinations"], active)?;
     media(&row["media"])?;
-    timing::validate(&row["timing"])?;
-    late_limit(&row["latePolicy"])?;
+    validate_schedule(&row["timing"], &row["latePolicy"])?;
     Ok(keys)
 }
 
