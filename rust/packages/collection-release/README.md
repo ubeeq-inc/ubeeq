@@ -45,6 +45,21 @@ unsupported or uncertain outcome. Propagate read failures and invalid
 inputs to the caller. A single observation cannot establish readiness.
 Pass the entire set to `evaluate` to check duplicates, timing and links.
 
+### Website galleries
+
+Use `website` only after checking the actor's current website editing
+authority, the contributing Creator and the target selected by the live
+gallery. Supply one consistent, workspace-scoped chain from the serving
+target through the deployment attempt, intent, plan and frozen snapshot.
+Resolve the snapshot by its stored reference. Omit a missing document and
+any records reachable only through that document. Reject an incomplete
+read. Changes in the editable website cannot confirm a publication.
+
+Readiness requires a publicly verified deployment, an exact Work revision
+and gallery membership in the deployed snapshot, and a durable URL.
+Snapshots and hosting configuration stay with the caller. The library
+does no hosting or network operations.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

@@ -8,7 +8,9 @@ use ubeeq_announcement_templates::durable_url;
 
 mod forum;
 mod gallery;
+mod website;
 pub use gallery::Gallery;
+pub use website::Website;
 
 type Result<T> = std::result::Result<T, InvalidInput>;
 
