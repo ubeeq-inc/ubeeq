@@ -106,6 +106,23 @@ page boundary and total. An empty page can have a continuation cursor.
 Only an allowlist of fields and durable remote links can reach the output.
 Recheck authority and source revisions before returning the result.
 
+## Saved plans
+
+Before backfilling a row, call `plans::preferences::validate_projection_source`
+with the tenant, Creator, plan ID and revision from the trusted record, and
+the saved plan payload. A valid result allows the host to propose the next
+revision. Both revisions must advance together in a conditional transaction.
+Recheck access and the source before returning the page. An invalid plan
+must leave its row, revision and page marker unchanged.
+
+Use `plans::preferences::validate` to check both triggers independently
+of the record. It checks disabled triggers too. A saved local time must
+resolve to the supplied instant. Skipped times are invalid. A repeated
+time needs an occurrence or matching offset. Install IANA zoneinfo data
+for the scheduling zones on the host. Missing zones fail validation.
+Template failures use fixed messages to avoid echoing saved input.
+Validation grants no delivery permission.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

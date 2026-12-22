@@ -7,6 +7,7 @@ fn run(input: &Value) -> Result<Value, PlanError> {
     let revision = input["expectedRevision"].as_u64().unwrap_or(0);
     let now = input["now"].as_str().unwrap_or_default();
     match input["operation"].as_str().unwrap() {
+        "preferences" => plans::preferences::validate(&input["settings"]).map(|_| Value::Null),
         "create" => plans::create(&input["fields"]),
         "evaluate" => plans::evaluate(input),
         "reserve" => plans::reserve(plan, revision, now, input["announcementId"].as_str()),

@@ -10,6 +10,7 @@ mod links;
 mod validate;
 use Error::*;
 pub use links::durable_url;
+pub use validate::{template as validate_template, variables as validate_text};
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Error {
     InvalidInput,

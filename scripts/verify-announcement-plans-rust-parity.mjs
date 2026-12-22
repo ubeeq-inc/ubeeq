@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   createAnnouncementPlan,
+  announcementDestinationKey,
+  defaultCollectionAnnouncementPreferences,
+  validateCollectionAnnouncementPreferences,
+  resolveAnnouncementCivilTime,
   evaluateAnnouncementPlan,
   announcementLogicalRow,
   reserveAnnouncementMaterialization,
@@ -288,8 +292,196 @@ for (const extra of [
   add("replace", { ...edit, ...extra });
 }
 add("aggregate", { expected: ["a"], steps: [step("a"), step("a")] });
+// Exercise stored preferences independently from collection publication.
+// Never consult this machine's local time or connect to a destination.
+const settings = defaultCollectionAnnouncementPreferences("UTC");
+const destination = (i) => ({
+  binding: {
+    provider: "service",
+    accountId: "account",
+    connectionId: "connection",
+    targetId: "group-" + i,
+    postType: "article",
+  },
+});
+const first = destination(1);
+const other = destination(2);
+const selected = announcementDestinationKey(first.binding);
+const missing = announcementDestinationKey(other.binding);
+const link = { destinationKey: selected, label: "Read" };
+const active = {
+  ...settings.initial,
+  behaviour: "draft",
+  destinations: [first],
+  links: { primary: link, secondary: [] },
+};
+const asset = (i) => ({
+  assetId: "asset-" + i,
+  altText: "{{collection.title}}",
+  caption: "Now",
+});
+const managed = (assets) => ({ mode: "managed_previews", assets });
+const series = (count, item) =>
+  Array.from({ length: count }, (_, i) => item(i));
+const variants = [
+  active,
+  { ...active, behaviour: "automatic" },
+  { ...active, behaviour: "invalid" },
+  { ...active, destinations: [] },
+  { ...active, destinations: [first, first] },
+  {
+    ...active,
+    destinations: [first, { binding: { ...other.binding, accountId: " " } }],
+  },
+  { ...active, destinations: series(100, destination) },
+  { ...active, destinations: series(101, destination) },
+  { ...active, links: { secondary: [link] } },
+  {
+    ...active,
+    links: { primary: { ...link, label: " label" }, secondary: [] },
+  },
+  {
+    ...active,
+    links: { primary: link, secondary: [{ ...link, destinationKey: "" }] },
+  },
+  ...[
+    { mode: "all_required" },
+    { mode: "some" },
+    { mode: "primary_destination", destinationKey: selected },
+    { mode: "primary_destination", destinationKey: "" },
+  ].map((completion) => ({ ...active, completion })),
+  ...[
+    { mode: "cover", altText: "Preview", caption: "{{release.label}}" },
+    { mode: "cover", altText: "{{" },
+    { mode: "invalid" },
+    managed([]),
+    managed([asset(1), asset(1)]),
+    managed([{ ...asset(1), assetId: " " }]),
+    managed([{ ...asset(1), caption: "}}" }]),
+    managed(series(50, asset)),
+    managed(series(51, asset)),
+  ].map((media) => ({ ...active, media })),
+  ...[
+    { mode: "other", maximumLatenessMs: null },
+    { mode: "hold", maximumLatenessMs: null },
+    { mode: "hold", maximumLatenessMs: -1 },
+    { mode: "hold" },
+    { mode: "send_when_ready", maximumLatenessMs: 0 },
+    { mode: "send_when_ready", maximumLatenessMs: Number.MAX_SAFE_INTEGER + 1 },
+  ].map((latePolicy) => ({ ...active, latePolicy })),
+];
+const preference = (field, trigger) =>
+  add("preferences", { settings: { ...settings, [field]: trigger } });
+add("preferences", { settings });
+preference("schemaVersion", 2);
+for (const field of ["initial", "additions"]) {
+  for (const trigger of variants) preference(field, trigger);
+  for (const key of [selected, missing]) {
+    for (const patch of [
+      { destinationOverrides: { [key]: active.template.blocks } },
+      {
+        destinationCustomizations: {
+          [key]: { presentation: { title: "automatic" } },
+        },
+      },
+    ]) {
+      const template = { ...active.template, ...patch };
+      preference(field, { ...active, template });
+      preference(field, {
+        ...active,
+        followUp: {
+          ...active,
+          enabled: true,
+          template,
+          timing: {
+            mode: "delay_after_parent",
+            timeZone: "UTC",
+            durationMs: 0,
+            anchor: { mode: "corresponding_destination" },
+          },
+        },
+      });
+    }
+  }
+  for (const enabled of [true, false]) {
+    for (const destinations of [[first], [other], [], [first, first]]) {
+      for (const anchor of [
+        { mode: "corresponding_destination" },
+        { mode: "first_successful_initial_delivery" },
+        { mode: "parent_destination", destinationKey: selected },
+        { mode: "parent_destination", destinationKey: missing },
+        { mode: "invalid" },
+      ]) {
+        const timing = {
+          mode: "delay_after_parent",
+          timeZone: "UTC",
+          durationMs: 1,
+          anchor,
+        };
+        preference(field, {
+          ...active,
+          followUp: { ...active, enabled, destinations, timing },
+        });
+      }
+    }
+  }
+}
+const schedule = (timing) =>
+  preference("initial", { ...settings.initial, timing });
+for (const timeZone of [
+  "UTC",
+  "Asia/Kathmandu",
+  "America/Winnipeg",
+  "Invalid/Zone",
+  "+04:00",
+  "",
+]) {
+  schedule({ mode: "after_publication", timeZone });
+}
+for (const durationMs of [
+  0,
+  1,
+  0.5,
+  -1,
+  Number.MAX_SAFE_INTEGER,
+  Number.MAX_SAFE_INTEGER + 1,
+]) {
+  schedule({ mode: "delay_after_publication", timeZone: "UTC", durationMs });
+}
+schedule({ mode: "unknown" });
+const absolute = (civilTime) => schedule({ mode: "at_time", civilTime });
+for (const [timeZone, localDateTime] of [
+  ["America/Winnipeg", "2025-11-02T01:15:00"],
+  ["Australia/Lord_Howe", "2026-04-05T01:45:00"],
+  ["Asia/Kathmandu", "2026-06-03T08:45:00"],
+  ["UTC", "2028-02-29T22:05:10"],
+]) {
+  const input = { timeZone, localDateTime };
+  for (const occurrence of ["earlier", "later"]) {
+    const saved = resolveAnnouncementCivilTime({ ...input, occurrence });
+    absolute(saved);
+    absolute({ ...input, instant: saved.instant });
+    absolute({ ...input, instant: saved.instant, occurrence });
+    absolute({ ...saved, occurrence, offsetMinutes: 10 });
+    absolute({ ...saved, occurrence: "invalid" });
+    absolute({ ...saved, instant: now });
+    absolute({ ...saved, instant: "no-zone" });
+  }
+}
+for (const localDateTime of [
+  "2025-03-09T02:15:00",
+  "2026-02-29T10:00:00",
+  "2025-11-02T01:15",
+  "2025-11-02T01:15:60",
+]) {
+  absolute({ timeZone: "America/Winnipeg", localDateTime, instant: now });
+}
+
 function original(input) {
   switch (input.operation) {
+    case "preferences":
+      validateCollectionAnnouncementPreferences(input.settings);
+      return null;
     case "create":
       return createAnnouncementPlan(input.fields);
     case "evaluate":
