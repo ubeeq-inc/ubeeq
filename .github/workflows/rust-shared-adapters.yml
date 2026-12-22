@@ -8,6 +8,8 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/core/src/creator-collections.ts
+      - scripts/verify-creator-collections-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
@@ -25,6 +27,8 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/core/src/creator-collections.ts
+      - scripts/verify-creator-collections-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
@@ -66,6 +70,30 @@ jobs:
           name: ecmascript-date-parity
           path: ${{ runner.temp }}/ecmascript-date-parity.json
           if-no-files-found: error
+  creator-collection-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build --workspace @ubeeq/core
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/creator-collections/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/creator-collections/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/creator-collections/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/creator-collections/Cargo.toml -- -D warnings
+      - name: Compare collection operations with the core service
+        run: node scripts/verify-creator-collections-rust-parity.mjs
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
   current-account-parity:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
