@@ -8,6 +8,8 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/integrations/src/bunny.ts
+      - scripts/verify-bunny-links-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
@@ -25,6 +27,8 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/integrations/src/bunny.ts
+      - scripts/verify-bunny-links-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
@@ -184,6 +188,16 @@ jobs:
         run: |
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/storage/Cargo.toml
           cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-storage/Cargo.toml
+          cargo +1.100.0 fetch --locked --manifest-path rust/integrations/bunny/Cargo.toml
+      - name: Compare public Stream and Storage links with the original integration
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          crate=rust/integrations/bunny/Cargo.toml
+          cargo fmt --check --manifest-path "$crate"
+          cargo test --locked --offline --manifest-path "$crate"
+          cargo clippy --locked --offline --all-targets --manifest-path "$crate" -- -D warnings
+          node scripts/verify-bunny-links-rust-parity.mjs
       - name: Test actual storage mechanisms and signing
         run: |
           cargo +1.100.0 fmt --check --manifest-path rust/packages/storage/Cargo.toml
