@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use ubeeq_runtime_contracts::identity::{encoded_len, fingerprint};
 mod apply;
+mod archive;
 pub mod begin;
 pub mod objects;
 pub mod presets;

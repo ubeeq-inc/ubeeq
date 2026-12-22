@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 pub mod commands;
 mod intake;
+pub use commands::objects::content_asset_references;
 mod portable;
 mod projection;
 use projection::{draft, preset, summary};
