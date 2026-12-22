@@ -4,6 +4,12 @@
 //! before attempting any child. Acceptance is not a completed save.
 use super::*;
 use std::collections::BTreeSet;
+mod assembly;
+mod attachments;
+mod children;
+pub use assembly::{WorkInput, WorkUpdate};
+pub use attachments::Attachment;
+pub use children::{Assembled, Child, ChildPlan, Step};
 
 #[derive(Debug)]
 pub struct Save<'a>(Edit<'a>);

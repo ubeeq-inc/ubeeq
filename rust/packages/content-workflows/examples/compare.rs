@@ -333,10 +333,17 @@ fn stage(s: Scope<'_>, input: &Value) -> Value {
     }
 }
 
+#[path = "compare/save.rs"]
+mod save;
+
 fn main() {
     let s = Scope::new("tenant", "author").unwrap();
     for line in io::stdin().lock().lines() {
         let input: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        if input["command"] == "save-child" {
+            println!("{}", save::compare(s, &input));
+            continue;
+        }
         if input["command"] == "stage" {
             println!("{}", stage(s, &input));
             continue;
