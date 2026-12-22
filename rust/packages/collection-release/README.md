@@ -158,6 +158,24 @@ A missing account can preserve a mapping for repair. A candidate cannot
 authorize delivery or satisfy a release requirement. No operation looks up
 credentials or contacts a provider.
 
+## Cancellation and release evidence
+
+Call `plans::cancel` with the stored revision and trusted time to close a
+plan to new send claims. The caller applies destination updates and retains
+previous sends and any in-flight work for reconciliation.
+
+Use `exposure::record` for the final observations before releasing an
+outstanding claim with `exposure::finish`. Recording a confirmed copy
+retains its first evidence reference, including when other copies have
+failed. Finishing a reservation preserves that history and every unrelated
+claim. Replaying either operation against the resulting revision is safe.
+The helpers reject duplicate reservation identities for the selected
+release, duplicate evidence keys on record and unsafe revision increments.
+
+The caller verifies scope, holds ambiguous outcomes for reconciliation
+and conditionally persists the new baseline with the release, plan,
+delivery guards and audit. No helper sends, revokes or deletes content.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

@@ -378,6 +378,20 @@ pub fn complete(plan: &Value, revision: u64, announcement: &str, now: &str) -> R
     )
 }
 
+/// Close the plan to future send claims. Preserve prior authorization,
+/// revision history, generation and materialization data. A host must
+/// separately fence unsent jobs and retain in-flight or published evidence.
+pub fn cancel(plan: &Value, expected_revision: u64, now: &str) -> Result<Value> {
+    check_revision(plan, expected_revision, None)?;
+    logical_row(plan)?;
+    at(&json!(now))?;
+    let mut closed = plan.clone();
+    closed["revision"] = json!(next(&plan["revision"])?);
+    closed["gateState"] = json!("cancelled");
+    closed["updatedAt"] = json!(now);
+    Ok(closed)
+}
+
 /// Render one authorized plan. Never expose a reservation as a public ID.
 pub fn logical_row(plan: &Value) -> Result<Value> {
     let key = id(&plan["planId"])?;
