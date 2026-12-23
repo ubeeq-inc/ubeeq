@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-publication-images"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+description = "Publication image selection, delivery evidence and drift comparison"
+
+[dependencies]
+ryu-js = "=1.0.4"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11.3"
+ubeeq-ecmascript-date = { path = "../ecmascript-date" }
