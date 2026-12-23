@@ -5,6 +5,11 @@ on:
     paths:
       - rust/**
       - scripts/verify-publication-images-rust-parity.mjs
+      - scripts/verify-publication-image-commands.mjs
+      - packages/core/src/publication-copy.ts
+      - packages/persistence/src/publication-commands.ts
+      - packages/persistence/src/publication-record-guards.ts
+      - packages/persistence/src/publication-copies.ts
       - packages/core/src/publication-image.ts
       - packages/core/src/publication-delivery.ts
       - adapters/media-ffmpeg/**
@@ -25,6 +30,11 @@ on:
     paths:
       - rust/**
       - scripts/verify-publication-images-rust-parity.mjs
+      - scripts/verify-publication-image-commands.mjs
+      - packages/core/src/publication-copy.ts
+      - packages/persistence/src/publication-commands.ts
+      - packages/persistence/src/publication-record-guards.ts
+      - packages/persistence/src/publication-copies.ts
       - packages/core/src/publication-image.ts
       - packages/core/src/publication-delivery.ts
       - adapters/media-ffmpeg/**
@@ -67,6 +77,11 @@ jobs:
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/publication-images/Cargo.toml -- -D warnings
       - name: Compare image settings, evidence and fingerprints with the public core
         run: node scripts/verify-publication-images-rust-parity.mjs
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
+      - run: npm run build --workspace @ubeeq/persistence
+      - name: Compare command writes and rejections with the persistence service
+        run: node scripts/verify-publication-image-commands.mjs
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
   ecmascript-date-parity:
