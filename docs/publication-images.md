@@ -20,6 +20,12 @@ collection context inherit independently. Explicit Original stays explicit; dorm
 watermarks stay saved. The required watermark validator reuses the consumer's existing
 schema. Ubeeq introduces no renderer, arbitrary source URL or alternative primary Asset.
 
+Rust consumers can use [`ubeeq-publication-images`](../rust/packages/publication-images/README.md)
+to resolve the same settings, check confirmed delivery evidence and compare a
+reviewed difference. The library accepts server-loaded JSON and an injected
+watermark validator. Hosts must authorize the request, load current records
+within its cell and stop dispatch whenever the resolution contains blockers.
+
 Map server-loaded records into the resolver while preserving existing scopes/order:
 Publication override; Work connection/default; collection connection/platform/default;
 Creator connection/platform/default; platform fallback. Resolve collection context
