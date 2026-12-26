@@ -35,6 +35,36 @@ ECMAScript number formatting. Use finite JSON values with valid Unicode.
 The public [selection and delivery guide](../../../docs/publication-images.md)
 describes inheritance and the two fingerprints.
 
+## Transactional commands
+
+The `commands` module plans settings changes, adoption of a verified
+operational publication, adaptation of an unused copy and explicit target
+moves. It preserves the command service's request, target, identity, remote,
+copy and audit keys. A changed selection advances its own configuration
+revision. A no-op still creates a receipt. Repeating a request returns the
+original applied revision without undoing later edits.
+
+1. Load the Work and Publication in a transaction using authenticated scope
+   and the current home cell. Construct a `Subject` from those records.
+2. Implement `Transaction` with current authority, admission, account,
+   watermark, inventory and selection policies. Resolve the target, intent
+   and existing remote binding from trusted records. Do not accept them
+   from a settings request. Check current authority again for a replay.
+3. For an adoption followed by configuration, pass the prepared publication
+   and pending claims into the second command inside the same transaction.
+   Discard the whole transaction on any failure. Preserve every claim and
+   audit from both plans. Never delete a prior target claim during a move.
+4. Guard every input through commit, including role and policy state,
+   operation state, absence of conflicting claims and the original Work
+   and Publication revisions. Stamp record metadata, insert claims and
+   audits conditionally and save the final publication and host intent
+   atomically. Return success only after commit. On uncertain commit,
+   re-read the receipt under current authority before retrying.
+
+The planner fails closed for mismatched routing, ownership or binding
+evidence. Hosts retain responsibility for fencing concurrent changes and
+for storage. No operation, outbox entry or provider request is produced.
+
 ## Local verification
 
 Run from the repository root with Node.js 22.5 or newer and Rust 1.100.0.
@@ -42,10 +72,12 @@ Run from the repository root with Node.js 22.5 or newer and Rust 1.100.0.
 ```sh
 npm ci
 npm run build --workspace @ubeeq/core
+npm run build --workspace @ubeeq/persistence
 cargo fetch --locked --manifest-path rust/packages/publication-images/Cargo.toml
 cargo test --locked --offline --manifest-path rust/packages/publication-images/Cargo.toml
 node scripts/verify-publication-images-rust-parity.mjs
+node scripts/verify-publication-image-commands.mjs
 ```
 
-The comparison script supplies synthetic fixtures to the driver on standard input.
-It is used by the comparison script and is outside the library API.
+The scripts use synthetic inputs and test-only drivers. Command comparisons
+use the public persistence service and check every planned record and error.

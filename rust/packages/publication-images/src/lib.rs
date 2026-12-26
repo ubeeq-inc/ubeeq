@@ -6,6 +6,7 @@
 use serde_json::{Value, json};
 use std::fmt;
 
+pub mod commands;
 mod comparison;
 mod identity;
 mod resolver;
