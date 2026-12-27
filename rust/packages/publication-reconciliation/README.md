@@ -24,3 +24,20 @@ Run locked Cargo tests and `node scripts/verify-publication-reconciliation-rust.
 after building the integration package. The driver compares all five
 statuses and checks first observations, edited and removed fields,
 nested values, detached copies and denied resolutions.
+
+## Discord publication sources
+
+Use `discord::Catalogue` for a single authorized tenant, Creator and cell.
+Resolve the current Work and attached assets from a consistent read. Supply
+an entry for each requested Work, even after deletion. Preserve the original
+store's distinction between an omitted Work and an explicit JSON null.
+A failed lookup must fail the read. Only pass `None` for a collection after
+confirming that the post is independent or the collection is absent.
+
+`images_changed` compares sent image files with the current assets. Text
+edits, non-image files and separate collection covers do not affect this
+decision. `source_signature` passes the editor's canonical bytes to the
+host fingerprint function. It uses the same unordered reconciliation
+rules as `stable_json`, including repeated references. Do not log or
+persist these bytes. Bind any approval to the current scope and revision
+and check authority again before a provider operation.
