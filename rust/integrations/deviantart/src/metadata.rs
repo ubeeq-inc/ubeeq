@@ -326,5 +326,7 @@ pub fn project(work: &Value) -> Result<Metadata, Error> {
     Ok(Metadata { title, description })
 }
 
+mod observed;
+pub use observed::{Observation, compare};
 mod plain;
 pub use plain::{plain_html, plain_text, submission};

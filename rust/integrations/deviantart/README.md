@@ -44,3 +44,24 @@ draft or call `body` as a fallback for an editor without a description.
 
 Run `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`
 from this directory. The tests use synthetic records only.
+
+## Comparing observed metadata
+
+Call `metadata::compare(publication, desired, legacy)` only with a
+verified publication and its corresponding account and remote record.
+The caller owns scope checks, freshness and the final write decision.
+The optional legacy input contains previously observed provider fields.
+An inactive copy, a different destination or an empty request gives
+`Observation::Unknown`.
+
+The result is `Matches` when the requested observations agree and
+`Differs` if any known field differs. A missing field makes the result
+`Unknown` unless another field proves a difference. The comparison
+checks reconciled titles, descriptions and tags before legacy values.
+It accounts for the stored description format, omitted tags and explicit
+options. An identified successful submission can supply option defaults.
+Saved local edits provide no evidence of the remote state.
+
+Keep review pending on incomplete evidence or a normalization error.
+A difference is a reason to review the records. It grants no permission
+to contact a provider, retry a request or overwrite remote changes.
