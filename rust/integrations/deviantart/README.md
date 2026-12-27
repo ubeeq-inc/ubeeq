@@ -1,0 +1,46 @@
+# DeviantArt gallery preparation
+
+This crate computes local proposals from a single account and Work.
+It makes no provider requests, starts no worker and stores no credentials.
+
+## Host contract
+
+1. Authenticate the actor and select the authorized tenant, Creator, home
+   cell, Work and account. Verify the current remote subject, connection,
+   entitlement, rights, content classification and expected gallery access.
+   These checks belong to the host. Never use a request body as inventory.
+2. Load complete, ordered `Records` under the same scope. Load the current
+   account's galleries, remote publication history and jobs, and the Work's
+   canonical publications and saved intents. Retain deletion evidence.
+   `Inventory::load` checks record identities and rejects cross-scope joins.
+3. Review explicit targets together with any required gallery placements.
+   `Inventory::plan` groups regular galleries and keeps restricted audiences
+   separate. A replacement can move one unambiguous exclusive copy.
+   `KeepInProgress` means leave the existing record and schedule untouched.
+   Missing, removed and uncertain destinations cannot accept a new placement.
+4. For `Prepare`, resolve the proposed identity against the authoritative
+   store, including records missing from an index. A stable copy ID carries
+   no authority. Commit a new remote placeholder only if its key is absent.
+   The canonical copy starts private. Insert `asset_if_absent` only after
+   checking the existing asset and its owner. Apply the proposed changes in
+   memory to the transaction snapshot before deriving any sibling intent.
+   Preserve IDs, custom metadata and existing remote evidence.
+5. For edits, check required destinations and the proposed audience, call
+   `check_edit` before preparing additional copies, then call `edit_intents`
+   on the staged snapshot. Require explicit permission to create more copies.
+   Treat a conflict, incomplete inventory or ambiguous binding as a reason
+   to reload and review. Never guess which publication to change.
+6. Commit the whole proposal under the original revision and current
+   authorization with conditional writes, a replay receipt and an audit.
+   Guard against added rows as well as changes to existing ones. Discard
+   the proposal on a failed precondition. Reconcile uncertain writes before
+   retrying. A pending placeholder or desired status proves no remote effect
+   and cannot authorize an upload, publication or audience change.
+
+The `metadata` module produces separate rich and plain descriptions. It
+keeps text and safe links, removes unsupported markup and bounds input,
+depth and node count. A host can prefer the authored body for a gallery
+draft or call `body` as a fallback for an editor without a description.
+
+Run `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`
+from this directory. The tests use synthetic records only.
