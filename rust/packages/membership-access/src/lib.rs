@@ -3,6 +3,7 @@
 //! visibility, moderation, or storage restrictions.
 
 pub mod companion;
+pub mod maintenance;
 
 /// Match a verified inventory of tiers or benefits to a selection. An empty
 /// selection covers all members. It does not establish membership itself.

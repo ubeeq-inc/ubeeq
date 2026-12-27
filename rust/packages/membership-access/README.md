@@ -48,3 +48,23 @@ under current authorization and revision checks.
 This module provides no remote post creation, content delivery, credentials
 or access grants. Keep presentation text, preview URL policy and the choice
 of accepted native destinations in the host.
+
+## Expiry and rechecks
+
+Use `maintenance::plan` from a trusted worker on a complete, versioned
+snapshot of one tenant and home cell. Supply records with their verified
+partition and a single comparison clock. A grant stops authorizing access
+at its deadline even if the worker has not run yet. An unexpired grant
+with a due recheck and a newly linked account may select the same account.
+Only its first occurrence is returned.
+
+Persist each grant expiry and its audit atomically. Remove only expired
+unused attempts and completed delivery records whose retention period has
+ended. Keep evidence of submitted exchanges and unfinished work. Recheck
+the source revision before committing. After a partial batch or a lost
+response, reload the snapshot and recompute the plan.
+
+The returned account IDs are candidates for internal work. Verify the
+current account binding, Creator authority and provider scope before any
+recheck. These decisions do not authorize a provider request or grant
+access, and health reads must remain free of storage mutations.
