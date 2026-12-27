@@ -85,3 +85,24 @@ without discarding their receipts. Disable the selected campaign bindings,
 revoke only their active grants and append an audit in the same guarded
 write. An external revocation requires its own authorized operation.
 Never infer a remote effect from the local disconnect.
+
+## Saved post references
+
+`Work::map_reference` verifies the source, current editor and prior
+association, even without a companion task. Pass authoritative evidence for
+any previous Work. Check both Creators when moving a reference. A lookup
+failure cannot stand in for a missing Work.
+
+`Work::resolve_reference` accepts only title and description. Keep the
+returned order for the response. A nonempty selection advances the Work
+revision once. An empty selection only acknowledges the source. The host
+must guard both source metadata and the current Work revision before
+committing.
+
+`Post::import` distinguishes a mapped Work, an unambiguous existing origin
+and a new draft. Pass the complete set of matching source identities within
+the authorized Creator. Block ambiguous or deleted matches for review.
+Reserve a slug from the entire history with `reference::available_slug`.
+Commit the Work, association, optional external reference, audit and replay
+receipt atomically. A reference import neither copies source bytes nor
+grants publication rights.
