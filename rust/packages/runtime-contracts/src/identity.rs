@@ -3,10 +3,16 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub fn fingerprint(value: &Value) -> String {
+/// The exact UTF-8 serialization used to count and identify persisted
+/// JSON documents. Inputs must use ECMAScript-representable numbers.
+pub fn canonical_json(value: &Value) -> String {
     let mut text = String::new();
     canonical(value, &mut text);
-    Sha256::digest(text.as_bytes())
+    text
+}
+
+pub fn fingerprint(value: &Value) -> String {
+    Sha256::digest(canonical_json(value).as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -53,4 +59,13 @@ fn canonical(value: &Value, text: &mut String) {
             text.push('}');
         }
     }
+}
+
+#[test]
+fn identity_encoding_preserves_ecmascript_bytes() {
+    let v = serde_json::json!({"b":"é","10":1e20,"2":-0.0,"a":1e-7,"z":true});
+    assert_eq!(
+        canonical_json(&v),
+        r#"{"2":0,"10":100000000000000000000,"a":1e-7,"b":"é","z":true}"#
+    );
 }

@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 mod evidence;
 pub mod exposure;
+pub mod manifest;
 pub mod observations;
 pub mod plans;
 pub use evidence::instant;
@@ -132,29 +133,11 @@ pub fn evaluate<'a>(
     let mut required = Required::default();
     let mut confirmed_result_ids = vec![];
     let mut results = HashMap::new();
-    let mut copies = HashSet::new();
+    let mut copies = manifest::Requirements::default();
     for row in requirements {
-        let id = field(row, "resultId")?;
+        let (id, destination) = copies.check(row).map_err(|_| InvalidInput)?;
         let work = field(row, "workId")?;
-        field(row, "audience")?;
-        let destination = destination_key(&row["target"])?;
-        match row["kind"].as_str() {
-            Some("native" | "external_gallery" | "collection_forum" | "adapter") => {}
-            Some("website") => {
-                field(row, "deploymentRevision")?;
-            }
-            _ => return Err(InvalidInput),
-        }
-        if !copies.insert((
-            field(row, "publicationId")?,
-            destination.clone(),
-            field(row, "contentRevision")?,
-            field(row, "collectionRevision")?,
-            field(row, "placementId")?,
-        )) {
-            return Err(InvalidInput);
-        }
-        let included = row["required"].as_bool().ok_or(InvalidInput)?;
+        let included = row["required"] == true;
         if primary.map_or(included, |key| key == destination) {
             required.add(id);
         }

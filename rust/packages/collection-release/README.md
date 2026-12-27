@@ -176,6 +176,25 @@ The caller verifies scope, holds ambiguous outcomes for reconciliation
 and conditionally persists the new baseline with the release, plan,
 delivery guards and audit. No helper sends, revokes or deletes content.
 
+## Release manifest generations
+
+`manifest::prepare` accepts the existing release scope, generation and
+requirement array. It returns the same reference and ordered chunks as the
+persistence package. Each chunk holds up to 100 results and 240 KiB of
+UTF-8 JSON including its checksum. Supply smaller positive limits with
+`maximumChunkResults` and `maximumChunkBytes` (at least 1 KiB).
+Use `ubeeq_runtime_contracts::identity::canonical_json` for byte-bounded
+storage when extension fields contain numbers. Use only plain JSON and
+numbers representable in ECMAScript.
+
+Stage immutable parts under the full tenant, Creator, collection, release
+and generation. A host must verify current authority in the serving cell,
+then conditionally activate the reference alongside its release record.
+`manifest::read` takes that trusted scope and reference plus the collected
+chunks in any order. It checks their identities, sequence, size, digests,
+total result count and exact publication copies before returning any rows.
+An empty generation is representable. It establishes no publication evidence.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and
@@ -184,8 +203,9 @@ package as its reference and passes synthetic inputs to the Rust example.
 
 ```sh
 npm ci
-npm run build --workspace @ubeeq/core
+npm run build
 cargo test --locked --manifest-path rust/packages/collection-release/Cargo.toml
 node scripts/verify-collection-release-rust-parity.mjs
+node scripts/verify-release-manifest-rust-parity.mjs
 node scripts/verify-announcement-plans-rust-parity.mjs
 ```
