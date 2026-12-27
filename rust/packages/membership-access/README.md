@@ -68,3 +68,20 @@ The returned account IDs are candidates for internal work. Verify the
 current account binding, Creator authority and provider scope before any
 recheck. These decisions do not authorize a provider request or grant
 access, and health reads must remain free of storage mutations.
+
+## Connection settings and disconnect
+
+Use `connection::Connection::owned` with the verified account and its
+complete campaign inventory. `selection` limits capability names to the
+host's supported set and validates every selected campaign against the
+connection. Selection alone cannot grant permission or enable a remote
+operation.
+
+For a disconnect, supply mappings, grants and authorization attempts
+from the same tenant and home cell. Verify current management access
+to every affected Creator before applying the plan. Disable delivery and
+clear the credential. Cancel unused attempts and fence submitted exchanges
+without discarding their receipts. Disable the selected campaign bindings,
+revoke only their active grants and append an audit in the same guarded
+write. An external revocation requires its own authorized operation.
+Never infer a remote effect from the local disconnect.
