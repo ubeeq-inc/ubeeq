@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use ubeeq_creator_collections::{
     Error, Scope,
-    destinations::{GalleryResult, merge},
+    destinations::{ApplyMode, GalleryResult, merge},
 };
 
 fn scope() -> Scope<'static> {
@@ -263,4 +263,120 @@ fn removal_is_specific_to_the_reviewed_copy() {
         review.removal_conflicts(&required, &change, &[]).unwrap(),
         ["Two"]
     );
+}
+
+#[test]
+fn replace_keeps_inherited_targets_and_marks_omitted_live_copies() {
+    let work = work();
+    let pubs = [local("prior", "archive")];
+    let intents = [intent("mine", "native"), intent("stay", "blog")];
+    let review = scope().publishing(&work, &pubs, &intents).unwrap();
+    let mut draft = choice("new");
+    draft["desiredStatus"] = json!("draft");
+    let required = [choice("blog"), choice("new")];
+    let plan = review
+        .apply(ApplyMode::Replace, &[draft], &required)
+        .unwrap();
+    assert_eq!(plan.choices().len(), 2);
+    let writes = plan.finish(&[], "now", |_| "new-id".into()).unwrap();
+    assert_eq!(writes.len(), 4);
+    let get = |uid: &str| {
+        writes
+            .iter()
+            .find(|v| v["publicationIntentId"] == uid)
+            .unwrap()
+    };
+    assert_eq!(get("mine")["enabled"], false);
+    assert_eq!(get("stay")["enabled"], true);
+    assert_eq!(get("new-id")["desiredStatus"], "draft");
+    assert_eq!(get("setup:prior")["enabled"], false);
+    assert_eq!(get("setup:prior")["publicationId"], "prior");
+    let updated = scope()
+        .publishing(&work, &pubs, &writes)
+        .unwrap()
+        .capture(&required)
+        .unwrap();
+    assert!(updated.is_empty());
+}
+
+#[test]
+fn empty_replace_is_explicit_and_add_retains_an_existing_schedule() {
+    let work = work();
+    let mut scheduled = intent("later", "site");
+    scheduled["desiredStatus"] = json!("scheduled");
+    scheduled["scheduledAt"] = json!("2027-01-01T00:00:00Z");
+    let intents = [scheduled];
+    let view = scope().publishing(&work, &[], &intents).unwrap();
+    assert!(view.stage(&[]).unwrap().is_none());
+    let add = view.apply(ApplyMode::Add, &[choice("site")], &[]).unwrap();
+    let kept = add.finish(&[], "now", |_| unreachable!()).unwrap();
+    assert_eq!(kept[0]["scheduledAt"], intents[0]["scheduledAt"]);
+    assert_eq!(kept[0]["desiredStatus"], "scheduled");
+    let clear = view.apply(ApplyMode::Replace, &[], &[]).unwrap();
+    assert!(clear.choices().is_empty());
+    assert_eq!(
+        clear.finish(&[], "now", |_| unreachable!()).unwrap()[0]["enabled"],
+        false
+    );
+}
+
+#[test]
+fn replace_restricts_gallery_membership_to_reviewed_and_inherited_folders() {
+    let work = work();
+    let intents = [
+        gallery_intent("current", "prior"),
+        gallery_intent("second", "required"),
+    ];
+    let view = scope().publishing(&work, &[], &intents).unwrap();
+    let replace = view
+        .apply(
+            ApplyMode::Replace,
+            &[gallery("new")],
+            &[gallery("required")],
+        )
+        .unwrap();
+    assert_eq!(replace.gallery_choices()[0].ids, ["new", "required"]);
+    assert!(replace.finish(&[], "now", |_| unreachable!()).is_err());
+    let mut prepared = intents.to_vec();
+    prepared.push(gallery_intent("additional", "new"));
+    let results = [GalleryResult {
+        account: "acc",
+        intents: &prepared,
+        preserved: &[],
+    }];
+    let writes = replace.finish(&results, "now", |_| unreachable!()).unwrap();
+    assert_eq!(writes[0]["enabled"], false);
+    assert_eq!(writes[0]["galleryExternalCollectionIds"], json!([]));
+    assert_eq!(writes[1]["enabled"], true);
+    assert_eq!(writes[2]["enabled"], true);
+    let add = view
+        .apply(ApplyMode::Add, &[gallery("new")], &[gallery("required")])
+        .unwrap();
+    assert_eq!(add.gallery_choices()[0].ids, ["prior", "required", "new"]);
+    assert!(add.gallery_choices()[0].draft);
+}
+
+#[test]
+fn invalid_or_ambiguous_choices_never_acquire_a_default_status() {
+    let work = work();
+    let review = scope().publishing(&work, &[], &[]).unwrap();
+    for row in [
+        json!({"destination":"blog"}),
+        json!({"destination":"blog","desiredStatus":"unknown"}),
+        json!({"destination":"blog","desiredStatus":"scheduled"}),
+        json!({"destination":"blog","desiredStatus":"scheduled","scheduledAt":" "}),
+        json!({"destination":"deviantart","desiredStatus":"draft","galleryExternalCollectionIds":["folder"]}),
+        json!({"destination":"deviantart","integrationAccountId":"a","desiredStatus":"live","galleryFeature":"false"}),
+    ] {
+        assert!(
+            review
+                .apply(ApplyMode::Add, std::slice::from_ref(&row), &[])
+                .is_err()
+        );
+        assert!(review.apply(ApplyMode::Replace, &[], &[row]).is_err());
+    }
+    let plan = review
+        .apply(ApplyMode::Add, &[choice("one"), choice("two")], &[])
+        .unwrap();
+    assert!(plan.finish(&[], "now", |_| "duplicate".into()).is_err());
 }

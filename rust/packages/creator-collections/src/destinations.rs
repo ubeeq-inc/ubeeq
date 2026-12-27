@@ -5,7 +5,7 @@ use super::{Error, Result, Scope, Value, json, key};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod stage;
-pub use stage::{GalleryChoice, GalleryResult, Stage};
+pub use stage::{ApplyMode, GalleryChoice, GalleryResult, Stage};
 
 const GALLERIES: &str = "galleryExternalCollectionIds";
 

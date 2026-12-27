@@ -100,6 +100,16 @@ from the provider planner and the IDs of any unchanged busy copies.
 that all required galleries are covered, and returns proposed intent writes.
 It expects stable, unique IDs from the host. Preserve unchanged records.
 
+For an authorized change to a Work, `apply` requires an explicit mode.
+`ApplyMode::Add` keeps existing selections and their schedules ahead
+of new choices. `ApplyMode::Replace` can remove independent choices,
+including when the supplied list is empty. Both modes retain required
+destinations from the target Work. An empty replacement is consequential
+and must come from a confirmed choice. Provide the reviewed destination
+list and the current inherited list separately. Validate times, account
+ownership, gallery access and output permissions in the host. Use the
+same review and `finish` steps as for inherited choices.
+
 Commit the proposals, any new copies, the original scope and revision
 guards, an audit and a receipt atomically. Recheck authority and current
 membership when confirming a request. These operations do not authorize
