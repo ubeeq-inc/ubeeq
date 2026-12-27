@@ -8,6 +8,9 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/core/src/websites.ts
+      - packages/core/src/website-design.ts
+      - scripts/verify-website-routes-rust.mjs
       - packages/core/src/creator-collections.ts
       - scripts/verify-creator-collections-rust-parity.mjs
       - packages/core/src/creator-works.ts
@@ -32,6 +35,9 @@ on:
       - adapters/media-sharp/**
       - adapters/aws/**
       - packages/storage/**
+      - packages/core/src/websites.ts
+      - packages/core/src/website-design.ts
+      - scripts/verify-website-routes-rust.mjs
       - packages/core/src/creator-collections.ts
       - scripts/verify-creator-collections-rust-parity.mjs
       - packages/core/src/creator-works.ts
@@ -96,6 +102,14 @@ jobs:
       - run: npm ci
       - run: npm run build --workspace @ubeeq/core
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/website-routes/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/website-routes/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/website-routes/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/website-routes/Cargo.toml -- -D warnings
+      - name: Compare website routes and gallery selections with core
+        run: node scripts/verify-website-routes-rust.mjs
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
       - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/creator-collections/Cargo.toml
       - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/creator-collections/Cargo.toml
       - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/creator-collections/Cargo.toml
