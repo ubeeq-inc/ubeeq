@@ -48,3 +48,7 @@ and build the core workspace. Run `node scripts/verify-creator-works-rust-parity
 to compare results, denial codes and conditional writes against the
 TypeScript service. The Rust tests additionally cover ambiguous records,
 invalid revisions and an attempted overwrite of a deleted ID.
+
+`content_availability` classifies an already authorized Work and its
+assets using the public core's source quality rules. It does not
+resolve delivery URLs or authorize access.

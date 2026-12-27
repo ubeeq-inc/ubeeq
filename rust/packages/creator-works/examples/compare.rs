@@ -16,6 +16,10 @@ fn run(case: &Value) -> Result<Value, Error> {
     let snapshot = scope.inventory(case["works"].as_array().unwrap())?;
     let id = case["workId"].as_str().unwrap();
     match case["operation"].as_str().unwrap() {
+        "availability" => Ok(json!(ubeeq_creator_works::content_availability(
+            &case["input"],
+            case["assets"].as_array().unwrap()
+        ))),
         "get" => Ok(snapshot.get(id)?.clone()),
         "list" => Ok(json!(snapshot.list(
             case["query"].as_str().unwrap_or_default(),

@@ -94,3 +94,7 @@ diagnostics. Hosts must keep credentials and private transport fields
 out of these snapshots and enforce their normal response allowlists.
 Only the documented verification and tag diagnostics are projected
 from job payloads. Field order follows the stored payload.
+
+`metadata::comparable` normalizes only the supplied content fields for
+local reconciliation. Store the raw evidence independently. Exclude
+transport data and remote identity fields before comparison.
