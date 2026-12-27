@@ -3,4 +3,5 @@
 //! conditionally persists the result. There is no remote transport here.
 
 pub mod gallery;
+pub mod history;
 pub mod metadata;

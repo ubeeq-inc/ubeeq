@@ -135,7 +135,7 @@ pub struct Inventory<'a> {
     records: Records<'a>,
 }
 
-fn valid(s: &str) -> bool {
+pub(crate) fn valid(s: &str) -> bool {
     !s.trim().is_empty() && !s.chars().any(char::is_control)
 }
 fn key<'a>(v: &'a Value, field: &str) -> Result<&'a str> {
@@ -171,7 +171,7 @@ fn unique(values: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 impl Scope<'_> {
-    fn check_external(&self, row: &Value) -> Result<()> {
+    pub(crate) fn check_external(&self, row: &Value) -> Result<()> {
         if row["externalAccountId"] != self.account
             || row.get("platform").is_some_and(|p| p != "deviantart")
             || row.get("tenantId").is_some_and(|v| v != self.tenant)
@@ -181,7 +181,7 @@ impl Scope<'_> {
         }
         Ok(())
     }
-    fn check_work(&self, row: &Value) -> Result<()> {
+    pub(crate) fn check_work(&self, row: &Value) -> Result<()> {
         if row["tenantId"] != self.tenant
             || row["creatorId"] != self.creator
             || row["workId"] != self.work
