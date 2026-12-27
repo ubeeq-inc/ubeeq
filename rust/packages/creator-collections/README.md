@@ -77,3 +77,30 @@ node scripts/verify-creator-collections-rust-parity.mjs
 The differential test checks six operations against the original service.
 It compares the adapter proposals, responses and errors on synthetic data.
 It does not exercise a particular HTTP host or database.
+
+## Required publishing destinations
+
+An authorized `Scope` can join a Work to its direct collection memberships
+with `required_destinations`. Supply the current local organization, the
+host's native destination and each matching collection and membership in
+display order. The host must verify the current cell and actor and read
+all pages, including unpublished and archived states.
+
+Use `publishing` with the complete publication and intent inventory.
+`capture` omits the supplied inherited choices when exporting a preset.
+`removal_conflicts` reports the collection titles affected by a change
+to a single copy or the entire account. Preserve disabled records so a
+subsequent read cannot silently select a remote publication again.
+
+`stage` returns no work when the required choices already exist. Otherwise,
+authorize every resulting choice, including the current connections.
+For each gallery choice, supply the complete staged account inventory
+from the provider planner and the IDs of any unchanged busy copies.
+`finish` keeps the earliest status and schedule for each account, checks
+that all required galleries are covered, and returns proposed intent writes.
+It expects stable, unique IDs from the host. Preserve unchanged records.
+
+Commit the proposals, any new copies, the original scope and revision
+guards, an audit and a receipt atomically. Recheck authority and current
+membership when confirming a request. These operations do not authorize
+a remote change or enqueue a publication.
