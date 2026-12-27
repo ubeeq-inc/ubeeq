@@ -8,10 +8,12 @@ mod addresses;
 mod appearance;
 mod embedding;
 mod galleries;
+mod history;
 mod pages;
 pub use addresses::{website_external_url, website_path};
 pub use embedding::{website_embed_code, website_embedding_origins, website_frame_ancestors};
 pub use galleries::{resolve_website_gallery, website_named_gallery_path};
+pub use history::website_historical_redirects;
 
 /// Stable machine code and user-facing message. Never include input URLs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +139,9 @@ fn identity(site: &Value) -> Result<()> {
 /// Validate an entire candidate revision before saving. Return page paths
 /// in input order, reserving gallery and redirect locations separately.
 pub fn website_routes(site: &Value) -> Result<IndexMap<String, String>> {
+    routing(site, true)
+}
+fn routing(site: &Value, check_redirects: bool) -> Result<IndexMap<String, String>> {
     identity(site)?;
     embedding::validate(site)?;
     let base = &site["basePath"];
@@ -157,5 +162,5 @@ pub fn website_routes(site: &Value) -> Result<IndexMap<String, String>> {
     }
     appearance::validate(site)?;
     galleries::validate(site)?;
-    pages::routes(site)
+    pages::routes(site, check_redirects)
 }
