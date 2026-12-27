@@ -1,0 +1,15 @@
+[package]
+name = "ubeeq-deviantart"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+ego-tree = "0.10"
+regex = { version = "1", default-features = false, features = ["std"] }
+scraper = { version = "0.24", default-features = false }
+serde_json = "1"
+icu_normalizer = "2"
+url = "2"
+sha2 = "0.10"
