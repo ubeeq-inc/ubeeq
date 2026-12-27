@@ -70,6 +70,28 @@ Run `node scripts/verify-collection-metadata-commands-rust.mjs` for command
 and transition comparisons with deterministic local observations. Include
 the existing field and graph suite when changing this service.
 
+## Native profile changes
+
+Use `service::prepare_native_edit` for an authorized local title,
+description or saved cover change. Pass the current collection, its
+metadata state and the requested metadata fields. Verify the cover
+reference and its ownership in the host. Equivalent fields return
+`None` without a proposal. When a field changes, the plan keeps the
+previous public projection, initializes any existing publication
+snapshots and records the native edit. This path creates no new links.
+
+Only activated destination connections with current authority can
+produce outgoing proposals. The same approval, observation and retry
+rules apply as for an accepted incoming change. An archived collection
+can receive a local edit only while all routes are inactive. Deleted
+collections cannot be edited.
+
+Check current authority for the actor and all returned authorization
+actors again when committing. Guard every input revision and endpoint
+observation. Save the returned collection, metadata, audit and any
+enclosing command receipt together, advancing the stored metadata
+state revision once. No remote write is performed by this library.
+
 ## Request handling
 
 Use `service::requests::Request` for an HTTP command. Authenticate the

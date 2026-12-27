@@ -293,3 +293,186 @@ fn corrupt_stored_state_does_not_select_another_command() {
     state["proposals"][0]["configuration"]["endpoint"]["identity"] = json!("other");
     assert!(run(&mut host, &original(), &state, "apply", apply).is_err());
 }
+
+#[test]
+fn profile_edits_preserve_published_values_without_adopting_legacy_routes() {
+    let mut host = Port::default();
+    let mut before = original();
+    before["publicMetadata"] = json!({"title":"Published","description":null,"cover":null});
+    before["metadataRevision"] = json!(9);
+    let first = prepare_native_edit(
+        &mut host,
+        &before,
+        &empty_state(),
+        "owner",
+        &json!({"title":"Private draft"}),
+    )
+    .unwrap()
+    .unwrap();
+    let next = first.collection.unwrap();
+    assert_eq!(next["revision"], 6);
+    assert_eq!(next["metadataRevision"], 10);
+    assert_eq!(next["publicMetadata"], before["publicMetadata"]);
+    assert_eq!(first.state["revision"], 0);
+    assert_eq!(
+        first.state["published"]["native:tenant:album:site"]["values"],
+        before["publicMetadata"]
+    );
+    assert_eq!(
+        first.state["published"]["native:tenant:album:site"]["nativeRevision"],
+        9
+    );
+    assert_eq!(first.state["connections"], json!([]));
+    assert!(first.state.get("legacyMigrated").is_none());
+    assert_eq!(first.state["audit"][0]["event"], "metadata.native.edited");
+    assert_eq!(first.state["audit"][0]["nativeRevision"], 10);
+    assert_eq!(first.state["audit"][0]["actorId"], "owner");
+    assert!(first.graph.is_none() && first.expected_graph_revision.is_none());
+    assert_eq!(host.reads, 0);
+    let again = prepare_native_edit(
+        &mut host,
+        &next,
+        &first.state,
+        "owner",
+        &json!({"description":"<b>Edited</b>"}),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(again.state["published"], first.state["published"]);
+    assert_eq!(again.collection.unwrap()["metadataRevision"], 11);
+}
+
+fn active_link(role: &str, owner: &str) -> Value {
+    let mut data = empty_state();
+    data["connections"] = json!([{"id":"route","actorId":owner,"endpoint":ep(),"role":role,"fields":["title"],
+       "policy":"REVIEW","activated":true,"lifecycle":"ACTIVE","revision":1,"baseline":{},"overrides":{},"rejected":{}}]);
+    data
+}
+
+#[test]
+fn native_fields_check_actual_changes_before_observation() {
+    let mut host = Port::default();
+    let mut source = active_link("SOURCE", "owner");
+    source["connections"][0]["lifecycle"] = json!("PAUSED");
+    source["connections"][0]["activated"] = json!(false);
+    assert!(
+        prepare_native_edit(
+            &mut host,
+            &original(),
+            &source,
+            "owner",
+            &json!({"title":"Original"})
+        )
+        .unwrap()
+        .is_none()
+    );
+    let denied = prepare_native_edit(
+        &mut host,
+        &original(),
+        &source,
+        "owner",
+        &json!({"title":"Different"}),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(denied.code, "invalid_request");
+    let patch = json!({"description":"New","title":"Original"});
+    let changed = prepare_native_edit(&mut host, &original(), &source, "owner", &patch)
+        .unwrap()
+        .unwrap();
+    let next = changed.collection.unwrap();
+    assert_eq!(next["publicMetadata"], native_metadata(&original()));
+    assert_eq!(next["description"], "New");
+    assert_eq!(next["metadataRevision"], 1);
+    assert_eq!(source["audit"], json!([]));
+    assert_eq!(host.reads, 0);
+}
+
+#[test]
+fn edits_observe_only_eligible_destinations_and_preserve_blocked_reviews() {
+    let mut host = Port::default();
+    let patch = json!({"title":"Edited"});
+    let edit = |h: &mut Port, state: &Value| {
+        prepare_native_edit(h, &original(), state, "owner", &patch)
+            .unwrap()
+            .unwrap()
+    };
+    let mut state = active_link("DESTINATION", "owner");
+    let review = edit(&mut host, &state);
+    assert_eq!(host.reads, 1);
+    assert_eq!(review.state["snapshots"].as_array().unwrap().len(), 1);
+    assert_eq!(review.state["proposals"][0]["state"], "BLOCKED");
+    assert_eq!(review.state["proposals"][0]["nativeRevision"], 1);
+    assert_eq!(review.state["executions"], json!([]));
+    host.offline = true;
+    let failure = edit(&mut host, &state);
+    assert_eq!(host.reads, 2);
+    assert_eq!(
+        failure.state["audit"][0]["event"],
+        "metadata.destination.blocked"
+    );
+    assert_eq!(failure.state["audit"][1]["event"], "metadata.native.edited");
+    assert_eq!(
+        failure.state["connections"][0]["attention"],
+        "Endpoint unavailable."
+    );
+    state["connections"][0]["policy"] = json!("ON_REQUEST");
+    assert_eq!(edit(&mut host, &state).state["snapshots"], json!([]));
+    let revoked = edit(&mut host, &active_link("DESTINATION", "former"));
+    assert_eq!(revoked.state["connections"][0]["lifecycle"], "PAUSED");
+    assert_eq!(host.reads, 2);
+}
+
+#[test]
+fn local_edits_cannot_restore_or_reactivate_publishing() {
+    let mut host = Port::default();
+    let patch = json!({"title":"Changed"});
+    let mut before = original();
+    before["managementState"] = json!("archived");
+    let active = active_link("DESTINATION", "owner");
+    assert!(prepare_native_edit(&mut host, &before, &active, "owner", &patch).is_err());
+    let mut paused = active.clone();
+    paused["connections"][0]["lifecycle"] = json!("PAUSED");
+    paused["connections"][0]["activated"] = json!(false);
+    let local = prepare_native_edit(&mut host, &before, &paused, "owner", &patch)
+        .unwrap()
+        .unwrap();
+    assert_eq!(local.collection.unwrap()["managementState"], "archived");
+    assert_eq!(local.state["connections"], paused["connections"]);
+    assert!(run(&mut host, &before, &paused, "initialize", json!({})).is_err());
+    before["status"] = json!("deleted");
+    assert!(prepare_native_edit(&mut host, &before, &paused, "owner", &patch).is_err());
+    assert_eq!(host.reads, 0);
+}
+
+#[test]
+fn profile_scope_and_patch_validation_precede_destination_reads() {
+    let mut host = Port::default();
+    let state = active_link("DESTINATION", "owner");
+    for field in ["creatorId", "tenantId", "cellId"] {
+        let mut c = original();
+        c[field] = json!("foreign");
+        assert!(
+            prepare_native_edit(&mut host, &c, &state, "owner", &json!({"title":"Other"})).is_err()
+        );
+    }
+    assert!(
+        prepare_native_edit(
+            &mut host,
+            &original(),
+            &state,
+            "stranger",
+            &json!({"title":"Other"})
+        )
+        .is_err()
+    );
+    for patch in [
+        json!({"title":" "}),
+        json!({"description":false}),
+        json!({"actorId":"owner"}),
+        json!({"cover":{"kind":"asset","assetId":""}}),
+    ] {
+        assert!(prepare_native_edit(&mut host, &original(), &state, "owner", &patch).is_err());
+    }
+    assert_eq!((host.reads, host.ids), (0, 0));
+}

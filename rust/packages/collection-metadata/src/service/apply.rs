@@ -417,7 +417,7 @@ impl<H: Host> Editor<'_, H> {
 
     /// Observe a configured destination only for an accepted native change.
     /// Applying an outgoing proposal cannot initiate another native edit.
-    fn accepted(&mut self, c: &Value, actor: &str) -> Result<()> {
+    pub(super) fn accepted(&mut self, c: &Value, actor: &str) -> Result<()> {
         if !self.host.enabled() {
             return Ok(());
         }

@@ -162,6 +162,28 @@ impl<H: Host> Editor<'_, H> {
         Ok(all.len() - 1)
     }
 
+    pub(super) fn initialize_publications(
+        &mut self,
+        c: &Value,
+        identities: Vec<String>,
+    ) -> Result<()> {
+        if self.state["initialized"] != true {
+            let values = if c["publicMetadata"].is_null() {
+                native_metadata(c)
+            } else {
+                c["publicMetadata"].clone()
+            };
+            for identity in identities {
+                if identity.is_empty() {
+                    return Err(invalid_record());
+                }
+                self.state["published"][identity] = json!({"values":values,"nativeRevision":revision(c),"updatedAt":self.host.now()});
+            }
+            self.state["initialized"] = json!(true);
+        }
+        Ok(())
+    }
+
     pub(super) fn migrate(&mut self, c: &Value, actor: &str) -> Result<()> {
         if self.state["legacyMigrated"] == true {
             return Ok(());
@@ -170,20 +192,7 @@ impl<H: Host> Editor<'_, H> {
         for endpoint in legacy.endpoints {
             self.related(endpoint, actor, true)?;
         }
-        if self.state["initialized"] != true {
-            let values = if c["publicMetadata"].is_null() {
-                native_metadata(c)
-            } else {
-                c["publicMetadata"].clone()
-            };
-            for identity in legacy.publication_identities {
-                if identity.is_empty() {
-                    return Err(invalid_record());
-                }
-                self.state["published"][identity] = json!({"values":values,"nativeRevision":revision(c),"updatedAt":self.host.now()});
-            }
-            self.state["initialized"] = json!(true);
-        }
+        self.initialize_publications(c, legacy.publication_identities)?;
         self.audit(
             c,
             actor,

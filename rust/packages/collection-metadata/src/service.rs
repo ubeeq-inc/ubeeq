@@ -9,10 +9,12 @@ pub mod catalog;
 mod commands;
 pub mod import;
 mod preview;
+mod profile;
 pub mod requests;
 mod state;
 pub mod view;
 pub use commands::execute;
+pub use profile::prepare_native_edit;
 pub use state::{latest_snapshot, unavailable_capabilities};
 
 /// Server-owned values. The client selects an identity from a scoped
@@ -133,6 +135,17 @@ impl<'a, H: Host> Editor<'a, H> {
         graph: &'a Value,
         actor: &str,
     ) -> Result<Self> {
+        Self::open(host, c, state, graph, actor, false)
+    }
+
+    fn open(
+        host: &'a mut H,
+        c: &Value,
+        state: &Value,
+        graph: &'a Value,
+        actor: &str,
+        profile_edit: bool,
+    ) -> Result<Self> {
         if !host.enabled() {
             return Err(Error::new(
                 "unsupported_field",
@@ -150,7 +163,15 @@ impl<'a, H: Host> Editor<'a, H> {
         {
             return Err(denied());
         }
-        if archived(c) {
+        // A paused collection may still receive local profile changes.
+        // Never use that path to reconnect a route or update a destination.
+        if archived(c)
+            && (!profile_edit
+                || c["status"] == "deleted"
+                || rows(state, "connections")?
+                    .iter()
+                    .any(|v| v["lifecycle"] == "ACTIVE" || v["activated"] == true))
+        {
             return Err(Error::new(
                 "route_paused",
                 "Restore the collection before changing metadata relationships.",
