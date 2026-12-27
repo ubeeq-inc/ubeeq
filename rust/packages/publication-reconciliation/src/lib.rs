@@ -2,6 +2,7 @@
 //! own provider-specific normalization, access, version checks and writes.
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+pub mod discord;
 mod stable;
 pub use stable::stable_json;
 
