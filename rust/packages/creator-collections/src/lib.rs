@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 pub mod defaults;
+pub mod destinations;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
