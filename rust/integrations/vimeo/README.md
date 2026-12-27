@@ -36,3 +36,18 @@ local input.
 
 Run `cargo test --locked --manifest-path rust/integrations/vimeo/Cargo.toml`
 from the repository root. The tests use synthetic data and no live account.
+
+## Playback evidence
+
+Use `playback::player` with a trusted site origin, publication ID, Work
+ID and source asset ID. Read the current publication, embed policy and
+connection from one authorized scope. An embed must be enabled, ready
+and owned by the connected account. The player must use HTTPS and match
+the exact Vimeo video. The check preserves unlisted query parameters.
+Do not log the returned URL.
+
+The caller must independently check the current viewer, Creator, source,
+audience and host publication. Reject ambiguous associations and repeat
+authorization after a change. If a decision authorizes a write, check the
+records and host policy again in the accepting transaction. The helper
+performs no I/O and never grants access to the original or an upload.

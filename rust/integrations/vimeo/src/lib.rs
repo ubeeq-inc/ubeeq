@@ -2,6 +2,7 @@
 
 pub mod admission;
 pub mod outcome;
+pub mod playback;
 pub mod upload;
 pub mod video;
 
