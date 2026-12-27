@@ -3,6 +3,8 @@
 //! preconditions with its own authorization, snapshot and command guards.
 //! No publication, history retention or product policy is inferred here.
 
+pub mod attachments;
+
 use serde_json::{Value, json};
 use std::collections::HashSet;
 

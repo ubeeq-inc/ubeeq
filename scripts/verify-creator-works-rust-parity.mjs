@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   CreatorWorkService,
+  CreatorAssetService,
   contentAvailabilityFor,
   CreatorWorkError,
 } from "../packages/core/dist/index.js";
@@ -168,43 +169,88 @@ for (const origin of [
     add("availability", { input: { origin }, assets });
   }
 }
+for (const allowed of [true, false]) {
+  for (const primaryAssetId of [undefined, "asset-0"]) {
+    for (const positions of [[], [0], [8, 1, 7], [22, 0, 2, 4, 6, 8]]) {
+      if (primaryAssetId && !positions.length) continue;
+      const assets = positions.map((position, i) => ({
+        ...scope,
+        assetId: "asset-" + i,
+        attachment: {
+          assetId: "asset-" + i,
+          workId: "one",
+          role: i ? "content" : "primary",
+          position,
+        },
+      }));
+      for (const status of ["draft", "published", "archived"])
+        add("attach", {
+          allowed,
+          works: [{ ...initial, status, primaryAssetId }],
+          assets,
+          input: { ...scope, assetId: "added", storage: { verified: true } },
+        });
+    }
+  }
+}
 async function expected(fixture) {
   if (fixture.operation === "availability")
     return contentAvailabilityFor(fixture.input, fixture.assets);
   const { works, workId, input, allowed, operation } = structuredClone(fixture);
   const changes = [];
-  const service = new CreatorWorkService(
-    {
-      async getWork(tenant, key) {
-        return (
-          works.find(
-            (w) =>
-              w.tenantId === tenant &&
-              w.creatorId === scope.creatorId &&
-              w.workId === key,
-          ) ?? null
-        );
-      },
-      async listWorksByCreator() {
-        return works;
-      },
-      async createWork(value) {
-        changes.push({ expectedRevision: null, value });
-      },
-      async commitWorkRevision(value, expectedRevision) {
-        changes.push({ expectedRevision, value });
-      },
-      async updateWork() {
-        assert.fail("A revision requires a conditional write");
-      },
+  const store = {
+    async getWork(tenant, key) {
+      return (
+        works.find(
+          (w) =>
+            w.tenantId === tenant &&
+            w.creatorId === scope.creatorId &&
+            w.workId === key,
+        ) ?? null
+      );
     },
-    async (actual) => {
-      assert.deepEqual(actual, scope);
-      return allowed;
+    async listCanonicalAssetsByWork(tenant, id) {
+      assert.equal(tenant, scope.tenantId);
+      assert.equal(id, workId);
+      return fixture.assets;
     },
-    () => now,
-  );
+    async commitAssetAttachment(proposal) {
+      changes.push(proposal);
+    },
+    async listWorksByCreator() {
+      return works;
+    },
+    async createWork(value) {
+      changes.push({ expectedRevision: null, value });
+    },
+    async commitWorkRevision(value, expectedRevision) {
+      changes.push({ expectedRevision, value });
+    },
+    async updateWork() {
+      assert.fail("A revision requires a conditional write");
+    },
+  };
+  const authorize = async (actual) => {
+    assert.deepEqual(actual, scope);
+    return allowed;
+  };
+  const service = new CreatorWorkService(store, authorize, () => now);
   try {
+    if (operation === "attach") {
+      const assets = new CreatorAssetService(
+        store,
+        authorize,
+        () => now,
+        (a) => a.storage.verified === true,
+      );
+      const attached = await assets.attach(scope.tenantId, workId, input);
+      assert.equal(changes.length, 1);
+      assert.deepEqual(changes[0], {
+        ...attached,
+        previousRevision: initial.revision,
+      });
+      return changes[0];
+    }
     if (operation === "get") return await service.get(scope.tenantId, workId);
     if (operation === "list")
       return await service.list(scope, fixture.query, {
@@ -258,5 +304,5 @@ for (const [i, row] of rows.entries()) {
 console.log(
   "Compared",
   rows.length,
-  "Creator Work reads, availability decisions and write proposals against the core service.",
+  "Creator Work reads, asset attachments, availability decisions and write proposals against the core service.",
 );

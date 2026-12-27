@@ -21,6 +21,20 @@ fn run(case: &Value) -> Result<Value, Error> {
             case["assets"].as_array().unwrap()
         ))),
         "get" => Ok(snapshot.get(id)?.clone()),
+        "attach" => {
+            let p = snapshot.attach(
+                id,
+                case["assets"].as_array().unwrap(),
+                &case["input"],
+                None,
+                case["now"].as_str().unwrap(),
+                |a| a["storage"]["verified"] == true,
+            )?;
+            assert!(p.superseded.is_none());
+            Ok(
+                json!({"previousRevision":p.previous_revision,"work":p.work,"asset":p.asset,"attachment":p.link}),
+            )
+        }
         "list" => Ok(json!(snapshot.list(
             case["query"].as_str().unwrap_or_default(),
             case["includeDeleted"] == true

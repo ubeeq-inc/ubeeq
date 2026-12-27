@@ -52,3 +52,27 @@ invalid revisions and an attempted overwrite of a deleted ID.
 `content_availability` classifies an already authorized Work and its
 assets using the public core's source quality rules. It does not
 resolve delivery URLs or authorize access.
+
+## Asset attachment
+
+Use `Inventory::attach` with an authorized, consistently read Work, all
+its current and superseded joined assets, and a fresh asset ID. Supply a
+storage predicate that verifies the immutable object against the chosen
+asset. The default append preserves the existing primary and takes the
+next position after the largest previous position. A reviewed
+`attachments::Replacement` supplies the previous ID and checksum and
+the expected Work revision. It retains the old asset and marks only the
+matching Work link as superseded. Existing positions, link fields and
+unrelated Work fields survive replacement.
+
+The caller owns per-asset permissions, storage policy and replay
+receipts. Commit the proposed Work, fresh asset, new attachment and
+optional superseded link together. Recheck Creator authority, cell,
+Work revision, asset absence, previous object identity and link state
+inside that transaction. A proposal does not delete storage, authorize
+public delivery, or indicate that any external operation succeeded.
+
+Run `node scripts/verify-creator-works-rust-parity.mjs` after building
+the core package to compare append behavior and conditional commit
+inputs with `CreatorAssetService`. Replacement, isolation, corruption
+and numeric boundaries are exercised in `tests/attachments.rs`.
