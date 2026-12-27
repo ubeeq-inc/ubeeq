@@ -14,6 +14,7 @@ import {
   websiteNamedGalleryPath,
   resolveWebsiteGallery,
   websiteRoutes,
+  websiteHistoricalRedirects,
   WebsiteError,
 } from "../packages/core/dist/index.js";
 
@@ -575,7 +576,83 @@ for (const value of [
     }
   }
 }
-function expected({ op, value, site, contact, mappings }) {
+// Only confirmed public paths become aliases. Try changes to editable drafts,
+// moved galleries, reused paths and retired release snapshots independently.
+const alias = (from, to, status = 308) => ({ from, to, status });
+const saved = {
+  ...site,
+  pages: pages.map((p) => (p.id === "main" ? { ...p, slug: "before" } : p)),
+  namedGalleries: [group, { ...gallery, slug: "dawn" }],
+  redirects: [
+    alias("More", "/before"),
+    alias("/Older/", "/galleries/collections/prints/dawn"),
+    alias("outside", "https://example.test/then"),
+  ],
+};
+const release = {
+  ...saved,
+  pages: pages.map((p) => (p.id === "main" ? { ...p, slug: "earlier" } : p)),
+  redirects: [
+    alias("/edition", "/earlier"),
+    alias("/mirror", "/galleries/collections/prints/dawn"),
+    alias("/offsite", "https://example.test/"),
+  ],
+};
+const reused = {
+  ...release,
+  pages: [...pages, page("earlier")],
+  redirects: [alias("/edition", "/main")],
+};
+const variants = [
+  {},
+  { redirects: saved.redirects },
+  { redirects: [alias("main", "/")] },
+  { redirects: [alias("More", "/main/")] },
+  { redirects: [alias("same", "/"), alias("/Same/", "/else/")] },
+  { redirects: [alias("/../", "/")] },
+  {
+    pages: pages.filter((p) => p.id !== "main" && p.id !== "nested"),
+    redirects: saved.redirects,
+  },
+  { pages: [...pages, page("earlier", "draft")], redirects: saved.redirects },
+  { pages: [...pages, page("more")], redirects: saved.redirects },
+  {
+    namedGalleries: [{ ...group, slug: "another" }, gallery],
+    redirects: saved.redirects,
+  },
+  { namedGalleries: [group], redirects: saved.redirects },
+  {
+    pages: pages.map((p) => (p.id === "main" ? { ...p, slug: "earlier" } : p)),
+  },
+  { pages: pages.map((p) => (p.id === "main" ? { ...p, slug: "before" } : p)) },
+  { pages: pages.map((p) => (p.id === "main" ? { ...p, slug: "" } : p)) },
+];
+for (const patch of variants) {
+  for (const previous of [undefined, site, saved]) {
+    for (const published of [
+      [],
+      [site],
+      [saved],
+      [release],
+      [reused, release, saved],
+      [release, saved, reused, release],
+      [
+        { ...release, workspaceId: "other", pages: [] },
+        { ...release, id: "other", pages: [] },
+      ],
+      [{ ...release, pages: [] }],
+      [{ ...release, redirects: [alias("/%", "/earlier")] }],
+    ]) {
+      cases.push({
+        op: "history",
+        site: { ...site, ...patch },
+        previous,
+        published,
+      });
+    }
+  }
+}
+function expected({ op, value, site, contact, mappings, previous, published }) {
   switch (op) {
     case "path":
       return websitePath(value);
@@ -591,6 +668,8 @@ function expected({ op, value, site, contact, mappings }) {
       return websiteEmbedCode(site, value);
     case "resolve":
       return resolveWebsiteGallery(site, value, mappings);
+    case "history":
+      return websiteHistoricalRedirects(site, previous, published);
     case "routes":
       return [...websiteRoutes(site)];
     default:
@@ -648,7 +727,7 @@ for (const [i, row] of cases.entries()) {
     row.op + " fixture " + i,
   );
 }
-assert.equal(passed.size, 8);
+assert.equal(passed.size, 9);
 assert(errors.size >= 22);
 console.log(
   "Compared",

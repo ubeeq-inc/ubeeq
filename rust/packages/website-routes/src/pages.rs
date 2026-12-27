@@ -210,7 +210,7 @@ fn reserved(path: &str) -> bool {
             _ => false,
         }
 }
-pub(super) fn routes(site: &Value) -> Result<IndexMap<String, String>> {
+pub(super) fn routes(site: &Value, check_redirects: bool) -> Result<IndexMap<String, String>> {
     let rows = site["pages"]
         .as_array()
         .ok_or_else(|| issue("invalid_home", "Exactly one Home page is required."))?;
@@ -284,6 +284,9 @@ pub(super) fn routes(site: &Value) -> Result<IndexMap<String, String>> {
             ));
         }
         targets.insert(path);
+    }
+    if !check_redirects {
+        return Ok(routes);
     }
     for redirect in site["redirects"].as_array().ok_or_else(|| {
         issue(

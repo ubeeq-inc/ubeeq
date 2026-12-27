@@ -145,3 +145,64 @@ fn embedding_restricts_origins_and_escapes_user_visible_html() {
     s["embedding"]["origins"] = json!(["https://example.test/path"]);
     assert_eq!(website_routes(&s).unwrap_err().code, "invalid_embedding");
 }
+
+fn with_slugs(a: &str, b: &str) -> Value {
+    let mut s = site();
+    for (id, slug) in [("first", a), ("second", b)] {
+        s["pages"].as_array_mut().unwrap().push(json!({"id":id,"kind":"page","slug":slug,
+        "state":"ready","title":id,"revision":1,"order":1,"websiteId":"site","workspaceId":"w","documentId":id}));
+    }
+    s
+}
+
+#[test]
+fn restore_published_urls_once_in_latest_release_order() {
+    let mut candidate = with_slugs("light", "shadow");
+    let mut newest = with_slugs("study", "shadow");
+    newest["redirects"] = json!([{"from":"Notes","to":"/study","status":308}]);
+    let older = with_slugs("light", "study");
+    let draft = with_slugs("unreleased", "shadow");
+    let result = website_historical_redirects(&candidate, Some(&draft), &[newest, older]).unwrap();
+    assert_eq!(
+        json!(result),
+        json!([
+            {"from":"/study/","to":"/light/","status":301},
+            {"from":"/notes/","to":"/light/","status":301}
+        ])
+    );
+    candidate["redirects"] = json!(result);
+    website_routes(&candidate).unwrap();
+}
+
+#[test]
+fn preserve_manual_redirect_metadata_and_retire_obsolete_aliases() {
+    let mut candidate = with_slugs("renamed", "old");
+    let mut prior = with_slugs("source", "unchanged");
+    prior["redirects"] = json!([{"from":"Old","to":"/source","status":301},
+        {"from":"Legacy","to":"/source","status":308,"note":"manual"}]);
+    candidate["redirects"] = prior["redirects"].clone();
+    let result = website_historical_redirects(&candidate, Some(&prior), &[]).unwrap();
+    assert_eq!(
+        json!(result),
+        json!([{"from":"/legacy/","to":"/renamed/","status":308,"note":"manual"}])
+    );
+}
+#[test]
+fn previous_revision_is_bound_to_this_site_and_workspace() {
+    let site = with_slugs("one", "two");
+    for field in ["workspaceId", "id"] {
+        let mut foreign = with_slugs("wrong", "place");
+        foreign[field] = json!("foreign");
+        assert_eq!(
+            website_historical_redirects(&site, Some(&foreign), &[])
+                .unwrap_err()
+                .code,
+            "foreign_reference"
+        );
+        assert!(
+            website_historical_redirects(&site, None, &[foreign])
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

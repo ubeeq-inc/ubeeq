@@ -19,6 +19,11 @@ fn compare(input: &Value) -> Result<Value, WebsiteError> {
             arg,
             input["mappings"].as_array().expect("mapping fixtures"),
         )?,
+        "history" => json!(website_historical_redirects(
+            site,
+            input.get("previous"),
+            input["published"].as_array().expect("published websites")
+        )?),
         "routes" => json!(website_routes(site)?.into_iter().collect::<Vec<_>>()),
         _ => panic!("Unknown comparison operation"),
     })

@@ -1,13 +1,19 @@
 # Website routing contracts
 
 Use this Rust library to check a proposed website revision before editing
-or rendering. Its eight helpers implement the corresponding website helpers
+or rendering. Its nine helpers implement the corresponding website helpers
 from `@ubeeq/core`. All inputs are local snapshots. No helper fetches a URL,
 saves records, renders private media, or grants permission to publish.
 
 * `website_routes` returns an ordered map of page IDs to directory routes.
   It validates theme and navigation, named galleries, gallery selections,
   embedding and redirects together. Pass the complete candidate site.
+* `website_historical_redirects` carries page and named gallery links forward
+  using stable resource IDs. Supply the saved revision and only confirmed
+  releases of the same site, newest first. A previous editable revision from
+  another workspace or site is rejected. Unrelated releases are ignored.
+  Apply the returned redirects to the candidate and run `website_routes`
+  to validate the final revision before saving.
 * `website_path` and `website_named_gallery_path` normalize unencoded path
   segments once. Supply the original slugs, without query or fragment text.
 * `website_external_url` validates a display link. Contact mode also permits
