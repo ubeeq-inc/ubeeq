@@ -132,3 +132,19 @@ After building the workspace, run
 seeds an encrypted offer, accepts the first guarded write, disables the
 connection through the other adapter and verifies that the stale write leaves
 no record.
+
+## Displaying published offer options
+
+With the `management` feature, call `Store::published_offer_options`
+after the host has verified the actor, Creator, deployment and cell.
+The list is ordered by version ID. Each item contains only `id`, `version`,
+`title`, `currency`, `amountMinor` and `environment`. Keep the supplied
+DynamoDB condition private and check it together with current access before
+returning any choices. It covers the same encrypted generation as the
+list and also detects the first write to an uninitialized store. Restart
+the authorized read if the generation changes.
+
+An option is for display only. Eligibility, current payment connection
+and file access need a fresh review when acting on a selection. The
+DynamoDB Local check above exercises both a first insertion into an
+empty deployment and a changed connection in an existing deployment.

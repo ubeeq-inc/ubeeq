@@ -38,7 +38,7 @@ try {
     try {
       await update();
       const offer = {...scope,id:"v2",offerId:"series",version:2,connectionId:"app",
-        merchantId:"merchant",published:true,files:[],benefits:[{type:"gallery",resourceId:"full"}]};
+        currency:"USD",amountMinor:1250,title:"Monthly",merchantId:"merchant",published:true,files:[],benefits:[{type:"gallery",resourceId:"full"}]};
       await store.transaction(tx => tx.insert("offer",offer));
       const {stdout} = await promisify(execFile)("cargo",[
         "test","--locked","--offline","--manifest-path","rust/adapters/aws-commerce/Cargo.toml",
