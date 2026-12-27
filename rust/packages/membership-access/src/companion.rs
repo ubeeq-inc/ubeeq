@@ -66,7 +66,7 @@ pub enum Error {
 }
 
 impl Work<'_> {
-    fn authorized(&self) -> bool {
+    pub(super) fn authorized(&self) -> bool {
         self.scope.valid() && valid_id(self.id) && valid_id(self.actor) && self.can_edit
     }
 
@@ -143,9 +143,24 @@ impl Work<'_> {
         if !self.authorized() || self.deleted {
             return Err(Error::Work);
         }
-        if !self.visible(task)
-            || !self.owns(campaign)
-            || task.campaign != campaign.id
+        if !self.visible(task) || task.campaign != campaign.id {
+            return Err(Error::Reference);
+        }
+        self.map_reference(campaign, post, previous)
+    }
+
+    /// Bind a reference without a companion task. The caller verifies the
+    /// stored post key and supplies a current snapshot of the old binding.
+    pub fn map_reference(
+        &self,
+        campaign: &Campaign<'_>,
+        post: &Post<'_>,
+        previous: Previous<'_>,
+    ) -> Result<(), Error> {
+        if !self.authorized() || self.deleted {
+            return Err(Error::Work);
+        }
+        if !self.owns(campaign)
             || post.campaign != campaign.id
             || post.tenant != self.scope.tenant
             || post.cell != self.scope.cell

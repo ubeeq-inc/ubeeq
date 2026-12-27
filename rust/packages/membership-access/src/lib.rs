@@ -5,6 +5,7 @@
 pub mod companion;
 pub mod connection;
 pub mod maintenance;
+pub mod reference;
 
 /// Match a verified inventory of tiers or benefits to a selection. An empty
 /// selection covers all members. It does not establish membership itself.
