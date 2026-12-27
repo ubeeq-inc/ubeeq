@@ -577,3 +577,18 @@ supplementary character is kept only if both units fit. The resulting
 record never contains an isolated surrogate. Validate transport, body
 limits and JSON before calling the planner. A malformed request must never
 be treated as an empty object.
+
+## Capability responses
+
+An asynchronous host can construct `commands::http::IntakeCapabilities`
+from the active storage contract and the caller's collection role. Use
+`response(None)` for intake alone. For the full response, supply
+`Some(Capabilities)` with the current Creator's authorized choices
+and a local management URL. The host must filter private fields, preserve
+the intended order, and recheck authority before sending the response.
+If a required list cannot be read, fail the request. A partial response
+could hide a previously selected destination. Availability in this list
+does not authorize a write.
+
+The synchronous HTTP planner uses the same projection. No route, request,
+persisted field or response shape changes.

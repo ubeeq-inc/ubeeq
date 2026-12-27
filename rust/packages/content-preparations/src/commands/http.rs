@@ -43,28 +43,53 @@ pub trait Studio: Catalogue + Setups {
     fn accepted(&self, id: &str) -> super::super::Result<Option<Value>>;
 }
 
+/// Storage and role evidence supplied by the authorized host. A durable
+/// draft does not grant permission to arrange collections or publish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntakeCapabilities {
+    pub durable_drafts: bool,
+    pub can_manage_collections: bool,
+}
+
+impl IntakeCapabilities {
+    /// Project the same document for synchronous and asynchronous hosts.
+    /// Supply `None` only for the intake-only request. For the full request
+    /// authorize and load every list before calling this function. An
+    /// unavailable inventory is an error, not an empty list.
+    pub fn response(self, details: Option<Capabilities>) -> Value {
+        let arrangements = if self.can_manage_collections {
+            json!(["work", "collection", "separate_works"])
+        } else {
+            json!(["work", "separate_works"])
+        };
+        let mut data = json!({"durableDrafts":self.durable_drafts,"arrangements":arrangements});
+        if let Some(c) = details {
+            data["intake"] = json!({"images":["image/jpeg","image/png","image/webp","image/avif"],"writing":["article","literature"],"files":true,"existingWorks":true});
+            data["previews"] = json!({"uploaded":true,"image":true,"textRange":true,"timeRange":{"available":false,"code":"unsupported_operation","alternative":"Upload a prepared clip or sample; source references remain available."}});
+            data["offerings"] = Value::Array(c.offerings);
+            data["announcementDestinations"] = Value::Array(c.announcement_destinations);
+            data["destinations"] = Value::Array(c.destinations);
+            data["managementUrl"] = json!(c.management_url);
+        }
+        data
+    }
+}
+
 fn capabilities(view: &impl Studio, full: bool) -> Result<Value> {
-    let manager = match view.authorize(view.actor(), true) {
+    let can_manage_collections = match view.authorize(view.actor(), true) {
         Ok(()) => true,
         Err(Error::AccessDenied) => false,
         Err(e) => return Err(e.into()),
     };
-    let arrangements = if manager {
-        json!(["work", "collection", "separate_works"])
-    } else {
-        json!(["work", "separate_works"])
+    let intake = IntakeCapabilities {
+        durable_drafts: view.durable_drafts(),
+        can_manage_collections,
     };
-    let mut data = json!({"durableDrafts":view.durable_drafts(),"arrangements":arrangements});
-    if full {
-        let c = view.capabilities()?;
-        data["intake"] = json!({"images":["image/jpeg","image/png","image/webp","image/avif"],"writing":["article","literature"],"files":true,"existingWorks":true});
-        data["previews"] = json!({"uploaded":true,"image":true,"textRange":true,"timeRange":{"available":false,"code":"unsupported_operation","alternative":"Upload a prepared clip or sample; source references remain available."}});
-        data["offerings"] = Value::Array(c.offerings);
-        data["announcementDestinations"] = Value::Array(c.announcement_destinations);
-        data["destinations"] = Value::Array(c.destinations);
-        data["managementUrl"] = json!(c.management_url);
-    }
-    Ok(data)
+    Ok(intake.response(if full {
+        Some(view.capabilities()?)
+    } else {
+        None
+    }))
 }
 
 /// A plain response, a private save continuation, or an upload whose
@@ -296,4 +321,49 @@ pub fn plan(view: &impl Studio, request: &Request, new_id: &str, at: &str) -> Re
         }
     };
     Ok(Plan::Ready(command(view, op, at, action)?))
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use super::*;
+
+    #[test]
+    fn intake_never_contains_private_inventory() {
+        for durable_drafts in [false, true] {
+            for manager in [false, true] {
+                let scope = IntakeCapabilities {
+                    durable_drafts,
+                    can_manage_collections: manager,
+                };
+                let arrangements = if manager {
+                    json!(["work", "collection", "separate_works"])
+                } else {
+                    json!(["work", "separate_works"])
+                };
+                assert_eq!(
+                    scope.response(None),
+                    json!({"arrangements":arrangements,"durableDrafts":durable_drafts})
+                );
+                let response = scope.response(Some(Capabilities {
+                    offerings: vec![json!({"id":"b"}), json!({"id":"a"})],
+                    announcement_destinations: vec![json!({"id":"notify"})],
+                    destinations: vec![json!({"id":"publish","available":false})],
+                    management_url: "/settings?creatorId=a%2Fb".into(),
+                }));
+                assert_eq!(response["arrangements"], arrangements);
+                assert_eq!(response["durableDrafts"], durable_drafts);
+                assert_eq!(response["offerings"], json!([{"id":"b"},{"id":"a"}]));
+                assert_eq!(
+                    response["announcementDestinations"],
+                    json!([{"id":"notify"}])
+                );
+                assert_eq!(
+                    response["destinations"],
+                    json!([{"id":"publish","available":false}])
+                );
+                assert_eq!(response["managementUrl"], "/settings?creatorId=a%2Fb");
+                assert_eq!(response["previews"]["timeRange"]["available"], false);
+            }
+        }
+    }
 }
