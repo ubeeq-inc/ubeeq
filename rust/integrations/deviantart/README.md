@@ -65,3 +65,32 @@ Saved local edits provide no evidence of the remote state.
 Keep review pending on incomplete evidence or a normalization error.
 A difference is a reason to review the records. It grants no permission
 to contact a provider, retry a request or overwrite remote changes.
+
+## Publication history
+
+`history::Journal::load` takes the authorized scope and the complete
+account job history, in the same order as the source. Reject duplicate
+IDs, an invalid binding or an incomplete journal. Verify grants and
+resolve each journal under the active home cell before calling. A
+matching local ID alone cannot authorize a connection.
+
+`project` separates two results. The view includes a verified status
+check, metadata retry state, gallery readback and any still-current
+review indicator. Only matching publication, Work and account evidence
+may contribute. The optional repair contains the proposed canonical
+row for an already pending tag update. Guard that write with the
+publication and job versions and the current authorization. Never
+save the derived view as history or dispatch a second request from
+it. The caller supplies the trusted time and the local effective
+metadata when it exists.
+
+`intent` requires observations for this Work and account only. It
+promotes a draft in the view only after a unique, sufficiently recent
+live observation. It preserves explicit gallery edits. There is no
+remote write, automatic retry or permanent intent mutation.
+
+The library expects trusted persisted publications and redacted job
+diagnostics. Hosts must keep credentials and private transport fields
+out of these snapshots and enforce their normal response allowlists.
+Only the documented verification and tag diagnostics are projected
+from job payloads. Field order follows the stored payload.
