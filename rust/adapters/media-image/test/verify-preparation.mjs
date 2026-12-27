@@ -33,9 +33,11 @@ async function add(id, source, options) {
     const [r, g, b] = c.background;
     pipeline = pipeline.flatten({ background: { r, g, b } });
   }
-  const png = metadata.hasAlpha && !c.background;
-  pipeline =
-    c.format === "webp"
+  const preview = c.format === "jpeg-preview";
+  const png = metadata.hasAlpha && !c.background && !preview;
+  pipeline = preview
+    ? pipeline.jpeg({ quality: c.quality, mozjpeg: true })
+    : c.format === "webp"
       ? pipeline.webp({ quality: c.quality })
       : png
         ? pipeline.png()
@@ -88,6 +90,11 @@ for (const [width, height, channels] of [
       format: "webp",
       quality: 85,
     });
+    await add([width, height, format, "jpeg-preview"].join("-"), source, {
+      ...inside,
+      format: "jpeg-preview",
+      quality: width === 19 ? 67 : 82,
+    });
     for (const options of [inside, cover])
       await add(
         [width, height, format, options.fit].join("-"),
@@ -130,7 +137,12 @@ for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8]) {
     .composite([
       {
         input: {
-          create: { width: 321, height: 199, channels: 3, background: "#eaf976" },
+          create: {
+            width: 321,
+            height: 199,
+            channels: 3,
+            background: "#eaf976",
+          },
         },
         top: 9,
         left: 71,
@@ -139,6 +151,13 @@ for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8]) {
     .withMetadata({ orientation })
     .jpeg()
     .toBuffer();
+  await add("preview-" + orientation, source, {
+    ...inside,
+    width: 320,
+    height: 320,
+    format: "jpeg-preview",
+    quality: 82,
+  });
   await add("large-oriented-jpeg-" + orientation, source, {
     ...inside,
     width: 1920,
@@ -169,7 +188,24 @@ await add("derived-webp", display, {
 });
 const narrow = cases.find((c) => c.id === "1-19-png-cover");
 const turned = cases.find((c) => c.id === "large-oriented-jpeg-6");
+const preview = cases.find((c) => c.id === "preview-1");
 const count = cases.length;
+for (const failure of [
+  { maxSourceBytes: 1 },
+  { maxInputPixels: 1 },
+  { maxOutputPixels: 1 },
+  { maxOutputBytes: 1 },
+  { width: 0 },
+  { height: 0 },
+  { quality: 101 },
+  { quality: 0 },
+  { bytes: [1, 2, 3] },
+])
+  cases.push({
+    ...preview,
+    ...failure,
+    id: "preview-rejection-" + cases.length,
+  });
 cases.push(
   { ...turned, id: "rotated-input-limit", maxInputPixels: 2160 * 1363 - 1 },
   { ...turned, id: "rotated-output-limit", maxOutputPixels: 1920 },

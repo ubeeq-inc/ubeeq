@@ -1103,7 +1103,7 @@ impl Image {
         };
         self.derived(status, out)
     }
-    pub(super) fn jpeg(&self, max: usize) -> Result<Vec<u8>, Error> {
+    pub(super) fn jpeg(&self, quality: u8, max: usize) -> Result<Vec<u8>, Error> {
         let mut buffer = ptr::null_mut();
         let mut len = 0;
         let status = unsafe {
@@ -1114,7 +1114,7 @@ impl Image {
                 c"keep".as_ptr(),
                 0 as c_int,
                 c"Q".as_ptr(),
-                82 as c_int,
+                quality as c_int,
                 c"interlace".as_ptr(),
                 1 as c_int,
                 c"subsample_mode".as_ptr(),

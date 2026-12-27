@@ -69,7 +69,7 @@ pub fn prepare(
     options: Options,
     limits: Limits,
 ) -> Result<Output, Error> {
-    prepare_inner(vips, bytes, options, limits, false)
+    prepare_inner(vips, bytes, options, limits, OutputFormat::Automatic)
 }
 
 /// Orient a still image, fit within the given bounds without enlarging it,
@@ -94,8 +94,42 @@ pub fn prepare_webp(
             subsample: false,
         },
         limits,
-        true,
+        OutputFormat::Webp,
     )
+}
+
+/// Create a metadata-free progressive JPEG like an auto-oriented inside-fit
+/// preview with the optimized MozJPEG settings. Decode the first frame,
+/// preserve the source color under alpha until JPEG encoding and never
+/// enlarge. The host supplies both the dimensions and the decode budgets.
+pub fn prepare_jpeg_preview(
+    vips: &Vips,
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+    quality: u8,
+    limits: Limits,
+) -> Result<Output, Error> {
+    prepare_inner(
+        vips,
+        bytes,
+        Options {
+            width,
+            height,
+            fit: Fit::Inside,
+            encoding: Encoding::PreserveAlpha,
+            jpeg_quality: quality,
+            subsample: true,
+        },
+        limits,
+        OutputFormat::ProgressiveJpeg,
+    )
+}
+
+enum OutputFormat {
+    Automatic,
+    Webp,
+    ProgressiveJpeg,
 }
 
 fn prepare_inner(
@@ -103,7 +137,7 @@ fn prepare_inner(
     bytes: Vec<u8>,
     options: Options,
     limits: Limits,
-    webp: bool,
+    output: OutputFormat,
 ) -> Result<Output, Error> {
     if bytes.is_empty()
         || bytes.len() > limits.max_source_bytes
@@ -116,7 +150,15 @@ fn prepare_inner(
     }
     let (image, alpha) = oriented(vips, bytes.into(), options, limits)?;
     let (width, height) = image.dimensions()?;
-    let (format, mime_type) = if webp {
+    if matches!(output, OutputFormat::ProgressiveJpeg) {
+        return Ok(Output {
+            bytes: image.jpeg(options.jpeg_quality, limits.max_output_bytes)?,
+            width,
+            height,
+            mime_type: "image/jpeg",
+        });
+    }
+    let (format, mime_type) = if matches!(output, OutputFormat::Webp) {
         (Format::Webp, "image/webp")
     } else if alpha && matches!(options.encoding, Encoding::PreserveAlpha) {
         (Format::Png, "image/png")

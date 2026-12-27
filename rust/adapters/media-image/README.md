@@ -111,6 +111,14 @@ inputs with alpha and JPEG otherwise. `Encoding::Jpeg` composites alpha onto
 the supplied RGB background. Set JPEG quality from 1 to 100 and enable
 subsampling for 4:2:0 or disable it for 4:4:4.
 
+Use `vips::preparation::prepare_jpeg_preview` for the oriented,
+inside-fit progressive JPEG recipe. Pass the image, bounding width and height,
+quality from 1 to 100 and the same limits. The encoder uses 4:2:0 chroma
+subsampling, optimized scans, trellis quantization and no metadata. It drops
+alpha at encoding, so choose `prepare` with an explicit background if the
+composite color matters. This first-frame preview does not validate the
+remaining frames of an animation.
+
 Supply `raster::Limits` for source bytes, input pixels, intermediate and final
 output pixels, and encoded bytes. The output pixel budget includes the full
 resized image before cropping. The byte limit is checked after native encoding.
