@@ -1,0 +1,13 @@
+[package]
+name = "ubeeq-integration-health"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+ubeeq-ecmascript-date = { path = "../ecmascript-date" }
+
+[dev-dependencies]
+serde_json = "1"

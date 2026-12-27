@@ -19,6 +19,8 @@ on:
       - scripts/verify-publication-reconciliation-rust.mjs
       - packages/integrations/src/patreon-policy.ts
       - scripts/verify-membership-access-rust.mjs
+      - packages/integrations/src/account-health.ts
+      - scripts/verify-integration-health-rust.mjs
       - scripts/verify-creator-works-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
@@ -48,6 +50,8 @@ on:
       - scripts/verify-publication-reconciliation-rust.mjs
       - packages/integrations/src/patreon-policy.ts
       - scripts/verify-membership-access-rust.mjs
+      - packages/integrations/src/account-health.ts
+      - scripts/verify-integration-health-rust.mjs
       - scripts/verify-creator-works-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
@@ -145,6 +149,12 @@ jobs:
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/membership-access/Cargo.toml -- -D warnings
       - name: Compare membership selectors with the integration package
         run: node scripts/verify-membership-access-rust.mjs
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/integration-health/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/integration-health/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/integration-health/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/integration-health/Cargo.toml -- -D warnings
+      - name: Compare account health projections with the integration package
+        run: node scripts/verify-integration-health-rust.mjs
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
   current-account-parity:
