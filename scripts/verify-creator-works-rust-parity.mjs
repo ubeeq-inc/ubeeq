@@ -1,0 +1,234 @@
+// The core service owns the compatibility contract. Compare both its
+// result and the write precondition against Rust using isolated inputs.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  CreatorWorkService,
+  CreatorWorkError,
+} from "../packages/core/dist/index.js";
+
+const now = "2026-03-20T02:04:00Z",
+  scope = { tenantId: "a", creatorId: "b" };
+const initial = {
+  ...scope,
+  workId: "one",
+  title: "A summer’s day",
+  description: "Silver leaves",
+  tags: ["GREEN", "Crème brûlée", "garden"],
+  slug: "one",
+  slugHistory: ["first", "one", "first"],
+  status: "draft",
+  revision: 7,
+  createdAt: "2025-02-02",
+  updatedAt: "2025-04-04",
+  extension: { color: "soft" },
+};
+const other = {
+  ...initial,
+  workId: "two",
+  slug: "two",
+  title: "An autumn day",
+  description: "Clouds",
+  tags: ["Sky"],
+  status: "archived",
+  archivedAt: "2025-04-04",
+  slugHistory: ["old", "two"],
+};
+const deleted = {
+  ...initial,
+  workId: "three",
+  slug: "three",
+  tags: ["hidden"],
+  slugHistory: ["past"],
+  status: "deleted",
+  deletedAt: "2025-04-01",
+};
+const works = [
+  other,
+  { ...other, tenantId: "foreign" },
+  { ...initial, creatorId: "elsewhere" },
+  initial,
+  deleted,
+];
+const rows = [];
+const add = (operation, extra = {}) =>
+  rows.push({
+    ...scope,
+    operation,
+    now,
+    workId: "one",
+    works,
+    allowed: true,
+    ...extra,
+  });
+for (const allowed of [true, false]) {
+  for (const query of [
+    "",
+    " garden ",
+    "Crème",
+    "CrèME BRÛLÉE",
+    " Day",
+    "green",
+    "sky",
+    "LEAVES",
+    "clouds",
+    "\ufeffSilver ",
+    "hidden",
+    "not present",
+    "SUMMER’S",
+    "\u00a0",
+    "leavesgreen",
+  ]) {
+    for (const includeDeleted of [true, false])
+      add("list", { query, includeDeleted, allowed });
+  }
+  for (const workId of ["one", "two", "three"]) add("get", { allowed, workId });
+  for (const slug of ["new", "two", "old", "three", "past", "first"]) {
+    for (const status of ["published", "archived", "draft", "deleted"]) {
+      add("create", {
+        allowed,
+        input: {
+          ...initial,
+          slug,
+          status,
+          workId: "fresh",
+          revision: 400,
+          slugHistory: ["other"],
+          deletedAt: "yesterday",
+          archivedAt: "never",
+        },
+      });
+    }
+  }
+  for (const status of ["draft", "published", "archived", "deleted"]) {
+    for (const slug of ["one", "two", "new", "past", "old", "first"]) {
+      add("revise", {
+        allowed,
+        input: {
+          ...initial,
+          title: "new",
+          slug,
+          status,
+          slugHistory: ["spoofed"],
+          createdAt: "tomorrow",
+          deletedAt: "old",
+          archivedAt: "old",
+          revision: 99,
+        },
+      });
+      add("revise", {
+        allowed,
+        workId: "three",
+        input: { ...deleted, slug, status, slugHistory: [] },
+      });
+    }
+  }
+}
+add("get", { workId: "missing" });
+add("revise", { workId: "missing", input: initial });
+for (const field of ["tenantId", "creatorId", "workId"]) {
+  add("revise", { input: { ...initial, [field]: "changed" } });
+}
+for (const slugHistory of [
+  [],
+  ["first"],
+  ["alias", "current", "alias"],
+  ["old", "one"],
+]) {
+  for (const status of ["draft", "archived", "deleted"]) {
+    add("revise", {
+      works: [{ ...initial, status: "deleted", slugHistory }, other],
+      input: { ...initial, status, slugHistory: [], slug: "third" },
+    });
+  }
+}
+async function expected(fixture) {
+  const { works, workId, input, allowed, operation } = structuredClone(fixture);
+  const changes = [];
+  const service = new CreatorWorkService(
+    {
+      async getWork(tenant, key) {
+        return (
+          works.find(
+            (w) =>
+              w.tenantId === tenant &&
+              w.creatorId === scope.creatorId &&
+              w.workId === key,
+          ) ?? null
+        );
+      },
+      async listWorksByCreator() {
+        return works;
+      },
+      async createWork(value) {
+        changes.push({ expectedRevision: null, value });
+      },
+      async commitWorkRevision(value, expectedRevision) {
+        changes.push({ expectedRevision, value });
+      },
+      async updateWork() {
+        assert.fail("A revision requires a conditional write");
+      },
+    },
+    async (actual) => {
+      assert.deepEqual(actual, scope);
+      return allowed;
+    },
+    () => now,
+  );
+  try {
+    if (operation === "get") return await service.get(scope.tenantId, workId);
+    if (operation === "list")
+      return await service.list(scope, fixture.query, {
+        includeDeleted: fixture.includeDeleted,
+      });
+    const saved =
+      operation === "create"
+        ? await service.create(input)
+        : await service.revise(scope.tenantId, workId, () => input);
+    assert.equal(changes.length, 1);
+    assert.deepEqual(changes[0].value, saved);
+    return changes[0];
+  } catch (error) {
+    assert(error instanceof CreatorWorkError);
+    assert.equal(changes.length, 0);
+    return { error: error.code, message: error.message };
+  }
+}
+const actual = spawnSync(
+  "cargo",
+  [
+    "run",
+    "--locked",
+    "--offline",
+    "--quiet",
+    "--manifest-path",
+    "rust/packages/creator-works/Cargo.toml",
+    "--example",
+    "compare",
+  ],
+  {
+    encoding: "utf8",
+    input: rows.map((row) => JSON.stringify(row)).join("\n") + "\n",
+    maxBuffer: 8 * 1024 * 1024,
+  },
+);
+assert.equal(actual.status, 0, actual.error?.message ?? actual.stderr);
+const values = actual.stdout
+  .trim()
+  .split("\n")
+  .map((line) => JSON.parse(line));
+assert.equal(values.length, rows.length);
+for (const [i, row] of rows.entries()) {
+  const reference = JSON.parse(JSON.stringify(await expected(row)));
+  assert.deepEqual(
+    values[i],
+    reference,
+    "Case " + i + " " + row.operation + " " + row.workId,
+  );
+}
+console.log(
+  "Compared",
+  rows.length,
+  "Creator Work reads and write proposals against the core service.",
+);
