@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
 
+pub mod capture;
 mod evidence;
 pub mod exposure;
 pub mod manifest;

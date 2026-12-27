@@ -70,7 +70,7 @@ pub(super) fn link(account: &Value, gallery: &Value, id: &str) -> Option<String>
     ))
 }
 
-fn placed(row: &Value, id: &str) -> bool {
+pub(crate) fn placed(row: &Value, id: &str) -> bool {
     let metadata = &row["rawMetadataJson"];
     let ids = row["externalCollectionIds"].as_array();
     // Older syncs stored folders inline. Never override explicit uncertainty

@@ -8,7 +8,7 @@ use ubeeq_announcement_templates::durable_url;
 
 mod destinations;
 mod forum;
-mod gallery;
+pub(super) mod gallery;
 mod website;
 pub use destinations::{Destination, Destinations};
 pub use gallery::Gallery;
