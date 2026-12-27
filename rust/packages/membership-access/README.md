@@ -28,3 +28,23 @@ delivery mode or actor.
 Run `cargo test --locked --manifest-path rust/packages/membership-access/Cargo.toml`.
 After building the integration package, run
 `node scripts/verify-membership-access-rust.mjs` for the selector comparison.
+
+## Manual companion posts
+
+`companion::Work` checks readiness for a human to create a post and link it
+back to an existing Work. The host supplies the verified editor, the Work's
+tenant, cell and Creator, and the native live or scheduled publications in
+stable order. Exclude external destinations. A scheduled publication permits
+configuration. Preparing the task requires a current Work, a live canonical
+URL, a campaign controlled by the editor and matching tier or benefit IDs.
+
+Use `visible` before listing an existing task. Use `map` before associating
+an existing remote post reference. Resolve any previous Work from the same
+snapshot and verify the same editor can update it. Use `Previous::Missing`
+only for confirmed absence. Reject ambiguous identities and failed lookups.
+Commit the association, task change, audit and idempotency receipt together
+under current authorization and revision checks.
+
+This module provides no remote post creation, content delivery, credentials
+or access grants. Keep presentation text, preview URL policy and the choice
+of accepted native destinations in the host.

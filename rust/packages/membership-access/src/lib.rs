@@ -2,6 +2,8 @@
 //! policy records from one trusted partition. Decisions never lift other
 //! visibility, moderation, or storage restrictions.
 
+pub mod companion;
+
 /// Match a verified inventory of tiers or benefits to a selection. An empty
 /// selection covers all members. It does not establish membership itself.
 pub fn matches_selection<T: PartialEq>(
