@@ -72,6 +72,77 @@ async fn host_writes_are_conditional_on_the_reviewed_generation() {
             .transact_items(TransactWriteItem::builder().put(put).build())
             .send()
     };
+    let actor = || Actor {
+        deployment: "tenant",
+        owner: "writer",
+        subject: "editor",
+    };
+    for denied in [
+        Actor {
+            deployment: "foreign",
+            ..actor()
+        },
+        Actor {
+            owner: "",
+            ..actor()
+        },
+        Actor {
+            subject: "",
+            ..actor()
+        },
+    ] {
+        assert_eq!(
+            store.published_offer_options(denied).await.unwrap_err(),
+            Error::ForeignScope
+        );
+    }
+    let (options, catalogue) = store.published_offer_options(actor()).await.unwrap();
+    assert_eq!(
+        options,
+        vec![
+            serde_json::json!({"id":"v2","title":"Monthly","currency":"USD","amountMinor":1250,"environment":"sandbox","version":2})
+        ]
+    );
+    assert_eq!(catalogue, condition);
+    assert!(
+        store
+            .published_offer_options(Actor {
+                owner: "another",
+                ..actor()
+            })
+            .await
+            .unwrap()
+            .0
+            .is_empty()
+    );
+    // A different deployment can initialize on the same physical table.
+    // Its first insertion invalidates its former empty inventory only.
+    let other = Store::new(client.clone(), &table, "empty", &"x".repeat(32), "PK", "SK").unwrap();
+    let other_actor = || Actor {
+        deployment: "empty",
+        ..actor()
+    };
+    let (nothing, absent) = other.published_offer_options(other_actor()).await.unwrap();
+    assert!(nothing.is_empty());
+    write(absent.clone(), "empty").await.unwrap();
+    other
+        .transaction(|tx| {
+            let mut row = expected["offer"].clone();
+            row["deploymentId"] = serde_json::json!("empty");
+            ubeeq_commerce::Transaction::insert(tx, "offer", &row, None)
+        })
+        .await
+        .unwrap();
+    assert!(
+        write(absent, "stale-empty")
+            .await
+            .unwrap_err()
+            .into_service_error()
+            .is_transaction_canceled_exception()
+    );
+    let (fresh, active) = other.published_offer_options(other_actor()).await.unwrap();
+    assert_eq!(fresh, options);
+    write(active, "initialized").await.unwrap();
     write(condition.clone(), "accepted").await.unwrap();
     let (_, again) = store.review_offer(&manager, "v2").await.unwrap().unwrap();
     assert_eq!(again, condition);
