@@ -143,6 +143,10 @@ jobs:
         run: node scripts/verify-publication-reconciliation-rust.mjs
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/reviewed-batches/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/reviewed-batches/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/reviewed-batches/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/reviewed-batches/Cargo.toml -- -D warnings
       - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/membership-access/Cargo.toml
       - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/membership-access/Cargo.toml
       - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/membership-access/Cargo.toml
