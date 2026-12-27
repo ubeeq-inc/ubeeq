@@ -246,7 +246,7 @@ impl Processor {
                 .prepare_colour()?
                 .resample(hshrink, vshrink)?
                 .output_srgb()?;
-            let bytes = image.jpeg(self.max_output - used)?;
+            let bytes = image.jpeg(82, self.max_output - used)?;
             used += bytes.len();
             let label = if name == "w320" { "preview" } else { name };
             renditions.push(Rendition{lineage:json!({"id":format!("{label}:{}:{}",input.asset_id,input.source_version),"sourceVersionId":input.source_version,"contentType":"image/jpeg","role":"preview","byteLength":bytes.len()}),bytes});

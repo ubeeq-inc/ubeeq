@@ -189,8 +189,16 @@ fn main() -> Result<(), Error> {
                 };
                 rendition::verify_still(&vips, source.clone(), limits)?;
                 rendition::render(&vips, source, overlay, options, limits)?
-            } else if c.get("bytes").is_some() && c["format"] == "webp" {
-                ubeeq_media_image::vips::preparation::prepare_webp(
+            } else if c.get("bytes").is_some()
+                && (c["format"] == "webp" || c["format"] == "jpeg-preview")
+            {
+                use ubeeq_media_image::vips::preparation::{prepare_jpeg_preview, prepare_webp};
+                let prepare = if c["format"] == "webp" {
+                    prepare_webp
+                } else {
+                    prepare_jpeg_preview
+                };
+                prepare(
                     &vips,
                     serde_json::from_value(c["bytes"].clone())?,
                     c["width"].as_u64().ok_or("Expected width")?.try_into()?,
