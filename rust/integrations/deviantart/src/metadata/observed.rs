@@ -165,3 +165,35 @@ pub fn compare(
     }
     Ok(result)
 }
+
+/// Map a caller-approved content snapshot to its comparable form. This is
+/// for field diffs, distinct from determining whether a submission succeeded.
+/// Preserve the raw observations separately for a later user decision.
+pub fn comparable(publication: &Value, content: &Value) -> Result<Value, Error> {
+    let mut snapshot = content.as_object().ok_or(Error::InvalidWork)?.clone();
+    let data = &publication["providerData"];
+    if let Some(tags) = snapshot.get_mut("tags").and_then(Value::as_array_mut) {
+        let omitted = data["deviantArtOmittedTags"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|s| trim(s).to_lowercase())
+            .collect::<BTreeSet<_>>();
+        tags.retain(|tag| {
+            tag.as_str()
+                .is_none_or(|v| !omitted.contains(&trim(v).to_lowercase()))
+        });
+    }
+    if let Some(Value::String(value)) = snapshot.get_mut("title") {
+        *value = title(value)
+    }
+    if let Some(Value::String(value)) = snapshot.get_mut("description") {
+        *value = if data["deviantArtDescriptionFormat"] == "plain_text_v1" {
+            plain_text(value)?
+        } else {
+            description(value)?
+        };
+    }
+    Ok(Value::Object(snapshot))
+}

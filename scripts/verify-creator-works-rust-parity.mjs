@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   CreatorWorkService,
+  contentAvailabilityFor,
   CreatorWorkError,
 } from "../packages/core/dist/index.js";
 
@@ -142,7 +143,34 @@ for (const slugHistory of [
     });
   }
 }
+const derivative = {
+  status: "ready",
+  storage: { mode: "hosted" },
+  metadata: { sourceCopyQuality: "display_copy" },
+};
+const original = { status: "ready", storage: { mode: "hosted" } };
+for (const origin of [
+  { type: "local" },
+  { type: "import" },
+  { type: "import", remoteId: "" },
+  { type: "import", remoteId: "r1" },
+]) {
+  for (const assets of [
+    [],
+    [original],
+    [derivative],
+    [{ ...original, status: "pending" }],
+    [{ ...original, storage: { mode: "external" } }],
+    [original, derivative],
+    [derivative, original],
+    [derivative, { ...original, status: "failed" }],
+  ]) {
+    add("availability", { input: { origin }, assets });
+  }
+}
 async function expected(fixture) {
+  if (fixture.operation === "availability")
+    return contentAvailabilityFor(fixture.input, fixture.assets);
   const { works, workId, input, allowed, operation } = structuredClone(fixture);
   const changes = [];
   const service = new CreatorWorkService(
@@ -230,5 +258,5 @@ for (const [i, row] of rows.entries()) {
 console.log(
   "Compared",
   rows.length,
-  "Creator Work reads and write proposals against the core service.",
+  "Creator Work reads, availability decisions and write proposals against the core service.",
 );

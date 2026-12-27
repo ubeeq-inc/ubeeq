@@ -11,6 +11,9 @@ on:
       - packages/core/src/creator-collections.ts
       - scripts/verify-creator-collections-rust-parity.mjs
       - packages/core/src/creator-works.ts
+      - packages/core/src/index.ts
+      - packages/integrations/src/index.ts
+      - scripts/verify-publication-reconciliation-rust.mjs
       - scripts/verify-creator-works-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
@@ -32,6 +35,9 @@ on:
       - packages/core/src/creator-collections.ts
       - scripts/verify-creator-collections-rust-parity.mjs
       - packages/core/src/creator-works.ts
+      - packages/core/src/index.ts
+      - packages/integrations/src/index.ts
+      - scripts/verify-publication-reconciliation-rust.mjs
       - scripts/verify-creator-works-rust-parity.mjs
       - scripts/verify-upload-content-*.mjs
       - package-lock.json
@@ -104,6 +110,15 @@ jobs:
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/creator-works/Cargo.toml -- -D warnings
       - name: Compare Work operations with the core service
         run: node scripts/verify-creator-works-rust-parity.mjs
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.0"
+      - run: npm run build --workspace @ubeeq/extension-sdk --workspace @ubeeq/storage --workspace @ubeeq/commerce --workspace @ubeeq/integrations
+      - run: cargo +1.100.0 fetch --locked --manifest-path rust/packages/publication-reconciliation/Cargo.toml
+      - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/publication-reconciliation/Cargo.toml
+      - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/publication-reconciliation/Cargo.toml
+      - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/publication-reconciliation/Cargo.toml -- -D warnings
+      - name: Compare publication observations with the integration package
+        run: node scripts/verify-publication-reconciliation-rust.mjs
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
   current-account-parity:

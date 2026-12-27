@@ -226,3 +226,30 @@ fn aliases(work: &Value) -> Result<Vec<&str>> {
             .collect(),
     }
 }
+
+/// Equivalent to core's contentAvailabilityFor. The caller must have
+/// authorized the Work and joined its own assets in the current cell.
+/// A delivery state is never a grant or proof of provider access.
+pub fn content_availability(work: &Value, assets: &[Value]) -> &'static str {
+    if assets.is_empty() {
+        return if work["origin"]["type"] == "import"
+            && work["origin"]["remoteId"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        {
+            "external_reference"
+        } else {
+            "metadata_only"
+        };
+    }
+    let mut fallback = "external_reference";
+    for asset in assets {
+        if asset["status"] == "ready" && asset["storage"]["mode"] == "hosted" {
+            if asset["metadata"]["sourceCopyQuality"] != "display_copy" {
+                return "original_hosted";
+            }
+            fallback = "display_copy";
+        }
+    }
+    fallback
+}
