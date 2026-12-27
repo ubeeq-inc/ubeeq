@@ -195,6 +195,27 @@ chunks in any order. It checks their identities, sequence, size, digests,
 total result count and exact publication copies before returning any rows.
 An empty generation is representable. It establishes no publication evidence.
 
+## Capturing collection requirements
+
+Use `capture::Scope::capture` with one authorized tenant, Creator and
+collection. Pass unique Works in selection order, their scoped publication
+copies, organization settings and the account, forum and website records
+resolved by the host. Recheck every link and cell boundary before persisting
+a manifest. An unavailable store is an error. An absent optional adapter
+can be omitted only when the host has explicitly disabled it.
+
+`Mode::Current` follows the selected Work revisions. `Mode::Baseline`
+uses the live native revision, known gallery placement and verified active
+website snapshot. Both modes keep forum copies optional. Observe the
+result before counting it as published. Repeated identical results
+collapse to one stable entry, while conflicting evidence under the same
+result ID invalidates the capture.
+
+Missing native publications appear in `missing_native` with deterministic
+IDs. Capture never creates a publication. A host needing a new copy must
+separately authorize and conditionally persist a private draft, then
+recapture. An editor must never treat a placeholder as a live publication.
+
 ## Verification
 
 Run the following from the repository root using Node 22.5 or newer and

@@ -75,60 +75,21 @@ fn gallery_url(target: &Value, site: &Value, gallery: &Value) -> Option<String> 
     Some(url.into())
 }
 
-impl Copy<'_> {
-    /// A valid record can still describe a different revision, audience
-    /// or account. Preserve those differences for the readiness evaluator.
-    pub fn website(&self, publication: &Value, records: Website<'_>) -> Result<Value> {
-        let r = self.expected;
-        let Website {
+impl<'a> Website<'a> {
+    /// Resolve a snapshot only through the selected target's active attempt.
+    pub(crate) fn linked_snapshot(&self) -> Result<(String, &'a Value)> {
+        let Self {
             target,
             attempt,
             intent,
             plan,
             snapshot,
-        } = records;
-        let placement = field(r, "placementId")?;
-        let target_id = field(&r["target"], "targetId")?;
-        if r["kind"] != "website"
-            || r["target"]["provider"] != "website"
-            || r["target"]["postType"] != format!("gallery:{placement}")
-        {
-            return Err(InvalidInput);
-        }
-        self.publication(publication)?;
-        let selection = &publication["providerData"]["websiteSelection"];
-        let owner = field(selection, "ownerId")?;
-        let website = field(selection, "websiteId")?;
-        if selection["galleryId"] != placement
-            || selection["targetId"] != target_id
-            || target["workspaceId"] != owner
-            || target["id"] != target_id
-            || target["websiteId"] != website
-        {
-            return Err(InvalidInput);
-        }
-        if target["serving"] != "active" || target["activeAttemptId"].is_null() {
-            return Ok(self.unconfirmed(Unconfirmed::Pending));
-        }
+        } = *self;
         let active = field(target, "activeAttemptId")?;
         let account = field(target, "accountId")?;
-        let connection = if target["connectionId"].is_null() {
-            target_id
-        } else {
-            field(target, "connectionId")?
-        };
-        let mut row = self.base(if attempt.is_some_and(|a| a["state"] == "failed") {
-            "failed"
-        } else {
-            "confirmed"
-        });
-        row["target"]["accountId"] = json!(account);
-        row["target"]["connectionId"] = json!(connection);
-        let reference = |v: Option<&Value>, k: &str| -> Result<String> {
-            v.map(|r| field(r, k).map(str::to_owned))
-                .transpose()
-                .map(Option::unwrap_or_default)
-        };
+        let owner = field(target, "workspaceId")?;
+        let website = field(target, "websiteId")?;
+        let target_id = field(target, "id")?;
         if let Some(a) = attempt
             && (a["workspaceId"] != owner
                 || a["id"] != active
@@ -158,7 +119,10 @@ impl Copy<'_> {
         {
             return Err(InvalidInput);
         }
-        let key = reference(plan, "snapshotReference")?;
+        let key = plan
+            .map(|p| field(p, "snapshotReference").map(str::to_owned))
+            .transpose()?
+            .unwrap_or_default();
         let value = if let Some((id, snapshot)) = snapshot {
             if key.is_empty() || id != key || !snapshot.is_object() {
                 return Err(InvalidInput);
@@ -171,6 +135,65 @@ impl Copy<'_> {
         if !site.is_null() && (site["workspaceId"] != owner || site["id"] != website) {
             return Err(InvalidInput);
         }
+
+        Ok((key, value))
+    }
+}
+
+impl Copy<'_> {
+    /// A valid record can still describe a different revision, audience
+    /// or account. Preserve those differences for the readiness evaluator.
+    pub fn website(&self, publication: &Value, records: Website<'_>) -> Result<Value> {
+        let r = self.expected;
+        let Website {
+            target,
+            attempt,
+            intent,
+            ..
+        } = records;
+        let placement = field(r, "placementId")?;
+        let target_id = field(&r["target"], "targetId")?;
+        if r["kind"] != "website"
+            || r["target"]["provider"] != "website"
+            || r["target"]["postType"] != format!("gallery:{placement}")
+        {
+            return Err(InvalidInput);
+        }
+        self.publication(publication)?;
+        let selection = &publication["providerData"]["websiteSelection"];
+        let owner = field(selection, "ownerId")?;
+        let website = field(selection, "websiteId")?;
+        if selection["galleryId"] != placement
+            || selection["targetId"] != target_id
+            || target["workspaceId"] != owner
+            || target["id"] != target_id
+            || target["websiteId"] != website
+        {
+            return Err(InvalidInput);
+        }
+        if target["serving"] != "active" || target["activeAttemptId"].is_null() {
+            return Ok(self.unconfirmed(Unconfirmed::Pending));
+        }
+        let account = field(target, "accountId")?;
+        let connection = if target["connectionId"].is_null() {
+            target_id
+        } else {
+            field(target, "connectionId")?
+        };
+        let mut row = self.base(if attempt.is_some_and(|a| a["state"] == "failed") {
+            "failed"
+        } else {
+            "confirmed"
+        });
+        row["target"]["accountId"] = json!(account);
+        row["target"]["connectionId"] = json!(connection);
+        let reference = |v: Option<&Value>, k: &str| -> Result<String> {
+            v.map(|r| field(r, k).map(str::to_owned))
+                .transpose()
+                .map(Option::unwrap_or_default)
+        };
+        let (key, value) = records.linked_snapshot()?;
+        let site = &value["website"];
         let gallery = one(site, "namedGalleries", |g| g["id"] == placement)?;
         let content = one(value, "galleries", |g| {
             g["publicationId"] == r["publicationId"] && g["workId"] == r["workId"]
