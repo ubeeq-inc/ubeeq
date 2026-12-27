@@ -1,8 +1,10 @@
 # Runtime contracts
 
 Shared structured failures and plain JSON identities for native runtime
-mechanisms. `identity::fingerprint` preserves ECMAScript number spelling, UTF-16
-property order, numeric-index enumeration and SHA-256. `Error::to_json` preserves
+mechanisms. `identity::canonical_json` exposes the UTF-8 text used by
+`identity::fingerprint` for byte-bounded records. It preserves ECMAScript
+number spelling, UTF-16 property order and numeric-index enumeration. The
+fingerprint remains the SHA-256 digest of that same text. `Error::to_json` preserves
 the established `code`, `status`, `message` envelope, including null optional
 fields. These exported types and encodings are compatibility contracts.
 
