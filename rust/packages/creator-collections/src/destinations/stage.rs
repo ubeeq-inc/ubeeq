@@ -2,6 +2,13 @@
 //! prepares any separate copies before creating the atomic write set.
 use super::*;
 
+/// The caller must explicitly choose whether independent settings are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyMode {
+    Add,
+    Replace,
+}
+
 pub struct Stage<'a> {
     work: &'a Value,
     publications: &'a [Value],
@@ -55,6 +62,39 @@ impl<'a> Review<'a> {
             return Ok(None);
         }
         let choices = merge(prior.iter().chain(required))?;
+        self.with_choices(choices).map(Some)
+    }
+
+    /// Plan explicit, host-reviewed Work settings. Add preserves current
+    /// selections and their schedules. Replace starts with the reviewed list,
+    /// including an intentionally empty list. Both modes retain required
+    /// placements and require the host to authorize every final choice.
+    /// Unlike stage(), this returns a plan even when no placement is missing.
+    pub fn apply(
+        &self,
+        mode: ApplyMode,
+        requested: &[Value],
+        required: &[Value],
+    ) -> Result<Stage<'a>> {
+        for row in requested.iter().chain(required) {
+            if row["desiredStatus"] == "scheduled" && key(row, "scheduledAt")?.trim().is_empty() {
+                return Err(Error::InvalidRecord);
+            }
+            if row.get("galleryFeature").is_some_and(|v| !v.is_boolean()) {
+                return Err(Error::InvalidRecord);
+            }
+            if row["destination"] == "deviantart" {
+                galleries(row)?;
+            }
+        }
+        let prior = match mode {
+            ApplyMode::Add => self.capture(&[])?,
+            ApplyMode::Replace => Vec::new(),
+        };
+        self.with_choices(merge(prior.iter().chain(requested).chain(required))?)
+    }
+
+    fn with_choices(&self, choices: Vec<Value>) -> Result<Stage<'a>> {
         let mut gallery = Vec::new();
         for row in &choices {
             if row["destination"] == "deviantart" && !galleries(row)?.is_empty() {
@@ -68,13 +108,13 @@ impl<'a> Review<'a> {
                 });
             }
         }
-        Ok(Some(Stage {
+        Ok(Stage {
             work: self.work,
             publications: self.publications,
             intents: self.intents,
             choices,
             gallery,
-        }))
+        })
     }
 }
 
