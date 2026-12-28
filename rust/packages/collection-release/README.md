@@ -245,3 +245,29 @@ node scripts/verify-collection-release-rust-parity.mjs
 node scripts/verify-release-manifest-rust-parity.mjs
 node scripts/verify-announcement-plans-rust-parity.mjs
 ```
+
+## Review an explicit publication selection
+
+After authorizing the actor and checking current membership, call
+`capture::Scope::propose` with the original organization, collection and
+request. Use the proposed collection and organization with
+`capture::Scope::review`. Resolve the original inventory separately
+before calculating first exposure. These functions only construct values.
+The caller must guard both original revisions, current authority and
+every source at confirmation.
+
+Omitting `selectedDestinations` keeps normal capture requirements. An
+empty selection makes every captured result optional. Unselected copies
+remain available to readiness checks that depend on a link. Resolve each
+website by its complete authorized destination, including the site,
+hosting target and gallery. Supply only the current Creator's resolved
+forums. An unsupported adapter can leave a required result pending.
+It never grants permission to contact that provider.
+
+A dispatch must name the reviewed Works and supply unique row keys.
+Require an explicit native visibility and route field metadata choices
+through the Work editor. A website review must name the matching
+workspace, site and exact set of publication IDs. Reject unselected
+copies and duplicate dispatch owners. Recheck the current policy, saved
+review, rights and publication revisions in the worker before a write.
+The library performs no external effects.

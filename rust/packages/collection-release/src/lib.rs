@@ -11,6 +11,7 @@ pub mod exposure;
 pub mod manifest;
 pub mod observations;
 pub mod plans;
+pub mod selection;
 pub use evidence::instant;
 use evidence::{reason, usable_link};
 
