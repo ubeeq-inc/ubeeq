@@ -5,6 +5,7 @@ import {
   CreatorCollectionService,
   CollectionDestinationError,
   validateCollectionMapping,
+  planCollectionDestination,
 } from "../packages/core/dist/index.js";
 
 const tenantId = "t",
@@ -365,5 +366,163 @@ function compareMappings() {
     assert.deepEqual(result[i], decision, "mapping comparison " + i);
   }
   console.log("Compared", cases.length, "collection mapping decisions.");
+  comparePlans(proposal);
+}
+
+// Exercise all membership authorities using the same input as the public
+// planner. Compare array order, exclusion reasons, expiry and exactness.
+function comparePlans(base) {
+  const rows = [];
+  const capabilities = {
+    revision: 3,
+    listMembership: true,
+    completeMembership: true,
+    addMembership: true,
+    removeMembership: true,
+    membershipMayChangeAccess: false,
+    freshnessMs: 300000,
+  };
+  const inputs = {
+    membership: 1,
+    metadata: 2,
+    release: 3,
+    access: 4,
+    mapping: base.revision,
+    generation: base.generation,
+    capability: capabilities.revision,
+  };
+  const members = [
+    { workId: "a", released: true, publicationId: "version-a" },
+    { workId: "b", released: true, publicationId: "version-b" },
+    { workId: "c", released: true },
+    { workId: "d", released: false, publicationId: "draft" },
+    { workId: "e", released: true, exclusion: "Other context" },
+    { workId: "f", released: true, publicationId: "version-a" },
+  ];
+  const observation = {
+    id: "observed",
+    mappingId: base.id,
+    publicationIds: ["x", "version-a", "x", "y"],
+    resolvedWorks: [
+      { publicationId: "x", workId: "fresh" },
+      { publicationId: "version-a", workId: "a" },
+      { publicationId: "y", workId: "fresh" },
+    ],
+    complete: true,
+    observedAt: now,
+    source: "api",
+    evidence: [],
+  };
+  const add = (overrides = {}) =>
+    rows.push({
+      id: "plan",
+      mapping: base,
+      inputs,
+      capabilities,
+      members,
+      now,
+      observation,
+      ...overrides,
+    });
+  const time = (ms) => new Date(Date.parse(now) + ms).toISOString();
+  for (const authority of ["manual", "native", "platform"]) {
+    for (const scope of ["selected", "released"]) {
+      for (const reconciliation of ["exact", "custom"]) {
+        const mapping = {
+          ...base,
+          authority,
+          scope,
+          reconciliation,
+          selections: [
+            { workId: "a", publicationId: "replacement" },
+            { workId: "c", publicationId: "added" },
+            { workId: "gone" },
+          ],
+        };
+        for (const patch of [
+          {},
+          { complete: false },
+          { source: "manual" },
+          { observedAt: time(-300000) },
+          { observedAt: time(-300001) },
+          { observedAt: time(1) },
+          { observedAt: "2026-04-02T05:04:04.012+02:00" },
+          { resolvedWorks: [] },
+          { publicationIds: [], resolvedWorks: [] },
+        ]) {
+          for (const policy of [
+            {},
+            { listMembership: false },
+            {
+              completeMembership: false,
+              addMembership: false,
+              removeMembership: false,
+              membershipMayChangeAccess: true,
+            },
+          ]) {
+            add({
+              mapping,
+              observation: { ...observation, ...patch },
+              capabilities: { ...capabilities, ...policy },
+            });
+          }
+        }
+        for (const source of ["api", "manual"]) {
+          add({
+            mapping: { ...mapping, selections: [{ workId: "a" }] },
+            members: [members[0]],
+            observation: {
+              ...observation,
+              publicationIds: ["version-a"],
+              source,
+            },
+          });
+          add({
+            mapping: { ...mapping, selections: [], removalPolicy: "propagate" },
+            members: [],
+          });
+        }
+      }
+    }
+  }
+  for (const key of ["mapping", "generation", "capability"])
+    add({ inputs: { ...inputs, [key]: 0 } });
+  for (const freshnessMs of [0, -1])
+    add({ capabilities: { ...capabilities, freshnessMs } });
+  add({ now: "bad time" });
+  add({ observation: { ...observation, observedAt: "invalid" } });
+  add({ observation: { ...observation, mappingId: "stale" } });
+  const result = spawnSync(
+    "cargo",
+    [
+      "run",
+      "--quiet",
+      "--offline",
+      "--locked",
+      "--manifest-path",
+      "rust/packages/creator-collections/Cargo.toml",
+      "--example",
+      "plan",
+    ],
+    {
+      input: JSON.stringify(rows),
+      encoding: "utf8",
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.length, rows.length);
+  for (const [index, row] of rows.entries()) {
+    let expected;
+    try {
+      expected = planCollectionDestination(row);
+    } catch (error) {
+      assert(error instanceof CollectionDestinationError);
+      expected = { code: error.code, message: error.message };
+    }
+    assert.deepEqual(output[index], expected, "destination plan " + index);
+  }
+  console.log("Compared", rows.length, "collection destination plans.");
 }
 compareMappings();
