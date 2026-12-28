@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 pub mod defaults;
 pub mod destinations;
+pub mod mapping;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {

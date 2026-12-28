@@ -1,7 +1,11 @@
 // Compare responses, adapter proposals and denials. All inputs are local.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { CreatorCollectionService } from "../packages/core/dist/index.js";
+import {
+  CreatorCollectionService,
+  CollectionDestinationError,
+  validateCollectionMapping,
+} from "../packages/core/dist/index.js";
 
 const tenantId = "t",
   creatorId = "c",
@@ -234,3 +238,132 @@ console.log(
   denied,
   "denials and invalid commands.",
 );
+
+// Use the same collection membership as the caller and preserve the
+// reference validator's precedence when several conflicts coexist.
+function compareMappings() {
+  const proposal = {
+    id: "one",
+    collectionId,
+    accountId: "account",
+    remoteGalleryId: "gallery",
+    authority: "native",
+    execution: "manual",
+    role: "full",
+    audience: "readers",
+    scope: "released",
+    selections: [{ workId: "a" }],
+    fieldRules: [{ field: "order", authority: "native" }],
+    representation: "existing",
+    reconciliation: "exact",
+    removalPolicy: "review",
+    enabled: true,
+    revision: 1,
+    generation: 1,
+  };
+  const cases = [];
+  const other = {
+    ...proposal,
+    id: "other",
+    remoteGalleryId: "different",
+    authority: "platform",
+  };
+  const owned = { ...proposal, id: "another", collectionId: "another" };
+  const add = (changes, competing = []) =>
+    cases.push({
+      mapping: { ...proposal, ...changes },
+      competing,
+      members: ["a", "b"],
+    });
+  for (const authority of ["platform", "manual", "native"]) {
+    for (const role of ["full", "preview", "followers", "custom"]) {
+      for (const scope of ["selected", "released"]) {
+        add({ authority, role, scope }, [proposal]);
+        add({ authority, role, scope, enabled: false }, [other, owned]);
+      }
+    }
+    add({ authority }, [owned, other]);
+    add({ authority }, [other, owned]);
+    add({ authority }, [other]);
+    add({ authority, fieldRules: [] }, [other]);
+    add({ authority }, [{ ...other, enabled: false }]);
+    add({ authority }, [{ ...other, collectionId: "another" }]);
+    add({ authority, fieldRules: [] }, [{ ...owned, accountId: "second" }]);
+  }
+  for (const field of [
+    "id",
+    "accountId",
+    "collectionId",
+    "remoteGalleryId",
+    "representation",
+    "audience",
+  ])
+    add({ [field]: "" });
+  for (const field of [
+    "role",
+    "authority",
+    "execution",
+    "scope",
+    "removalPolicy",
+    "reconciliation",
+    "enabled",
+  ])
+    add({ [field]: "invalid" });
+  for (const field of ["generation", "revision"])
+    for (const number of [
+      -1,
+      0,
+      1.5,
+      Number.MAX_SAFE_INTEGER,
+      Number.MAX_SAFE_INTEGER + 1,
+      "1",
+    ])
+      add({ [field]: number });
+  for (const workIds of [[], ["b", "a"], ["a", "a"], ["outside"]]) {
+    const selections = workIds.map((workId) => ({ workId }));
+    add({ selections });
+    add({ selections, enabled: false });
+    add({ selections }, [owned]);
+  }
+  for (const field of ["cover", "order", "title", "description", "unknown"]) {
+    for (const authority of ["native", "platform", "manual"]) {
+      const rule = { field, authority };
+      add({ fieldRules: [rule] });
+      add({ fieldRules: [rule, rule] }, [owned]);
+    }
+  }
+  add({
+    execution: "automatic",
+    reconciliation: "custom",
+    removalPolicy: "propagate",
+  });
+  const run = spawnSync(
+    "cargo",
+    [
+      "run",
+      "--quiet",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "rust/packages/creator-collections/Cargo.toml",
+      "--example",
+      "mapping",
+    ],
+    { input: JSON.stringify(cases), encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.length, cases.length);
+  for (const [i, { mapping, competing, members }] of cases.entries()) {
+    let decision = null;
+    try {
+      validateCollectionMapping(mapping, competing, members);
+    } catch (error) {
+      assert.ok(error instanceof CollectionDestinationError);
+      decision = { code: error.code, message: error.message };
+    }
+    assert.deepEqual(result[i], decision, "mapping comparison " + i);
+  }
+  console.log("Compared", cases.length, "collection mapping decisions.");
+}
+compareMappings();
