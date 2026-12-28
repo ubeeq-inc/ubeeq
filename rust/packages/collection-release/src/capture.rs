@@ -28,7 +28,7 @@ pub struct Scope<'a> {
 /// Supply unique Works in the requested order and the canonical copies
 /// of those Works. The host resolves authorized external accounts even
 /// when a single connection is shared between multiple Creators.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Inventory<'a> {
     pub works: &'a [&'a Value],
     pub publications: &'a [&'a Value],
