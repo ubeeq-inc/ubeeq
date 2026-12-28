@@ -201,12 +201,28 @@ const actual = JSON.parse(
 );
 
 assert.equal(actual.length, expected.length);
+// Check the typed constraint independently of the diagnostic text. A
+// malformed stream or a lower-level verification failure stays unclassified.
+const constraints = new Map([
+  ["source limit", "InvalidBudget"],
+  ["invalid size", "InvalidDimensions"],
+  ["aspect", "ExactSize"],
+  ["enlargement", "ExactSize"],
+  ["output pixel limit", "PixelBudget"],
+  ["unsatisfiable bytes", "ByteBudget"],
+  ["no colour behind alpha", "Transparency"],
+  ["gif no flatten", "Animation"],
+  ["webp no flatten", "Animation"],
+]);
 let mismatches = 0;
 for (const [i, exp] of expected.entries()) {
   const result = actual[i];
   try {
     if (exp.ok) assert.deepEqual(result, exp);
-    else assert(result.id === exp.id && !result.ok && !!result.error);
+    else {
+      assert(result.id === exp.id && !result.ok && !!result.error);
+      assert.equal(result.fitRejection, constraints.get(exp.id), exp.id);
+    }
   } catch {
     console.error({ expected: exp, actual: result });
     mismatches++;
