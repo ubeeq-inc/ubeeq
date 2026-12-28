@@ -18,6 +18,7 @@ on:
       - scripts/verify-retained-source-http-rust.mjs
       - scripts/verify-content-preparations-rust.mjs
       - scripts/verify-website-drafts-rust.mjs
+      - scripts/verify-website-publish-review-rust.mjs
       - scripts/website-preview-fixture.mjs
       - packages/core/src/websites.ts
       - packages/core/src/website-redirect-history.ts
@@ -81,6 +82,7 @@ on:
       - scripts/verify-retained-source-http-rust.mjs
       - scripts/verify-content-preparations-rust.mjs
       - scripts/verify-website-drafts-rust.mjs
+      - scripts/verify-website-publish-review-rust.mjs
       - scripts/website-preview-fixture.mjs
       - packages/core/src/websites.ts
       - packages/core/src/website-redirect-history.ts
@@ -323,6 +325,8 @@ jobs:
         run: node scripts/verify-content-preparations-rust.mjs
       - name: Compare gallery draft saves and website redirect history
         run: node scripts/verify-website-drafts-rust.mjs
+      - name: Compare website plan fingerprints and dependency ordering
+        run: node scripts/verify-website-publish-review-rust.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:

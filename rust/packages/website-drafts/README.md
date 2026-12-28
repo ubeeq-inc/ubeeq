@@ -33,3 +33,33 @@ After building the packages run
 website editor and
 `cargo test --locked --manifest-path rust/packages/website-drafts/Cargo.toml`
 for independent scope, revision and collision tests.
+
+## Preparing a publication review
+
+`review::dependencies` lists the exact website, supplied policy and
+catalogue records, documents, publications and rendition checksums in
+the editor's order. Preserve repeated entries. The host must resolve the
+snapshot from trusted storage, verify current actor and Creator access,
+authorize every dependency and destination, and obtain a current policy
+decision. A policy revision by itself does not confer permission.
+
+`review::Review::plan` takes that decision, an opaque host-generated plan
+ID, host clock, current website, snapshot metadata, verified byte lengths
+by asset ID and resolved targets. Resolve any connection and validate its
+provider configuration before calling the library. Include approved,
+metadata-stripped public renditions only. Never forward a request body
+as an attestation. The host retains the bytes privately and verifies their
+checksums. The library rejects inline bytes, unexpected lengths, duplicate
+asset IDs, foreign records and mismatched target connections.
+
+The result is an unaccepted 15-minute plan matching the existing
+`WebsitePublishPlan` format. The approval covers the snapshot without
+binary payloads, ordered target revisions and accounts, optional binding
+and policy revision. The storage adapter must atomically persist the plan
+and immutable snapshot, verify the fingerprint before use and repeat
+authority, source, destination, expiration and policy checks when accepting
+the review. A review does not grant access to assets or enqueue a release.
+
+After building, run `node scripts/verify-website-publish-review-rust.mjs`
+to compare the full record with the original publishing service. These
+fixtures require no accounts, credentials or external destinations.
