@@ -255,6 +255,13 @@ A premium gallery also requires current collection management authority.
 A successful request advances the draft revision and clears the old review.
 It never publishes content or modifies an existing published gallery.
 
+An independent promotional Work contributes a `body` array to the preview
+manifest. An image-only promotion contributes `[]` even when the source
+omits the field. Previews made solely from generated or uploaded images
+still omit `body`. The distinction affects the canonical ID. Preserve any
+previously stored manifests under their original IDs. Rebuilding a preview
+may create a separate immutable record and requires a fresh review.
+
 Hosts matching `Route` and `Plan` must support the new `Previews` variant.
 Call `Preparation::next` on a fresh scoped snapshot for each step. Verify
 the actor, home and every read as commit conditions, including absence.
