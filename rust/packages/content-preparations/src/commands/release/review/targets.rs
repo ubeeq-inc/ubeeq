@@ -261,6 +261,12 @@ impl Targeted {
         let mut complete = true;
         for step in &self.steps {
             let input = staged(step)?;
+            announcement::preview::verify_work_cover(
+                &self.record.draft,
+                &step.media,
+                &input.blocks,
+                &self.record.release,
+            )?;
             complete &= media::verify(view, step, &input, &self.works)?;
             for index in &step.destinations {
                 let destination = ctx.destinations.get(*index).ok_or_else(conflict)?;

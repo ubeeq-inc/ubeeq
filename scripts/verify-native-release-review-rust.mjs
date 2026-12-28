@@ -399,7 +399,14 @@ export async function compareNativeReleaseReviews({ fixture, check }) {
     schedule,
     targets,
   });
-  await compareTargets({ example, grouping, check, conflict, unavailable });
+  await compareTargets({
+    example,
+    image: (v) => addImage(v, bytes),
+    grouping,
+    check,
+    conflict,
+    unavailable,
+  });
   const unsent = (v) => {
     v.d.settings.announce.mode = "draft";
     v.origin = "https://example.invalid/";
@@ -414,6 +421,23 @@ export async function compareNativeReleaseReviews({ fixture, check }) {
       v.d.settings.preview = "generated";
     },
   );
+  await example("Work cover from the approved release", (v) => {
+    unsent(v);
+    addImage(v, bytes);
+    v.d.settings.announce.media = { mode: "cover", altText: "Sky" };
+    v.blocks = [
+      {
+        type: "image",
+        id: "cover",
+        mediaKey: "private/selected",
+        alt: "Sky",
+        sourceWorkId: "one",
+      },
+    ];
+    v.files = [
+      { mediaKey: "private/selected", privateKey: "private/physical" },
+    ];
+  });
   await example("schedule with retained cover", (v) => {
     unsent(v);
     grouping(v);
