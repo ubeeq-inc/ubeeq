@@ -114,3 +114,26 @@ Commit the proposals, any new copies, the original scope and revision
 guards, an audit and a receipt atomically. Recheck authority and current
 membership when confirming a request. These operations do not authorize
 a remote change or enqueue a publication.
+
+## Collection destination validation
+
+`Scope::validate_mapping` checks one proposed destination against the
+collection's current Work IDs and the set of competing mappings. Pass
+the same unmodified selections, field rules and revisions as the
+`CollectionDestinationMapping` contract. The portable records have an
+enclosing scope. Explicit tenant or Creator identifiers, when present,
+must match that scope.
+
+The validator preserves the public decision order. It checks settings,
+membership and field rules before checking gallery ownership, inbound
+authority and field conflicts. A disabled mapping still needs valid
+settings. A host may present the stable error code and message returned
+by `mapping::MappingError`.
+
+Validate the actor, cell, connection and current inventory in the host.
+Commit the gallery reservation, membership and competing-mapping checks,
+revision change, audit and command receipt atomically. A successful
+validation grants no authority to change a remote gallery.
+
+The collection comparison command above checks these decisions against
+`validateCollectionMapping` using synthetic inputs.
