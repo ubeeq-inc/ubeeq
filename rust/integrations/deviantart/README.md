@@ -98,3 +98,29 @@ from job payloads. Field order follows the stored payload.
 `metadata::comparable` normalizes only the supplied content fields for
 local reconciliation. Store the raw evidence independently. Exclude
 transport data and remote identity fields before comparison.
+
+## Metadata readback
+
+`readback::deviation` accepts one verified merged provider record and a
+canonical deviation UUID. It preserves the difference between missing
+gallery evidence and an observed empty gallery list. Use
+`readback::draft` for a bounded Sta.sh page and an exact `stash:<item>`
+identity. Only a single matching unpublished item can supply draft
+metadata. The parser decodes embedded JSON without executing script.
+It rejects malformed data, unknown editor formats and unsupported nodes.
+
+An empty array is positive evidence that a draft has no tags. A missing
+list leaves the previous tags unresolved. If the operation needs verified
+tags, call `Observation::missing_tags_id`. An ID requires a second,
+authenticated read with the same grant. Pass the rows to `supply_tags`.
+A missing or ambiguous match must block any edit that could replace tags.
+A malformed entry invalidates the entire list to avoid partial replacement.
+
+Keep all raw metadata private, compare authors against the bound account
+and recheck scope before each read and at commit. Apply transport size
+limits before parsing. These functions do not authenticate the account.
+Treat returned descriptions as untrusted input. The TipTap decoder
+escapes text and filters link protocols, while legacy HTML still requires
+the host's sanitization before display. The reader accepts up to 2,000,000
+page bytes, 1,048,576 UTF-16 description units and 50,000 document nodes
+and marks. The JSON decoder's nesting limit also applies.
