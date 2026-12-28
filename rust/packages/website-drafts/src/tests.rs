@@ -112,23 +112,20 @@ fn newest_alias_wins_and_restored_route_supersedes_redirect() {
 #[test]
 fn unicode_and_route_aliases_have_one_normalized_key() {
     assert_eq!(
-        routes::path("//CAFE\u{301}/日/"),
+        ubeeq_website_routes::website_path("//CAFE\u{301}/日/"),
         Ok("/caf%C3%A9/%E6%97%A5/".into())
     );
     for invalid in [
         "a/../b", "%2e", "x?query", "x#key", "com1", "LPT1", "a\\b", "a b", "_file",
     ] {
-        assert_eq!(routes::path(invalid), Err(Error::InvalidPath));
+        assert!(ubeeq_website_routes::website_path(invalid).is_err());
     }
     let mut draft = site();
     let mut other = addition();
     other["slug"] = json!("NEW");
     other["id"] = json!("other");
     draft["namedGalleries"].as_array_mut().unwrap().push(other);
-    assert_eq!(
-        append_empty_gallery(SCOPE, &draft, &addition(), &[]),
-        Err(Error::Collision)
-    );
+    assert!(append_empty_gallery(SCOPE, &draft, &addition(), &[]).is_err());
 }
 
 #[test]

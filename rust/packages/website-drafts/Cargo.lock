@@ -338,7 +338,17 @@ dependencies = [
 name = "ubeeq-website-drafts"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "ubeeq-website-routes",
+]
+
+[[package]]
+name = "ubeeq-website-routes"
+version = "0.1.0"
+source = "git+https://github.com/ubeeq-inc/ubeeq.git?rev=551193a37bc7d7bc0464721e93581805ee5eb4ec#551193a37bc7d7bc0464721e93581805ee5eb4ec"
+dependencies = [
  "icu_normalizer",
+ "indexmap",
  "regex",
  "serde_json",
  "url",

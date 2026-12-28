@@ -16,6 +16,11 @@ history cannot be obtained. Keep the site revision, actor authority,
 history, activity and command receipt under a common conditional commit.
 An ambiguous commit requires a receipt lookup before another attempt.
 
+This draft uses the existing `ubeeq-website-routes` contract from #571.
+The two branches currently meet at an older base, so Cargo pins that
+revision explicitly. Switch the dependency to a local sibling path once
+the route library and this draft are on the same branch.
+
 The planner uses the page and gallery routes from the website contract.
 It checks design, navigation, embedding, link and publication choices,
 keeps history for resources identified by stable IDs and removes an old
