@@ -59,7 +59,9 @@ export function targetOracle(v, store, snapshot, trace) {
         works,
         outputs.map((o) => o.subject.id),
       );
-      if (selection.mode === "cover") assert(collection);
+      if (selection.mode === "cover" && !collection) {
+        assert(works.includes(v.media[current].blocks[0].sourceWorkId));
+      }
       const captured = {
         selection,
         blocks: v.media?.[current]?.blocks ?? [],
@@ -190,6 +192,7 @@ export const asset = (key, alt, caption, source = {}) => ({
   ],
 });
 export async function compareTargets({
+  image,
   example,
   grouping,
   check,
@@ -221,6 +224,14 @@ export async function compareTargets({
   await example("inherited follow up", (v) => {
     configure(v);
     v.d.settings.announce.followUpDelayMs = 7200000;
+  });
+  const workCover = await example("announcement with a Work cover", (v) => {
+    configure(v);
+    image(v);
+    v.d.settings.announce.media = { mode: "cover", altText: "Sky" };
+    v.media = {
+      initial: asset("cover", "Sky", undefined, { sourceWorkId: "one" }),
+    };
   });
   const cover = await example("collection baseline and cover", (v) => {
     configure(v);
@@ -448,6 +459,22 @@ export async function compareTargets({
       unavailable,
     ],
     ["rejected document", ready, (v) => (v.reject = true), unavailable],
+    [
+      "cover without provenance",
+      workCover,
+      (v) => {
+        delete v.stages.initial.blocks[0].sourceWorkId;
+      },
+      conflict,
+    ],
+    [
+      "cover from another Work",
+      workCover,
+      (v) => {
+        v.stages.initial.blocks[0].sourceWorkId = "another";
+      },
+      conflict,
+    ],
     ["missing baseline", cover, (v) => (v.baselines = {}), unavailable],
     [
       "foreign baseline",

@@ -442,6 +442,12 @@ publication only records intent. Neither mode approves or sends a message.
    the final transaction. The supplied value must come from the host's
    baseline resolver. A client cannot supply a binding, baseline, media
    alias, Work selection or destination document.
+   For a Work release without a collection, a cover must come from an
+   approved image output. Supply its Work ID in `sourceWorkId` on the
+   single staged image. Verify the exact approved file and check the
+   selected Work's current rights before staging. The same requirement
+   applies to an unsent draft. Collection covers retain their existing
+   checks and fingerprints.
    When a preview still needs storage, supply the complete staged blocks
    and only the receipts already verified. Missing receipts still require
    document validation. `Ok(None)` has no committable record. The host

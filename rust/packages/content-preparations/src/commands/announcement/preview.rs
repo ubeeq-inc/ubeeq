@@ -40,6 +40,54 @@ fn capture(view: &impl Studio, sources: &mut Value, block: &Value) -> Result<()>
     Ok(())
 }
 
+fn cover_collection(draft: &Value) -> Result<Option<&str>> {
+    if let Some(link) = list(&draft["previews"])?
+        .iter()
+        .find(|p| !p["previewCollectionId"].is_null())
+    {
+        return Ok(Some(text(&link["previewCollectionId"])?));
+    }
+    let units = list(&draft["units"])?;
+    if let Some(unit) = units.iter().find(|u| u["kind"] == "collection") {
+        return Ok(Some(text(&unit["id"])?));
+    }
+    if units.is_empty() || units.iter().any(|u| u["kind"] != "work") {
+        return Err(unavailable());
+    }
+    Ok(None)
+}
+
+// A release without a collection has no collection fingerprint. Its
+// renderer must identify the approved Work that supplied the cover.
+// A generic attachment or an arbitrary Work from the same Creator is
+// insufficient. The host verifies the bytes against the selected output.
+pub(in crate::commands) fn verify_work_cover(
+    draft: &Value,
+    media: &Value,
+    blocks: &[Value],
+    release: &Value,
+) -> Result<()> {
+    if media["mode"] != "cover" || cover_collection(draft)?.is_some() {
+        return Ok(());
+    }
+    let [image] = blocks else {
+        return Err(super::conflict());
+    };
+    let work = image["sourceWorkId"].as_str().ok_or_else(super::conflict)?;
+    if image["type"] != "image"
+        || !list(&release["outputs"])?.iter().any(|out| {
+            out["subject"]["kind"] == "work"
+                && out["subject"]["id"] == work
+                && out["assets"]
+                    .as_array()
+                    .is_some_and(|assets| assets.iter().any(|part| part["kind"] == "image"))
+        })
+    {
+        return Err(super::conflict());
+    }
+    Ok(())
+}
+
 // Publication review also freezes the selected sources before resolving
 // destinations. An unsent draft has no delivery destinations.
 pub(in crate::commands) fn selection(
@@ -57,17 +105,9 @@ pub(in crate::commands) fn selection(
             }
         }
         Some("cover") => {
-            let id = list(&draft["previews"])?
-                .iter()
-                .find_map(|p| p["previewCollectionId"].as_str())
-                .or_else(|| {
-                    draft["units"]
-                        .as_array()?
-                        .iter()
-                        .find(|u| u["kind"] == "collection")?["id"]
-                        .as_str()
-                })
-                .ok_or_else(unavailable)?;
+            let Some(id) = cover_collection(draft)? else {
+                return Ok(());
+            };
             let row = view.read(Record::Collection, id)?.ok_or_else(unavailable)?;
             if row["collectionId"] != id || !scoped(view, &row) || wrong_home(view, &row) {
                 return Err(unavailable());

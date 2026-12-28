@@ -455,6 +455,12 @@ impl Request {
         let url = text(&primary.as_ref().ok_or_else(unavailable)?["url"])?;
         host.validate(&content, &selected, ctx.rules_revision)?;
         let previews = preview::freeze(view, host, &selected, &content, url, release)?;
+        preview::verify_work_cover(
+            &self.draft,
+            &self.announcement()["media"],
+            &staged.blocks,
+            release,
+        )?;
         preview::selection(view, &self.draft, &self.announcement()["media"], release)?;
         release["announcementDraftContent"] = content;
         release["announcementMediaFiles"] = json!(staged.files);
