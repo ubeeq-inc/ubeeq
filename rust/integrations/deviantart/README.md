@@ -124,3 +124,19 @@ escapes text and filters link protocols, while legacy HTML still requires
 the host's sanitization before display. The reader accepts up to 2,000,000
 page bytes, 1,048,576 UTF-16 description units and 50,000 document nodes
 and marks. The JSON decoder's nesting limit also applies.
+
+## Read-only inventory
+
+Use `inventory::gallery_url` only with the authorized account name and
+folder ID. Authenticate independently, reject redirects, bound response
+bytes and recheck the account before each page. Start at offset zero.
+`inventory::gallery_page` projects the ordered IDs and titles from up to
+24 entries and accepts only a strictly advancing numeric continuation.
+Set a page budget in the caller. Discard the entire pending observation
+if any page fails. Reaching the final page cannot establish visibility
+of restricted Works.
+
+Use `inventory::verified_count` on the exact matching folder's fresh
+`size` field. Missing, boolean, blank, fractional and out-of-range
+counts are unknown. Never infer emptiness from an unknown count.
+A zero count alone cannot authorize deletion.

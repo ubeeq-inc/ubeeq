@@ -4,5 +4,6 @@
 
 pub mod gallery;
 pub mod history;
+pub mod inventory;
 pub mod metadata;
 pub mod readback;
