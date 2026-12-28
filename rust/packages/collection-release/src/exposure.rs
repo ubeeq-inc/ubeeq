@@ -67,6 +67,181 @@ fn clear_claim(next: &mut Value, release: &str) -> Result<(), PlanError> {
     Ok(())
 }
 
+/// Build the initial baseline from the same inventory and time used for
+/// observation. Existing history requires a complete, nonempty proof.
+/// An incomplete baseline retains confirmed evidence but cannot be reserved.
+pub fn initialize(
+    tenant: &str,
+    creator: &str,
+    collection: &str,
+    has_history: bool,
+    requirements: &[Value],
+    observations: &[Value],
+    now: OffsetDateTime,
+) -> Result<Value, PlanError> {
+    for id in [tenant, creator, collection] {
+        identity(id).map_err(|_| INVALID)?;
+    }
+    let confirmed = confirmed_copies("baseline", requirements, observations, now)?;
+    let mut works = Vec::new();
+    let mut seen = HashSet::new();
+    let mut keys = HashSet::new();
+    let mut evidence = Vec::new();
+    for row in requirements {
+        let id = field(row, "resultId").map_err(|_| INVALID)?;
+        let Some(reference) = confirmed.get(id) else {
+            continue;
+        };
+        let work = field(row, "workId").map_err(|_| INVALID)?;
+        if seen.insert(work) {
+            works.push(work);
+        }
+        let revision = field(row, "contentRevision").map_err(|_| INVALID)?;
+        let target = destination_key(&row["target"]).map_err(|_| INVALID)?;
+        // Recording exposure later must be able to identify the first proof
+        // without discarding another confirmed publication's receipt.
+        if !keys.insert((work, target.clone(), revision)) {
+            return Err(INVALID);
+        }
+        evidence.push(json!({
+            "workId": work,
+            "destinationKey": target,
+            "contentRevision": revision,
+            "evidenceReference": reference
+        }));
+    }
+    let mut baseline = json!({
+        "tenantId":tenant, "creatorId":creator, "collectionId":collection,
+        "schemaVersion":1,"revision":0,
+        "initialized":!has_history || (!works.is_empty() && confirmed.len()==requirements.len()),
+        "releasedWorkIds":works,"evidence":evidence,"reservations":[]
+    });
+    if !works.is_empty() {
+        baseline["initialReleaseId"] = json!("historical-baseline");
+    }
+    Ok(baseline)
+}
+
+fn confirmed_copies<'a>(
+    release: &str,
+    requirements: &'a [Value],
+    observations: &'a [Value],
+    now: OffsetDateTime,
+) -> Result<HashMap<&'a str, &'a str>, PlanError> {
+    let result = evaluate(
+        release,
+        requirements,
+        observations,
+        &json!({"mode":"all_required"}),
+        &[],
+        now,
+    )
+    .map_err(|_| INVALID)?;
+    let ids: HashSet<_> = result.confirmed_result_ids.into_iter().collect();
+    let mut confirmed = HashMap::new();
+    for o in observations.iter().filter(|o| o["releaseId"] == release) {
+        if let Some(id) = o["resultId"].as_str()
+            && ids.contains(id)
+        {
+            let reference = o["evidence"]["reference"].as_str().ok_or(INVALID)?;
+            if confirmed.insert(id, reference).is_some() {
+                return Err(INVALID);
+            }
+        }
+    }
+    Ok(confirmed)
+}
+
+/// Propose an ordered reservation using the public collection claim contract.
+/// Pass component revisions only for versioned Work subjects. An overlapping
+/// claim must wait in full. A replay returns the original reservation.
+pub fn reserve(
+    baseline: &Value,
+    expected_revision: u64,
+    release: &str,
+    requested: &[&str],
+    revisions: &[(&str, &str)],
+) -> Result<Value, PlanError> {
+    validate(baseline, expected_revision, release)?;
+    let mut scope = HashSet::new();
+    for &work in requested {
+        identity(work).map_err(|_| INVALID)?;
+        if !scope.insert(work) {
+            return Err(PlanError {
+                code: "INVALID_INPUT",
+                message: "Release work scope must be unique.",
+            });
+        }
+    }
+    if let Some(prior) = reservation(baseline, release)? {
+        if !matches!(prior["kind"].as_str(), Some("initial" | "additions"))
+            || members(prior, "workIds")?.is_empty()
+        {
+            return Err(INVALID);
+        }
+        return Ok(json!({"state":"reserved","reservation":prior,"baseline":baseline}));
+    }
+    if let Some(owner) = baseline.get("initialClaimReleaseId") {
+        let owner = identity(owner.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
+        if owner != release {
+            return Ok(json!({"state":"waiting","blockingReleaseIds":[owner],"baseline":baseline}));
+        }
+    }
+    let prior = members(baseline, "releasedWorkIds")?;
+    let mut recorded = HashSet::new();
+    for row in baseline["evidence"].as_array().ok_or(INVALID)? {
+        recorded.insert((
+            field(row, "workId").map_err(|_| INVALID)?,
+            field(row, "contentRevision").map_err(|_| INVALID)?,
+        ));
+    }
+    let mut updated = HashSet::new();
+    for &(work, version) in revisions {
+        identity(work).map_err(|_| INVALID)?;
+        identity(version).map_err(|_| INVALID)?;
+        if !recorded.contains(&(work, version)) {
+            updated.insert(work);
+        }
+    }
+    // Work order follows the request, including when a later component
+    // is the one which makes an earlier Work eligible again.
+    let selected: Vec<_> = requested
+        .iter()
+        .copied()
+        .filter(|work| !prior.contains(work) || updated.contains(work))
+        .collect();
+    if selected.is_empty() {
+        return Ok(json!({"state":"noop","baseline":baseline}));
+    }
+    let candidates: HashSet<_> = selected.iter().copied().collect();
+    let mut blocked = vec![];
+    for row in baseline["reservations"].as_array().ok_or(INVALID)? {
+        if !members(row, "workIds")?.is_disjoint(&candidates) {
+            blocked.push(field(row, "releaseId").map_err(|_| INVALID)?);
+        }
+    }
+    if !blocked.is_empty() {
+        return Ok(json!({"state":"waiting","blockingReleaseIds":blocked,"baseline":baseline}));
+    }
+    if expected_revision == MAX {
+        return Err(CONFLICT);
+    }
+    let mut next = baseline.clone();
+    let kind = if prior.is_empty() && baseline["initialReleaseId"].is_null() {
+        next["initialClaimReleaseId"] = json!(release);
+        "initial"
+    } else {
+        "additions"
+    };
+    next["revision"] = json!(expected_revision + 1);
+    let claim = json!({"releaseId":release,"kind":kind,"workIds":selected});
+    next["reservations"]
+        .as_array_mut()
+        .ok_or(INVALID)?
+        .push(claim.clone());
+    Ok(json!({"state":"reserved","reservation":claim,"baseline":next}))
+}
+
 /// Record every confirmed copy in the reserved or previously released
 /// scope, even when other destinations are pending. Existing proof wins
 /// on replay. This function never frees outstanding reservations.
@@ -93,21 +268,7 @@ pub fn record(
             message: "Reserve this release before recording new exposure.",
         });
     }
-    let result = evaluate(
-        release,
-        requirements,
-        observations,
-        &json!({"mode":"all_required"}),
-        &[],
-        now,
-    )
-    .map_err(|_| INVALID)?;
-    let confirmed: HashSet<_> = result.confirmed_result_ids.into_iter().collect();
-    let observed: HashMap<_, _> = observations
-        .iter()
-        .filter(|o| o["releaseId"] == release)
-        .filter_map(|o| Some((o["resultId"].as_str()?, &o["evidence"]["reference"])))
-        .collect();
+    let confirmed = confirmed_copies(release, requirements, observations, now)?;
     let mut seen = HashSet::new();
     for row in baseline["evidence"].as_array().ok_or(INVALID)? {
         let key = (
@@ -125,7 +286,7 @@ pub fn record(
     for req in requirements {
         let work = field(req, "workId").map_err(|_| INVALID)?;
         let id = field(req, "resultId").map_err(|_| INVALID)?;
-        if !confirmed.contains(id)
+        if !confirmed.contains_key(id)
             || !(prior.contains(work) || reserved.as_ref().is_some_and(|ids| ids.contains(work)))
         {
             continue;
@@ -133,7 +294,7 @@ pub fn record(
         let revision = field(req, "contentRevision").map_err(|_| INVALID)?;
         let key = destination_key(&req["target"]).map_err(|_| INVALID)?;
         if seen.insert((work, key.clone(), revision)) {
-            let reference = observed.get(id).and_then(|r| r.as_str()).ok_or(INVALID)?;
+            let reference = confirmed.get(id).ok_or(INVALID)?;
             next["evidence"].as_array_mut().ok_or(INVALID)?.push(json!({
                 "workId":work,"destinationKey":key,"contentRevision":revision,"evidenceReference":reference
             }));

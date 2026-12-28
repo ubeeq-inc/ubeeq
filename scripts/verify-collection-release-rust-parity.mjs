@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { announcementDestinationKey, evaluateCollectionReleaseReadiness, finishCollectionReleaseReservation, recordCollectionReleaseExposure } from '@ubeeq/core';
+import { announcementDestinationKey, evaluateCollectionReleaseReadiness, finishCollectionReleaseReservation, recordCollectionReleaseExposure, reserveCollectionRelease } from '@ubeeq/core';
 
 const now = '2026-10-06T12:00:00.250Z';
 const releaseId = 'release-77';
@@ -136,7 +136,8 @@ function propose(operation, input, saved = baseline, expectedRevision = saved.re
   const first = structuredClone(record);
   let outcome;
   try {
-    outcome = {output: operation === 'record' ? recordCollectionReleaseExposure(record)
+    outcome = {output: operation === 'reserve' ? reserveCollectionRelease(record)
+      : operation === 'record' ? recordCollectionReleaseExposure(record)
       : finishCollectionReleaseReservation(saved, expectedRevision, input.releaseId)};
   } catch (error) {
     assert.ok(['INVALID_INPUT', 'REVIEW_REQUIRED', 'GENERATION_CONFLICT'].includes(error.code));
@@ -176,6 +177,67 @@ for (const operation of ['record','finish']) {
   propose(operation, complete, {...baseline, initialized: false});
   propose(operation, complete, {...baseline, tenantId: ''});
   propose(operation, complete, {...baseline, initialClaimReleaseId:'other'});
+}
+const blank = {
+  tenantId: 'tenant', creatorId: 'creator', collectionId: 'collection',
+  revision: 0, schemaVersion: 1, initialized: true, releasedWorkIds: [], evidence: [], reservations: []
+};
+const request = (requestedWorkIds, requestedRevisions, id = 'new') => ({requestedWorkIds, requestedRevisions, releaseId: id});
+const works = ['work-2','work-3','work-1'];
+const initial = propose('reserve', request(works), blank);
+assert.equal(initial.reservation.kind, 'initial');
+assert.deepEqual(propose('reserve', request(['another']), initial.baseline), initial);
+assert.deepEqual(propose('reserve', request(works, [], 'second'), initial.baseline).blockingReleaseIds, ['new']);
+const pending = {...previous, reservations: [
+  {releaseId: 'block-3', kind: 'additions', workIds: ['work-3']},
+  {releaseId: 'block-2', kind: 'additions', workIds: ['work-2']},
+]};
+for (const source of [blank, initial.baseline, previous, pending]) {
+  for (let mask=0; mask<8; mask++) {
+    const selection = works.filter((_,i) => mask & (1 << i));
+    for (const version of [undefined,'rev-2','changed']) {
+      const components = version && selection.map(workId => ({workId,contentRevision:version}));
+      propose('reserve', request(selection, components, 'next'), source);
+    }
+  }
+}
+const available = propose('finish', {...complete,releaseId:'other'}, previous);
+const ordered = propose('reserve',request(works, [
+  {workId:'work-2', contentRevision:'rev-2'}, {workId:'work-3', contentRevision:'rev-2'},
+  {workId:'work-2', contentRevision:'new-component'}
+]),available);
+assert.deepEqual(ordered.reservation.workIds,['work-2','work-3']);
+assert.deepEqual(propose('reserve',request(works,works.map(workId => ({workId,contentRevision:'changed'}))),pending).blockingReleaseIds,['block-3','block-2']);
+propose('reserve',request(['x','x']),blank);
+propose('reserve',request([' ']),blank);
+propose('reserve',request(works, [], ''),blank);
+propose('reserve',request(works),blank,2);
+propose('reserve',request(works),{...blank,initialized:false});
+propose('reserve',request(works),{...blank,initialReleaseId:'archived'});
+// Historical initialization uses the public readiness decision for each
+// copy. Preserve evidence in manifest order even on an unfinished import.
+for (const history of [false, true]) {
+  for (const kind of ['native','external_gallery','website','collection_forum','adapter']) {
+    const first = copy(1, kind);
+    const another = {...first,resultId:'extra',publicationId:'extra-id',target:{...target,targetId:'another'}};
+    const rows = [first,copy(2,kind),another];
+    for (let mask=0; mask<9; mask++) {
+      const requirements = mask === 8 ? [] : rows;
+      const observations = requirements.filter((_,i) => mask & (1 << i)).reverse()
+        .map(r => ({...observation(r),releaseId:'baseline'}));
+      observations.unshift(observation(first));
+      const record = {operation:'initialize',baseline:blank,expectedRevision:0,releaseId:'baseline',
+        requirements,observations,history,now,rule:{mode:'all_required'}};
+      const confirmed = new Set(evaluateCollectionReleaseReadiness(record).confirmedResultIds);
+      const accepted = requirements.filter(r => confirmed.has(r.resultId));
+      const releasedWorkIds = [...new Set(accepted.map(r => r.workId))];
+      const output = {...blank, initialized: !history || (accepted.length > 0 && accepted.length === requirements.length),
+        releasedWorkIds, evidence:accepted.map(r => ({workId:r.workId, contentRevision:r.contentRevision,
+          destinationKey:announcementDestinationKey(r.target), evidenceReference:'proof-'+r.resultId})),
+        ...(accepted.length ? {initialReleaseId:'historical-baseline'} : {})};
+      proposals.push({record,outcome:{output}});
+    }
+  }
 }
 const transitions = spawnSync('cargo', ['run','--locked','--offline','--quiet','--example','exposure',
   '--manifest-path','rust/packages/collection-release/Cargo.toml'], {

@@ -149,3 +149,54 @@ fn timestamps_have_explicit_offsets_and_valid_civil_fields() {
         assert!(instant(malformed).is_none(), "{malformed}");
     }
 }
+
+#[test]
+fn baseline_keeps_confirmed_history_but_needs_an_unambiguous_owner_per_copy() {
+    use ubeeq_collection_release::exposure::initialize;
+    let proof = |r: &Value| {
+        let mut o = observation(r);
+        o["releaseId"] = json!("baseline");
+        o
+    };
+    let now = instant(NOW).unwrap();
+    let a = requirement("a", "one", true);
+    let b = requirement("b", "one", true);
+    let mut another = requirement("c", "two", true);
+    let before = initialize(
+        "t",
+        "viewer",
+        "album",
+        true,
+        &[a.clone(), another.clone()],
+        &[proof(&a), observation(&another)],
+        now,
+    )
+    .unwrap();
+    assert_eq!(before["initialized"], false);
+    assert_eq!(before["releasedWorkIds"], json!(["one"]));
+    assert_eq!(before["evidence"][0]["evidenceReference"], "observed");
+    assert_eq!(before["initialReleaseId"], "historical-baseline");
+    let duplicate = initialize(
+        "t",
+        "viewer",
+        "album",
+        true,
+        &[a.clone(), b.clone()],
+        &[proof(&a), proof(&b)],
+        now,
+    );
+    assert!(duplicate.is_err());
+    another["target"]["targetId"] = json!("second");
+    let after = initialize(
+        "t",
+        "viewer",
+        "album",
+        true,
+        &[a.clone(), another.clone()],
+        &[proof(&another), proof(&a)],
+        now,
+    )
+    .unwrap();
+    assert_eq!(after["initialized"], true);
+    assert_eq!(after["releasedWorkIds"], json!(["one", "two"]));
+}

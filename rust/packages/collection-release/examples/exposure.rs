@@ -7,6 +7,35 @@ fn propose(input: &Value) -> Result<Value, PlanError> {
     let release = input["releaseId"].as_str().unwrap();
     let revision = input["expectedRevision"].as_u64().unwrap();
     match input["operation"].as_str().unwrap() {
+        "reserve" => {
+            let requested: Vec<_> = input["requestedWorkIds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| w.as_str().unwrap())
+                .collect();
+            let components: Vec<_> = input["requestedRevisions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| {
+                    (
+                        r["workId"].as_str().unwrap(),
+                        r["contentRevision"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            exposure::reserve(baseline, revision, release, &requested, &components)
+        }
+        "initialize" => exposure::initialize(
+            baseline["tenantId"].as_str().unwrap(),
+            baseline["creatorId"].as_str().unwrap(),
+            baseline["collectionId"].as_str().unwrap(),
+            input["history"].as_bool().unwrap(),
+            input["requirements"].as_array().unwrap(),
+            input["observations"].as_array().unwrap(),
+            instant(input["now"].as_str().unwrap()).unwrap(),
+        ),
         "finish" => exposure::finish(baseline, revision, release),
         "record" => exposure::record(
             baseline,
