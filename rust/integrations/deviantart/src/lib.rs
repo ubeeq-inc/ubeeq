@@ -5,3 +5,4 @@
 pub mod gallery;
 pub mod history;
 pub mod metadata;
+pub mod readback;
