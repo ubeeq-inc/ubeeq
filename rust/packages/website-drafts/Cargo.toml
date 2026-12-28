@@ -1,0 +1,11 @@
+[package]
+name = "ubeeq-website-drafts"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[dependencies]
+# The route library is on a separate review branch until the two stacks converge.
+ubeeq-website-routes = { git = "https://github.com/ubeeq-inc/ubeeq.git", rev = "551193a37bc7d7bc0464721e93581805ee5eb4ec" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
