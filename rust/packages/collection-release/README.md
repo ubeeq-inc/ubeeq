@@ -164,6 +164,21 @@ Call `plans::cancel` with the stored revision and trusted time to close a
 plan to new send claims. The caller applies destination updates and retains
 previous sends and any in-flight work for reconciliation.
 
+Use `exposure::initialize` only when a collection has no stored baseline.
+Capture and observe the complete historical inventory at one instant
+under release ID `baseline`. A historical collection with incomplete
+proof retains its confirmed evidence but stays uninitialized. Resolve
+competing evidence for one Work, destination and content revision before
+initialization. Otherwise the next exposure record could not retain a
+unique first proof.
+
+Use `exposure::reserve` with the expected baseline revision and ordered,
+unique Work IDs. Include component revisions for versioned Work subjects.
+An existing reservation replays with its original scope. The first release
+blocks every other claim until it settles. Overlapping additions wait for
+all blocking reservations. A `noop` or `waiting` outcome does not advance
+the baseline. Persist a new reservation with the release before dispatch.
+
 Use `exposure::record` for the final observations before releasing an
 outstanding claim with `exposure::finish`. Recording a confirmed copy
 retains its first evidence reference, including when other copies have

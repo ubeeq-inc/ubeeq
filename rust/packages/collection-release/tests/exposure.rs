@@ -86,3 +86,84 @@ fn cancellation_closes_send_claims_without_erasing_history() {
     assert!(plans::cancel(&input["plan"], 7, NOW).is_err());
     assert!(plans::cancel(&input["plan"], 8, "not-a-date").is_err());
 }
+
+#[test]
+fn initial_owner_blocks_other_proposals_and_replay_keeps_its_scope() {
+    let empty =
+        exposure::initialize("t", "c", "s", false, &[], &[], instant(NOW).unwrap()).unwrap();
+    let first = exposure::reserve(&empty, 0, "first", &["new", "later"], &[]).unwrap();
+    assert_eq!(first["reservation"]["kind"], "initial");
+    let next = &first["baseline"];
+    assert_eq!(next["revision"], 1);
+    assert_eq!(next["initialClaimReleaseId"], "first");
+    assert_eq!(
+        exposure::reserve(next, 1, "first", &["other"], &[]).unwrap(),
+        first
+    );
+    let behind = exposure::reserve(next, 1, "second", &["other"], &[]).unwrap();
+    assert_eq!(behind["blockingReleaseIds"], json!(["first"]));
+    assert_eq!(behind["baseline"], *next);
+    let released = exposure::finish(next, 1, "first").unwrap();
+    assert_eq!(
+        exposure::reserve(&released, 2, "second", &["new"], &[]).unwrap()["reservation"]["kind"],
+        "initial"
+    );
+    assert_eq!(empty["revision"], 0);
+}
+
+#[test]
+fn preserve_component_order_and_wait_for_every_overlap() {
+    let mut b = baseline();
+    b.as_object_mut().unwrap().remove("initialClaimReleaseId");
+    let old = exposure::reserve(&b, 2, "next", &["one"], &[("one", "rev1")]).unwrap();
+    assert_eq!(old["state"], "noop");
+    let both = exposure::reserve(&b, 2, "next", &["three", "four", "two"], &[]).unwrap();
+    assert_eq!(both["blockingReleaseIds"], json!(["mine", "theirs"]));
+    assert_eq!(both["baseline"], b);
+    let eligible = exposure::reserve(
+        &b,
+        2,
+        "next",
+        &["one", "four"],
+        &[("one", "rev1"), ("four", "a"), ("one", "rev2")],
+    )
+    .unwrap();
+    assert_eq!(
+        eligible["reservation"],
+        json!({"releaseId":"next","kind":"additions","workIds":["one","four"]})
+    );
+    for field in ["releasedWorkIds", "evidence", "protected"] {
+        assert_eq!(eligible["baseline"][field], b[field]);
+    }
+}
+
+#[test]
+fn incomplete_history_does_not_authorize_a_fresh_release() {
+    let now = instant(NOW).unwrap();
+    let unproved = exposure::initialize("t", "c", "s", true, &[], &[], now).unwrap();
+    assert_eq!(
+        exposure::reserve(&unproved, 0, "a", &["one"], &[])
+            .unwrap_err()
+            .code,
+        "REVIEW_REQUIRED"
+    );
+    assert!(exposure::initialize("t", " ", "s", false, &[], &[], now).is_err());
+    let mut b = baseline();
+    assert_eq!(
+        exposure::reserve(&b, 1, "a", &["one"], &[])
+            .unwrap_err()
+            .code,
+        "GENERATION_CONFLICT"
+    );
+    assert!(exposure::reserve(&b, 2, "mine", &["one", "one"], &[]).is_err());
+    b["reservations"][1]["releaseId"] = json!("mine");
+    assert!(exposure::reserve(&b, 2, "mine", &["one"], &[]).is_err());
+    let mut full = exposure::initialize("t", "c", "s", false, &[], &[], now).unwrap();
+    let max = 9_007_199_254_740_991u64;
+    full["revision"] = json!(max);
+    assert!(exposure::reserve(&full, max, "new", &["one"], &[]).is_err());
+    assert_eq!(
+        exposure::reserve(&full, max, "new", &[], &[]).unwrap()["state"],
+        "noop"
+    );
+}
