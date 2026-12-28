@@ -137,3 +137,26 @@ validation grants no authority to change a remote gallery.
 
 The collection comparison command above checks these decisions against
 `validateCollectionMapping` using synthetic inputs.
+
+## Compare membership for review
+
+Call `Scope::plan_destination` with a `plan::Comparison` from the same
+authorized snapshot. Supply a fresh plan ID, an enabled mapping, all seven
+input revisions, current account capabilities, an observation, ordered
+member records and an RFC 3339 clock reading. Each member identifies one
+Work and its release state. A selected publication can refine a released
+Work. It cannot release an unpublished one.
+
+The result has the public `planCollectionDestination` shape. It distinguishes
+proposed remote changes from inbound Work changes. Incomplete, stale or
+unresolved inbound observations cannot produce local removals. An exact
+inbound comparison can retain a manual review prompt even when both
+removal lists are empty. An ambiguous identity, conflicting scope or
+inconsistent snapshot returns `invalid_mapping`.
+
+Treat the plan as review evidence. The host must guard all source records
+at commit, recheck current permission, revision, observation identity and
+expiry before use, and record manual confirmation separately from API
+verification. No part of this call queues work or changes membership.
+The local comparison command also checks the full plan against the
+TypeScript implementation.
