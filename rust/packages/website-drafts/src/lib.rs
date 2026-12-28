@@ -1,6 +1,7 @@
 //! Pure website draft transitions. The caller authenticates the editor,
 //! reads the scoped drafts, documents and publication history, and commits
 //! the proposal under the same authority and revision.
+pub mod review;
 use serde_json::{Value, json};
 use ubeeq_website_routes::{WebsiteError, website_historical_redirects, website_routes};
 

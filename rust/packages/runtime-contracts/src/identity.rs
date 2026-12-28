@@ -3,6 +3,14 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+/// UTF-8 length of the plain JSON projection used for identities. Property
+/// order does not change its length. ECMAScript number formatting can.
+pub fn serialized_len(value: &Value) -> usize {
+    let mut text = String::new();
+    canonical(value, &mut text);
+    text.len()
+}
+
 pub fn fingerprint(value: &Value) -> String {
     let mut text = String::new();
     canonical(value, &mut text);
@@ -53,4 +61,13 @@ fn canonical(value: &Value, text: &mut String) {
             text.push('}');
         }
     }
+}
+
+#[test]
+fn projection_length_uses_the_same_numbers_as_the_writer() {
+    let projected = serde_json::json!({"🌐":[-0.0,1e-6,1e20,1e21,"a\nb"]});
+    assert_eq!(
+        serialized_len(&projected),
+        r#"{"🌐":[0,0.000001,100000000000000000000,1e+21,"a\nb"]}"#.len()
+    );
 }
