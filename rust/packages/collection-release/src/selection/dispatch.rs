@@ -1,6 +1,17 @@
 //! Validate the exact set of source writes delegated by the editor.
 //! The worker still checks the current grant and saved website review.
 use super::*;
+pub(super) mod worker;
+
+enum Phase<'a> {
+    Proposal {
+        works: &'a HashMap<&'a str, &'a Value>,
+        sites: &'a Sites<'a>,
+    },
+    // Only reached with the exact operation checksum and active
+    // manifest. Live authority and website bindings remain host checks.
+    Saved,
+}
 
 const SCOPE: PlanError =
     invalid("Publication dispatch must use exact reviewed Work and destination rows.");
@@ -25,6 +36,10 @@ pub(super) fn validate(
     let Some(source) = input.get("sourceOperations") else {
         return Ok(vec![]);
     };
+    check(source, rows, Phase::Proposal { works, sites })
+}
+
+fn check(source: &Value, rows: &[Value], phase: Phase<'_>) -> Result<Vec<Value>> {
     let operations = source
         .as_array()
         .filter(|a| a.len() <= LIMIT)
@@ -39,9 +54,15 @@ pub(super) fn validate(
             }
             Some("website") => {
                 let target = key(&row["target"], "targetId")?;
-                let site = sites.get(&(target, key(row, "placementId")?)).ok_or(SITE)?;
+                let address = (target, key(row, "placementId")?);
+                let record = match phase {
+                    Phase::Proposal { sites, .. } => {
+                        Some(sites.get(&address).ok_or(SITE)?.records.target)
+                    }
+                    Phase::Saved => None,
+                };
                 if website
-                    .insert(key(row, "publicationId")?, (work, site.records.target))
+                    .insert(key(row, "publicationId")?, (work, record))
                     .is_some()
                 {
                     return Err(SITE);
@@ -58,7 +79,7 @@ pub(super) fn validate(
         let selected = strings(ids).map_err(|_| SCOPE)?;
         if selected.is_empty()
             || selected.len() != ids.len()
-            || !selected.iter().all(|w| works.contains_key(*w))
+            || matches!(phase,Phase::Proposal{works,..} if !selected.iter().all(|w| works.contains_key(*w)))
         {
             return Err(SCOPE);
         }
@@ -87,8 +108,8 @@ pub(super) fn validate(
                     if !writes.insert(("native", work)) {
                         return Err(DUPLICATE);
                     }
-                    let metadata = &works[work]["fieldMetadata"];
-                    if !metadata.is_null() && metadata != false {
+                    if matches!(phase,Phase::Proposal{works,..} if !works[work]["fieldMetadata"].is_null() && works[work]["fieldMetadata"] != false)
+                    {
                         return Err(PlanError {
                             code: "REVIEW_REQUIRED",
                             message: "Review native metadata choices in the Work publishing flow.",
@@ -111,9 +132,10 @@ pub(super) fn validate(
                 for value in publications {
                     let id = value.as_str().ok_or(SITE)?;
                     let (work, target) = website.get(id).copied().ok_or(SITE)?;
-                    if target["workspaceId"] != owner
-                        || target["websiteId"] != site
-                        || !selected.contains(work)
+                    if !selected.contains(work)
+                        || target.is_some_and(|record| {
+                            record["workspaceId"] != owner || record["websiteId"] != site
+                        })
                     {
                         return Err(SITE);
                     }

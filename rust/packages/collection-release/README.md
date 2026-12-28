@@ -271,3 +271,33 @@ workspace, site and exact set of publication IDs. Reject unselected
 copies and duplicate dispatch owners. Recheck the current policy, saved
 review, rights and publication revisions in the worker before a write.
 The library performs no external effects.
+
+## Resume reviewed publication
+
+Use `capture::Scope::next_source` with the current authorized collection,
+the active release, its pending dispatch, and the operation list and
+manifest read from their immutable references. It checks the release
+claim, operation digest, manifest, and selected destinations. Verify the
+current actor, tenant, cell, collection membership, publication history,
+content permissions and media policy before each effect. Use
+`Step::verify_works` with the complete set of Works for this step. For a
+website also call `Step::verify_site` with the independently authorized
+plan and its current hosting targets. Check expiry at the time of use.
+
+Each native step covers one Work and preserves its reviewed publication
+identity and visibility. A website step binds the whole saved plan.
+Store the returned `next` only in the same conditional transaction as
+the publication or a durable, deduplicated handoff. Guard the current
+dispatch revision, claim, lease and reads. Recover a lost acknowledgement
+by reading the current dispatch and effect receipt. A handoff alone
+cannot satisfy delivery evidence.
+
+A multi-Work native operation uses the optional positive `workCursor`
+within the current operation. It disappears when `cursor` advances.
+Existing operations start at the first Work. Fence older writers before
+enabling partial progress. Do not pass in-progress records to a consumer
+that only understands whole operations. The separate collection job
+adapter remains responsible for whole-collection commands.
+
+Run `cargo test --locked --manifest-path rust/packages/collection-release/Cargo.toml --test dispatch`
+for restart, isolation, stale claim, manifest and website binding cases.

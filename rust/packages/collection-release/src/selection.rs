@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use ubeeq_runtime_contracts::identity::fingerprint;
 mod dispatch;
+pub use dispatch::worker::{Source, Step};
 
 type Result<T> = std::result::Result<T, PlanError>;
 const fn invalid(message: &'static str) -> PlanError {
