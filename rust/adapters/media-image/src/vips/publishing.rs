@@ -12,6 +12,41 @@ use super::{
 use crate::render::Error;
 use std::sync::Arc;
 
+/// A constraint checked by [`fit`]. Callers may downcast the returned
+/// error to this type before offering a correction. Other failures, such
+/// as an invalid input stream or decoder error, may have another type.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum FitRejection {
+    InvalidDimensions,
+    ExactSize,
+    InvalidBudget,
+    UnsupportedFormat,
+    PixelBudget,
+    Animation,
+    Transparency,
+    Geometry,
+    ByteBudget,
+}
+
+impl std::fmt::Display for FitRejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidDimensions => "Expected nonzero dimensions",
+            Self::ExactSize => "An exact size requires a matching, sufficiently large source",
+            Self::InvalidBudget => "Invalid source or image budgets",
+            Self::UnsupportedFormat => "Unsupported publishing image",
+            Self::PixelBudget => "Output exceeds pixel budget",
+            Self::Animation => "A smaller animation must be provided explicitly",
+            Self::Transparency => "JPEG would discard transparency",
+            Self::Geometry => "Decoder cannot meet the requested geometry",
+            Self::ByteBudget => "No image fits the supplied budget",
+        })
+    }
+}
+
+impl std::error::Error for FitRejection {}
+
 #[derive(Clone, Copy, Default)]
 pub struct Requirements {
     pub max_width: Option<u32>,
@@ -41,7 +76,7 @@ impl Requirements {
         let mw = self.max_width.unwrap_or(w);
         let mh = self.max_height.unwrap_or(h);
         if mw == 0 || mh == 0 {
-            return Err("Expected nonzero dimensions".into());
+            return Err(FitRejection::InvalidDimensions.into());
         }
         let (x, y) = self.exact.unwrap_or((mw, mh));
         if self.exact.is_some()
@@ -53,7 +88,7 @@ impl Requirements {
                 || y > mh
                 || u64::from(w) * u64::from(y) != u64::from(h) * u64::from(x))
         {
-            return Err("An exact size requires a matching, sufficiently large source".into());
+            return Err(FitRejection::ExactSize.into());
         }
         Ok(1f64
             .min(f64::from(x) / f64::from(w))
@@ -78,7 +113,7 @@ pub fn fit(
         || limits.max_output_pixels == 0
         || max_pages == 0
     {
-        return Err("Invalid source or image budgets".into());
+        return Err(FitRejection::InvalidBudget.into());
     }
     let source: Arc<[u8]> = bytes.into();
     let info = verify_pages(vips, source.clone(), limits, max_pages)?;
@@ -87,7 +122,7 @@ pub fn fit(
         SourceFormat::Png => "image/png",
         SourceFormat::Gif => "image/gif",
         SourceFormat::Webp => "image/webp",
-        _ => return Err("Unsupported publishing image".into()),
+        _ => return Err(FitRejection::UnsupportedFormat.into()),
     };
     let (width, height) = info.oriented_size();
     let scale = requirements.scale(width, height)?;
@@ -96,7 +131,7 @@ pub fn fit(
         && requirements.format.is_none_or(|f| mime(f) == original_mime)
     {
         if info.pixels()? > limits.max_output_pixels {
-            return Err("Output exceeds pixel budget".into());
+            return Err(FitRejection::PixelBudget.into());
         }
         return Ok(Fitted {
             image: Output {
@@ -109,7 +144,7 @@ pub fn fit(
         });
     }
     if info.pages > 1 || info.format == SourceFormat::Gif {
-        return Err("A smaller animation must be provided explicitly".into());
+        return Err(FitRejection::Animation.into());
     }
     let raw = vips.open(source.clone(), 3, Preload::None)?;
     let alpha = raw.has_alpha();
@@ -122,7 +157,7 @@ pub fn fit(
             .ok_or("Invalid pixel budget")?;
         let pixels = raw.prepare_colour()?.output_srgb()?.pixels(maximum)?;
         if pixels.bands != 4 || pixels.bytes.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
-            return Err("JPEG would discard transparency".into());
+            return Err(FitRejection::Transparency.into());
         }
     }
     let qualities: &[u8] = match format {
@@ -153,7 +188,7 @@ pub fn fit(
             let (image, _) = oriented(vips, source.clone(), options, limits)?;
             let (w, h) = image.dimensions()?;
             if requirements.exact.is_some_and(|v| v != (w, h)) || w > x || h > y {
-                return Err("Decoder cannot meet the requested geometry".into());
+                return Err(FitRejection::Geometry.into());
             }
             if let Some(bytes) =
                 image.candidate(format, quality, limits.max_output_bytes, compression)?
@@ -173,7 +208,7 @@ pub fn fit(
             break;
         }
     }
-    Err("No image fits the supplied budget".into())
+    Err(FitRejection::ByteBudget.into())
 }
 
 #[cfg(test)]
@@ -191,7 +226,15 @@ mod tests {
         };
         assert_eq!(scale(None).unwrap(), 1.0);
         assert_eq!(scale(Some((60, 45))).unwrap(), 0.5);
-        assert!(scale(Some((120, 89))).is_err());
+        let error = scale(Some((120, 89))).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<FitRejection>(),
+            Some(&FitRejection::ExactSize)
+        );
+        assert_eq!(
+            error.to_string(),
+            "An exact size requires a matching, sufficiently large source"
+        );
         assert!(scale(Some((240, 180))).is_err());
         assert!(scale(Some((0, 0))).is_err());
         assert!(

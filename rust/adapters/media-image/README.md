@@ -245,6 +245,14 @@ Transparent pixels cannot be converted to JPEG. A failed encode ends
 the operation. Only an oversized result can trigger the bounded search
 for a smaller encoding or geometry.
 
+A caller handling a rejected fit can use
+`error.downcast_ref::<ubeeq_media_image::vips::publishing::FitRejection>()`
+to identify a size, format, budget, transparency or animation constraint.
+The enum is non-exhaustive. Handle unknown variants and other error
+types separately. Never display raw decoder diagnostics to an end user.
+The return type of `fit`, the original diagnostic text and all rendering
+rules remain unchanged.
+
 Run `node rust/adapters/media-image/test/verify-publishing.mjs` from
 the repository root after fetching the locked dependencies. The test
 uses synthetic images and compares dimensions, hashes, MIME types,

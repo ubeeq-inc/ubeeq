@@ -279,7 +279,15 @@ fn main() -> Result<(), Error> {
         })();
         results.push(match result {
             Ok(v) => v,
-            Err(e) => json!({"id":c["id"],"ok":false,"error":e.to_string()}),
+            Err(e) => {
+                let mut error = json!({"id":c["id"],"ok":false,"error":e.to_string()});
+                if let Some(reason) =
+                    e.downcast_ref::<ubeeq_media_image::vips::publishing::FitRejection>()
+                {
+                    error["fitRejection"] = json!(format!("{reason:?}"));
+                }
+                error
+            }
         });
     }
     println!("{}", serde_json::to_string(&results)?);
