@@ -495,6 +495,14 @@ export async function compareRepresentations({ fixture, check }) {
     v.d.objects = [promotional];
     addImage(v, bytes, "two");
   });
+  for (const empty of [false, true]) {
+    await run("independent image with " + (empty ? "empty" : "absent") + " body", (v) => {
+      v.d.objects = [promotional];
+      if (empty) v.work.two.body = [];
+      else delete v.work.two.body;
+      addImage(v, bytes, "two");
+    });
+  }
   await run(
     "archived independent Work",
     (v) => {

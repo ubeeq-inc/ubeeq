@@ -81,7 +81,9 @@ fn reuse(media: &impl Media, previous: &Value, target: &Value, out: &mut Prepare
 #[derive(Default)]
 struct Parts {
     assets: Vec<Value>,
-    body: Vec<Value>,
+    // Independent Works contribute a body array even when they contain
+    // only media. Omitting that array changes the canonical preview ID.
+    body: Option<Vec<Value>>,
     components: Vec<Value>,
 }
 impl Parts {
@@ -105,8 +107,9 @@ impl Parts {
                 value["recipe"] = recipe.clone();
                 self.assets.push(value);
             }
-            if let Some(body) = result["body"].as_array() {
-                self.body.extend(body.iter().cloned());
+            let body = self.body.get_or_insert_default();
+            if let Some(blocks) = result["body"].as_array() {
+                body.extend(blocks.iter().cloned());
             }
             self.components.push(json!({"workId":id,"sourceRevision":revision(&reference["revision"])?.to_string(),"recipe":recipe}));
         } else {
@@ -128,8 +131,11 @@ impl Parts {
         let id = identifier(text(&work["workId"])?)?;
         match recipe["kind"].as_str() {
             Some("text") => {
-                self.body
-                    .push(recipes::excerpt(work, relationship, recipe)?);
+                self.body.get_or_insert_default().push(recipes::excerpt(
+                    work,
+                    relationship,
+                    recipe,
+                )?);
                 self.components.push(json!({"workId":id,"sourceRevision":revision(&work["revision"])?.to_string(),"recipe":recipe}));
             }
             Some("image") => {
@@ -196,7 +202,7 @@ pub(super) fn append(
         };
         parts.generate(view, media, work, &relationship, recipe)?;
     }
-    if parts.assets.is_empty() && parts.body.is_empty() {
+    if parts.assets.is_empty() && parts.body.as_ref().is_none_or(Vec::is_empty) {
         return Ok(());
     }
     let mut ids = HashSet::new();
@@ -206,8 +212,8 @@ pub(super) fn append(
         }
     }
     let mut output = json!({"schemaVersion":1,"subject":target,"kind":"preview","relationshipId":relationship,"assets":parts.assets});
-    if !parts.body.is_empty() {
-        output["body"] = json!(parts.body);
+    if let Some(body) = parts.body {
+        output["body"] = Value::Array(body);
     }
     let output = finish(output);
     out.relationships.push(json!({"id":relationship,"target":target,"revision":1,"components":parts.components,"representationIds":[output["id"]]}));
