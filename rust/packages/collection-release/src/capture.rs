@@ -87,7 +87,7 @@ fn items<'a>(v: &'a Value, k: &str) -> Result<&'a [Value]> {
         _ => Err(InvalidInput),
     }
 }
-fn revision(v: &Value) -> Result<String> {
+pub(super) fn revision(v: &Value) -> Result<String> {
     match v {
         Value::String(s) => Ok(identity(s)?.into()),
         _ => v
