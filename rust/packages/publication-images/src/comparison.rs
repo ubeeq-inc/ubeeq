@@ -2,7 +2,7 @@ use crate::{Error, fingerprint, is_identifier, safe_integer, variant};
 use serde_json::{Value, json};
 use ubeeq_ecmascript_date::{Utc, parse_json};
 
-fn digest(value: &Value) -> bool {
+pub(crate) fn digest(value: &Value) -> bool {
     value.as_str().is_some_and(|s| {
         s.len() == 64
             && s.bytes()

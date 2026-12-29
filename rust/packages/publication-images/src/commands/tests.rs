@@ -1,4 +1,5 @@
 use super::*;
+mod delivery;
 use std::task::{Context, Poll, Waker};
 
 fn run<T>(f: impl Future<Output = T>) -> T {
@@ -30,6 +31,7 @@ fn rows() -> (Value, Value) {
 
 #[derive(Default)]
 struct Db {
+    image: Option<Value>,
     claims: Vec<Value>,
     revoked: bool,
     hold: bool,

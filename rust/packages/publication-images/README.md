@@ -63,7 +63,37 @@ original applied revision without undoing later edits.
 
 The planner fails closed for mismatched routing, ownership or binding
 evidence. Hosts retain responsibility for fencing concurrent changes and
-for storage. No operation, outbox entry or provider request is produced.
+for storage.
+
+## Reviewing and approving image delivery
+
+Implement `DeliveryTransaction` alongside `Transaction` to use
+`Subject::review_image` and `Subject::approve_image`. The existing settings
+and preparation commands still produce no delivery records.
+
+1. Check `DeliveryAction::Review` and `DeliveryAction::Approve` independently.
+   Load the current account, connection, asset and immutable rendition,
+   ordered targets, rights and access policy in the authenticated home cell.
+   Return the server snapshot from `review_snapshot`. Never accept the
+   snapshot from the requesting client. Persist a short-lived review bound
+   to the verified actor. Keep private file references out of responses.
+2. For a new approval, verify that the actor owns the unexpired review and
+   chose the exact operation kind and fingerprint. Supply a stable request
+   ID. The planner recomputes the review and checks the remote binding and
+   any prior active delivery before it creates a plan.
+3. Apply `DeliveryPlan::change` with the operation and pending outbox row in
+   one conditional transaction. Guard the review, all source revisions,
+   authority, earlier operation and absent keys. Record any host scheduling
+   data in that transaction. A new operation starts in `PREPARED` with a
+   zero fence. Only a committed outbox may wake the delivery worker.
+4. Recheck authority before replay. Resolve an existing receipt before
+   rendering another image or creating a new job. A replay returns the
+   saved operation with no writes. Changed inputs conflict. Missing or
+   inconsistent evidence requires reconciliation. An uncertain delivery
+   must never be retried solely because approval succeeded again.
+
+No provider request is made by these commands. The worker remains
+responsible for final authority, dispatch fencing and remote verification.
 
 ## Local verification
 
