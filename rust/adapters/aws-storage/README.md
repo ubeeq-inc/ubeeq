@@ -147,6 +147,13 @@ storage policy that expires fences or removes current versions independently
 must be reconciled before enabling cleanup. Hosts need version-specific reads,
 conditional writes and permission to delete the specified content version.
 
+With the `originals` feature, `OriginalStorage::remove_owned_asset` accepts
+a bound `OwnedAssetVersion` for a generated asset. It checks the configured
+home and upload identity before using the same conditional fence and
+version-specific removal protocol. The result is an absence proof. The
+host owns authorization, reference checks, journal recovery and billing.
+The local verifier exercises both target types with a loopback service.
+
 After building the workspace, run these checks from the repository root.
 
 ```sh

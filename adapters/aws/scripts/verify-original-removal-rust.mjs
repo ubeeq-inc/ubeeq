@@ -135,7 +135,7 @@ function fixture(fault) {
   };
 }
 
-function wire(fault) {
+function wire(fault, expectedKey = key) {
   const calls = [],
     violations = [];
   let original = !["absent", "recover-missing", "close-empty"].includes(fault);
@@ -149,7 +149,7 @@ function wire(fault) {
     };
     try {
       const url = new URL(req.url, "http://127.0.0.1");
-      assert.equal(decodeURIComponent(url.pathname), "/" + bucket + "/" + key);
+      assert.equal(decodeURIComponent(url.pathname), "/" + bucket + "/" + expectedKey);
       const id = url.searchParams.get("versionId");
       const method = req.method;
       calls.push([method, id]);
@@ -293,8 +293,9 @@ async function compareIntent(journal, r) {
   };
   assert.deepEqual(r.intent, await outbox.enqueue(input, journal, {}));
 }
-async function run(fault, language) {
-  const f = wire(fault);
+async function run(fault, language, asset = false) {
+  const path = asset ? "cells/cell/creators/creator/previews/asset-1" : key;
+  const f = wire(fault, path);
   await new Promise((resolve, reject) =>
     f.server.once("error", reject).listen(0, "127.0.0.1", resolve),
   );
@@ -313,6 +314,19 @@ async function run(fault, language) {
     cellId: "cell",
     creatorId: "creator",
   };
+  if (asset) {
+    const owned = { ...object, key: path };
+    request.object = { ...receipt, key: path };
+    request.upload = {
+      ...request.upload,
+      object: owned,
+      uploadId: encode(fault === "swapped-ticket" ? object : owned),
+    };
+    if (fault === "wrong-owner") request.creatorId = "other";
+    if (fault === "wrong-key") request.object.key += "-sibling";
+    input.mode = "asset";
+    input.request = request;
+  }
   const once = async () => {
     if (language === "rust") return rust(port, input);
     try {
@@ -333,7 +347,7 @@ async function run(fault, language) {
       if (language === "rust" && r.ok && (r.receipt || r.seal))
         await compareIntent(input.journal, r);
       assert.deepEqual(f.violations, [], fault);
-      if (input.mode === "purge" && r.ok) {
+      if ((input.mode === "purge" || asset) && r.ok) {
         validateOwnedVersionAbsence(request, r.proof);
         const p = r.proof;
         assert.equal(
@@ -408,6 +422,10 @@ for (const fault of cases) {
   const expected = await run(fault, "node");
   const actual = await run(fault, "rust");
   assert.deepEqual(actual, expected, fault);
+  const asset = await run(fault, "rust", true);
+  assert.deepEqual(asset, await run(fault, "node", true), "asset " + fault);
+  assert.deepEqual(asset.calls, actual.calls, "same storage protocol " + fault);
+  assert.deepEqual(asset.results.map((r) => r.ok), actual.results.map((r) => r.ok));
   const succeeds = [
     "normal",
     "absent",
@@ -435,6 +453,12 @@ for (const fault of cases) {
     fault,
   );
 }
+for (const fault of ["swapped-ticket", "foreign-prefix", "foreign-tenant", "wrong-owner", "wrong-key"]) {
+  const rejected = await run(fault, "rust", true);
+  assert.equal(rejected.results[0].ok, false, fault);
+  assert.deepEqual(rejected.calls, [], fault);
+}
+console.log(cases.length + " generated asset removal comparisons and 5 scope checks passed.");
 for (const fault of ["swapped-ticket", "foreign-prefix", "foreign-tenant"]) {
   const actual = await run(fault, "rust");
   assert.equal(actual.results[0].ok, false);

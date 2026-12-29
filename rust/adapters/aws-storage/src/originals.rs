@@ -7,7 +7,9 @@ use aws_sdk_s3::{
 };
 use serde_json::{Value, json};
 use time::OffsetDateTime;
-use ubeeq_source_uploads::{Error, Originals, Phase, Removal, Result, Scope, Seal, Session};
+use ubeeq_source_uploads::{
+    Absence, Error, Originals, OwnedAssetVersion, Phase, Removal, Result, Scope, Seal, Session,
+};
 
 /// Construct only from the same trusted host configuration that issues uploads.
 /// Scope and optional prefix are restrictions, never defaults from a job.
@@ -187,8 +189,29 @@ impl Originals for OriginalStorage<'_> {
     }
     async fn remove_owned(&self, target: &Removal) -> Result<Value> {
         target.verify_scope(self.scope)?;
-        self.ticket(&target.request()["upload"])?;
-        let original = &target.request()["object"];
+        let proof = self
+            .remove_bound(target.request(), target.fingerprint())
+            .await?;
+        target.absence(&proof)?;
+        Ok(proof)
+    }
+}
+
+impl OriginalStorage<'_> {
+    /// Remove only the generated version named in a prior authorized,
+    /// persisted intent. Keep the zero-byte conditional-write fence.
+    /// Reconcile an uncertain outcome with this exact same target.
+    pub async fn remove_owned_asset(&self, target: &OwnedAssetVersion) -> Result<Absence> {
+        target.verify_scope(self.scope)?;
+        let proof = self
+            .remove_bound(target.request(), target.fingerprint())
+            .await?;
+        target.absence(&proof)
+    }
+
+    async fn remove_bound(&self, request: &Value, fingerprint: &str) -> Result<Value> {
+        self.ticket(&request["upload"])?;
+        let original = &request["object"];
         let version = original["versionId"].as_str().ok_or(Error::InvalidRecord)?;
         let key = original["key"].as_str().ok_or(Error::InvalidRecord)?;
         let op = BoundVersion {
@@ -197,7 +220,7 @@ impl Originals for OriginalStorage<'_> {
             key,
             version,
             original,
-            fingerprint: target.fingerprint(),
+            fingerprint,
         };
         let fence = op.install().await?;
         op.remove_verified().await?;
@@ -210,16 +233,15 @@ impl Originals for OriginalStorage<'_> {
         let observed = stamp(OffsetDateTime::now_utc()).map_err(|_| Error::Uncertain)?;
         let proof_id = hash(
             json!([
-                target.fingerprint(),
+                fingerprint,
                 fence["versionId"],
                 "actual-version-404",
                 observed
             ])
             .to_string(),
         );
-        let proof = json!({"schemaVersion":1,"state":"absent","targetFingerprint":target.fingerprint(),
+        let proof = json!({"schemaVersion":1,"state":"absent","targetFingerprint":fingerprint,
             "proofId":proof_id,"observedAt":observed,"fence":{"kind":"s3-current-version","object":fence}});
-        target.absence(&proof)?;
         Ok(proof)
     }
 }

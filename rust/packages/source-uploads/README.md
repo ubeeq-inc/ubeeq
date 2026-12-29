@@ -77,6 +77,22 @@ After committing a receipt and its usage intent, reload the journal and call
 
 This API is additive. No persisted format or worker schedule changes.
 
+## Reclaiming a generated asset
+
+Use `OwnedAssetVersion::bind(scope, expected_key, request)` for a completed
+private derivative. Build the existing `OwnedVersionRemovalRequest` from
+the saved upload and object receipts. Derive the expected key separately
+from the trusted home, Creator and asset generation. Original upload keys
+remain reserved for the session cancellation protocol.
+
+The host checks authority, closes positive usage and excludes references
+before committing an immutable intent that prevents reuse. Rebuild the
+binding from the same journal on retry. Validate the returned proof with
+`absence` and persist it before posting a single, idempotent usage adjustment.
+Keep the intent pending on a storage error. A matching fingerprint alone
+does not establish that any bytes were removed. Never expose the receipt,
+request or fence to an untrusted client.
+
 ## Local checks
 
 Run from the repository root after the locked workspace build.

@@ -12,7 +12,8 @@ use std::{
 };
 use ubeeq_aws_storage::originals::OriginalStorage;
 use ubeeq_source_uploads::{
-    Error, Originals, Removal, Result, Scope, Seal, Session, UploadStore, purge_cancelled, recover,
+    Error, Originals, OwnedAssetVersion, Removal, Result, Scope, Seal, Session, UploadStore,
+    purge_cancelled, recover,
 };
 
 struct Fixture<'a> {
@@ -162,6 +163,20 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }),
     )
     .map_err(|_| "storage")?;
+    if c["mode"] == "asset" {
+        let result: Result<Value> = async {
+            let key = "cells/cell/creators/creator/previews/asset-1";
+            let target = OwnedAssetVersion::bind(scope, key, &c["request"])?;
+            let absent = storage.remove_owned_asset(&target).await?;
+            Ok(absent.proof().clone())
+        }
+        .await;
+        println!(
+            "{}",
+            json!({"ok":result.is_ok(),"proof":result.ok(),"credited":0})
+        );
+        return Ok(());
+    }
     if c["mode"] == "command" {
         let result = command(&storage, scope, &c).await;
         println!("{}", json!({"ok":result.is_ok(),"receipt":result.ok()}));
