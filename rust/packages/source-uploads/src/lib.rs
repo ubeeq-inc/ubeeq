@@ -14,7 +14,7 @@ pub use cleanup::{
     Cleanup, CleanupStore, RETRY_MESSAGE, cleanup_due, cleanup_jobs, cleanup_records, run_cleanup,
 };
 pub use journal::{Phase, Session};
-pub use removal::{Absence, Removal};
+pub use removal::{Absence, OwnedAssetVersion, Removal};
 pub use repair::{Repair, RepairPage, RepairStore, repair_page, repair_turn};
 pub use settlement::{PhysicalWrite, Settlement};
 

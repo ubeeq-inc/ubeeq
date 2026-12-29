@@ -1,4 +1,6 @@
 use super::*;
+mod asset;
+pub use asset::OwnedAssetVersion;
 
 /// An immutable removal target, derived exclusively from a validated journal.
 pub struct Removal {
@@ -46,6 +48,9 @@ impl Removal {
         let obj = &v["completedObject"];
         let upload = &v["provider"];
         session.verify_receipt(obj)?;
+        Ok(Self::bind_receipt(scope, obj, upload))
+    }
+    fn bind_receipt(scope: Scope<'_>, obj: &Value, upload: &Value) -> Self {
         let request =
             json!({"object":obj,"upload":upload,"cellId":scope.cell,"creatorId":scope.creator});
         let fingerprint = evidence(&json!([
@@ -62,11 +67,11 @@ impl Removal {
             upload["uploadId"],
             upload["expiresAt"]
         ]));
-        Ok(Self {
+        Self {
             request,
             fingerprint,
             binding: binding(scope),
-        })
+        }
     }
     pub fn request(&self) -> &Value {
         &self.request
