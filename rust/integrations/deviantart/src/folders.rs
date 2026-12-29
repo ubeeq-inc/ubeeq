@@ -8,6 +8,9 @@ use crate::{
 use serde_json::Value;
 use url::{Url, form_urlencoded};
 
+mod links;
+pub use links::{gallery_index, public_url};
+
 const ROOT: &str = "https://www.deviantart.com/api/v1/oauth2/gallery/";
 const MAX_PAGES: usize = 200;
 const MAX_FOLDERS: usize = 10_000;
