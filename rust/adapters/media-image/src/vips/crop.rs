@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Sharp compatibility: see LICENSE.Sharp and NOTICE.Sharp.
-//! JPEG renditions for selections expressed in raw, unrotated pixels.
+//! JPEG renditions for raw pixel selections or the whole oriented image.
 //! The caller chooses the crop, target, limits and permitted source types.
 use super::{
     Vips,
     native::{Compression, Preload},
     preparation::{Fit, checked_ratio},
     raster::{Format, Limits, Output},
-    rendition::{Header, verify_pages},
+    rendition::{Header, decoder_shrink, verify_pages},
 };
 use crate::{
     crops::{Crop, ImageSize},
@@ -66,6 +66,61 @@ impl Source {
 
     pub fn header(&self) -> Header {
         self.header
+    }
+
+    /// Orient the whole first frame, scale to fit (including enlargement)
+    /// and center it on an opaque canvas. The same RGB colour composites
+    /// transparency before filtering and fills any unused edge pixels.
+    pub fn contain_jpeg(
+        &self,
+        target: ImageSize,
+        background: [u8; 3],
+        quality: u8,
+    ) -> Result<Output, Error> {
+        let (width, height) = (target.width.get(), target.height.get());
+        if !(1..=100).contains(&quality)
+            || width.max(height) > i32::MAX as u32
+            || u64::from(width) * u64::from(height) > self.limits.max_output_pixels
+        {
+            return Err("Invalid padded JPEG bounds or quality".into());
+        }
+        let h = self.header;
+        // Scale against the oriented axes. Decoder shrink rounds dimensions
+        // independently, so measure again before the final resample.
+        let (x, y) = if matches!(h.orientation, 5..=8) {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        let ratio = |w: u32, h: u32| (f64::from(w) / f64::from(x)).max(f64::from(h) / f64::from(y));
+        let shrink = ratio(h.width, h.height).min(f64::from(h.width.min(h.height)));
+        let preload = decoder_shrink(h.format, shrink);
+        let mut image = self
+            .vips
+            .open(self.source.clone(), 3, preload)?
+            .prepare_colour()?;
+        if image.has_alpha() {
+            image = image.flatten_rgb(background)?;
+        }
+        let (w, h) = image.dimensions()?;
+        let factor = ratio(w, h);
+        let frame = image
+            .resample(factor.min(f64::from(w)), factor.min(f64::from(h)))?
+            .oriented()?
+            .output_srgb()?
+            .centered(width, height, background)?;
+        let bytes = frame.encode_with_subsampling(
+            Format::Jpeg,
+            quality,
+            self.limits.max_output_bytes,
+            true,
+        )?;
+        Ok(Output {
+            bytes,
+            width,
+            height,
+            mime_type: "image/jpeg",
+        })
     }
 
     /// Extract before resizing, then centre-crop any excess. No EXIF

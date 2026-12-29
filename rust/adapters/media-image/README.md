@@ -258,7 +258,7 @@ the repository root after fetching the locked dependencies. The test
 uses synthetic images and compares dimensions, hashes, MIME types,
 size and pass-through decisions against the installed Sharp build.
 
-## Raw crop JPEG renditions
+## Cropped and padded JPEG renditions
 
 Use `vips::crop::Source` for a selection saved in the encoded image's
 pixel coordinates. Supply a reviewed `Vips`, owned bytes, explicit
@@ -276,6 +276,15 @@ the aspect ratio while resizing to cover, centres the final crop, and
 encodes a metadata-free JPEG. It can enlarge a selection. It never
 applies EXIF orientation or an explicit background fill.
 
+Use `Source::contain_jpeg(target, background, quality)` to display the
+whole first frame. This method applies EXIF orientation and preserves
+the aspect ratio when shrinking or enlarging the image. Pass an RGB
+colour as three bytes. It fills transparent pixels before scaling and
+pads the result to the exact target. An odd extra pixel goes on the
+right or bottom. Quality must be between 1 and 100. Encoding uses the
+standard subsampled JPEG settings. The raw crop method keeps its existing
+optimized encoder. Both methods use the same verified source.
+
 Each render checks both the intermediate and final pixel count. The
 encoded size limit applies per output after native encoding. Retain
 a bounded blocking slot until processing ends and enforce a separate
@@ -284,5 +293,6 @@ aggregate byte budget when collecting multiple outputs.
 After building the JavaScript workspaces, run
 `node rust/adapters/media-image/test/verify-crop.mjs` to compare
 generated local inputs with `renderImageRendition` in its raw
-coordinate space and cover mode. This check requires the reviewed
-native library and locked Rust dependencies.
+coordinate space and cover mode. The same check compares padded results
+against Sharp with rotation, contain, flatten and JPEG encoding. It requires
+the reviewed native library and locked Rust dependencies.

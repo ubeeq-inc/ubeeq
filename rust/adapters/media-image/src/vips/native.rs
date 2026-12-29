@@ -81,6 +81,7 @@ struct Api {
     precision_type: TypeId,
     interpretation_type: TypeId,
     band_type: TypeId,
+    extend_type: TypeId,
     enum_nick: EnumNick,
     autorot: Unary,
     copy_memory: unsafe extern "C" fn(ImagePtr) -> ImagePtr,
@@ -94,6 +95,7 @@ struct Api {
     resize: WithDouble,
     gaussblur: WithDouble,
     extract: Extract,
+    embed: Extract,
     icc: Icc,
     jpeg: Jpeg,
     png: Jpeg,
@@ -257,6 +259,7 @@ impl Vips {
             precision_type: sym!(library, "vips_precision_get_type"),
             interpretation_type: sym!(library, "vips_interpretation_get_type"),
             band_type: sym!(library, "vips_band_format_get_type"),
+            extend_type: sym!(library, "vips_extend_get_type"),
             enum_nick: sym!(library, "vips_enum_from_nick"),
             autorot: sym!(library, "vips_autorot"),
             copy_memory: sym!(library, "vips_image_copy_memory"),
@@ -270,6 +273,7 @@ impl Vips {
             resize: sym!(library, "vips_resize"),
             gaussblur: sym!(library, "vips_gaussblur"),
             extract: sym!(library, "vips_extract_area"),
+            embed: sym!(library, "vips_embed"),
             icc: sym!(library, "vips_icc_transform"),
             jpeg: sym!(library, "vips_jpegsave_buffer"),
             png: sym!(library, "vips_pngsave_buffer"),
@@ -617,6 +621,41 @@ impl Image {
     }
     pub(super) fn has_alpha(&self) -> bool {
         unsafe { (self.api.has_alpha)(self.raw()) != 0 }
+    }
+    /// Pad an opaque, sRGB image to a previously budgeted canvas. If an
+    /// odd pixel remains, place it on the right or the bottom.
+    pub(super) fn centered(self, width: u32, height: u32, rgb: [u8; 3]) -> Result<Self, Error> {
+        let (w, h) = self.dimensions()?;
+        if w > width || h > height || width.max(height) > c_int::MAX as u32 || self.has_alpha() {
+            return Err("Invalid padding dimensions or bands".into());
+        }
+        if (w, h) == (width, height) {
+            return Ok(self);
+        }
+        let extend = self.api.enum_value(self.api.extend_type, c"background")?;
+        let values = rgb.map(f64::from);
+        // As for flatten_rgb, the array owns a copy. vips_embed and
+        // vips_extract_area have the same fixed arguments before varargs.
+        let array = NonNull::new(unsafe { (self.api.double_array)(values.as_ptr(), 3) })
+            .ok_or("Missing padding colour")?;
+        let mut out = ptr::null_mut();
+        let status = unsafe {
+            (self.api.embed)(
+                self.raw(),
+                &mut out,
+                ((width - w) / 2) as c_int,
+                ((height - h) / 2) as c_int,
+                width as c_int,
+                height as c_int,
+                c"extend".as_ptr(),
+                extend,
+                c"background".as_ptr(),
+                array.as_ptr(),
+                ptr::null::<c_char>(),
+            )
+        };
+        unsafe { (self.api.area_unref)(array.as_ptr()) };
+        self.derived(status, out)
     }
     pub(super) fn flatten_rgb(&self, rgb: [u8; 3]) -> Result<Self, Error> {
         let interpretation = unsafe { (self.api.interpretation)(self.raw()) };

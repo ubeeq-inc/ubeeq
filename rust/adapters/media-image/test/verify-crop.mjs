@@ -169,6 +169,91 @@ reject(
   { maxOutputPixels: 2000 },
 );
 
+// Compare all bytes, including the one-pixel alignment for odd margins.
+const padding = [18, 30, 44];
+async function contain(id, bytes, patch = {}, limits = {}) {
+  const {
+    width,
+    height,
+    quality,
+    padding: [r, g, b],
+  } = add(
+    id,
+    bytes,
+    {
+      padding,
+      repeat: true,
+      ...patch,
+    },
+    limits,
+  );
+  const background = { r, g, b };
+  const output = await sharp(bytes)
+    .rotate()
+    .resize(width, height, { fit: "contain", background })
+    .flatten({ background })
+    .jpeg({ quality })
+    .toBuffer();
+  expected.push({
+    id,
+    ok: true,
+    width,
+    height,
+    mimeType: "image/jpeg",
+    sha256: hash(output),
+  });
+}
+for (const [name, bytes] of Object.entries({
+  png,
+  rgba,
+  jpeg,
+  webp: await pattern(4).webp().toBuffer(),
+  gray: await pattern().greyscale().png().toBuffer(),
+})) {
+  await contain(name + " horizontal padding", bytes, { width: 62, height: 21 });
+  await contain(name + " vertical padding", bytes, { width: 37, height: 32 });
+  await contain(name + " enlarged", bytes, {
+    width: 207,
+    height: 191,
+    quality: 85,
+  });
+}
+for (const orientation of [2, 3, 5, 6, 7, 8]) {
+  const bytes = await pattern().withMetadata({ orientation }).jpeg().toBuffer();
+  await contain("oriented " + orientation, bytes, { width: 56, height: 34 });
+}
+await contain("padded shrink", await pattern(3, 451, 281).jpeg().toBuffer(), {
+  rawSize: [451, 281],
+  width: 40,
+  height: 29,
+});
+await contain(
+  "no margins",
+  rgba,
+  { width: 93, height: 61, quality: 89 },
+  { maxOutputPixels: 93 * 61 },
+);
+await contain("single-pixel source", await pattern(4, 1, 1).png().toBuffer(), {
+  rawSize: [1, 1],
+  width: 53,
+  height: 14,
+});
+reject(
+  "padded output pixels",
+  png,
+  { padding, width: 64, height: 64 },
+  { maxOutputPixels: 4095 },
+);
+reject("padded byte budget", png, { padding }, { maxOutputBytes: 10 });
+reject(
+  "padded source budget",
+  png,
+  { padding },
+  { maxSourceBytes: png.length - 1 },
+);
+reject("padded quality", png, { padding, quality: 101 });
+reject("padded animation", animation, { padding });
+
 const actual = JSON.parse(
   execFileSync(
     "cargo",
@@ -218,7 +303,7 @@ const matched = expected.filter((r) => r.ok).length;
 console.log(
   "Verified " +
     matched +
-    " byte-exact raw crops and " +
+    " byte-exact cropped or padded JPEGs and " +
     (expected.length - matched) +
     " rejected inputs.",
 );
