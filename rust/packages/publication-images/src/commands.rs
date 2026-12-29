@@ -9,6 +9,8 @@ use crate::{
 use serde_json::{Value, json};
 
 mod configuration;
+mod delivery;
+pub use delivery::{DeliveryAction, DeliveryPlan, DeliveryTransaction, Review};
 mod preparation;
 pub use preparation::{Preparation, Target, copy_claim_keys};
 #[cfg(test)]
@@ -183,6 +185,9 @@ impl<'a> Subject<'a> {
     }
     fn authorize(&self, tx: &impl Transaction, action: Action) -> Result<(), Failure> {
         tx.authorize(self, action)?;
+        self.available()
+    }
+    fn available(&self) -> Result<(), Failure> {
         if matches!(self.work["status"].as_str(), Some("archived" | "deleted")) {
             return Err(Failure::new(
                 "publication_image_unavailable",

@@ -53,6 +53,24 @@ impl Transaction for Fixture<'_> {
     }
 }
 
+impl DeliveryTransaction for Fixture<'_> {
+    fn authorize_delivery(&self, _: &Subject<'_>, _: DeliveryAction) -> Result<(), Failure> {
+        if self.0["denied"] == true {
+            return Err(Failure::new(
+                "publication_not_found",
+                "Publication not found.",
+            ));
+        }
+        Ok(())
+    }
+    async fn review_snapshot(&self, _: &Subject<'_>) -> Result<Value, Failure> {
+        if self.0["noReview"] == true {
+            panic!("a replay must not request a new image");
+        }
+        Ok(self.0["snapshot"].clone())
+    }
+}
+
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
@@ -72,7 +90,24 @@ async fn execute(f: &Value) -> Result<Value, Failure> {
         &f["publication"],
     )?;
     let request = text(&cmd["requestId"]);
+    let mut extras = Value::Null;
     let plan = match text(&f["action"]) {
+        "reviewImage" => {
+            let review = subject.review_image(&tx).await?;
+            return Ok(json!({"snapshot":review.snapshot,"fingerprint":review.fingerprint}));
+        }
+        "approve" => {
+            let result = subject
+                .approve_image(
+                    &tx,
+                    request,
+                    text(&cmd["kind"]),
+                    text(&cmd["expectedReviewFingerprint"]),
+                )
+                .await?;
+            extras = json!({"operation":result.operation,"outbox":result.outbox});
+            result.change
+        }
         "saveImageSelection" => {
             subject
                 .configure(
@@ -110,11 +145,13 @@ async fn execute(f: &Value) -> Result<Value, Failure> {
     };
     let mut claims = plan.claims;
     claims.sort_by(|a, b| text(&a["id"]).cmp(text(&b["id"])));
-    Ok(
-        json!({"workRevision":plan.work_revision,"publicationRevision":plan.publication_revision,
+    let mut result = json!({"workRevision":plan.work_revision,"publicationRevision":plan.publication_revision,
         "update":plan.update,"claims":claims,"audit":plan.audit,"replayed":plan.replayed,"appliedRevision":plan.applied_revision,
-        "copyKeys":if subject.publication().get("copy").is_some(){Some(copy_claim_keys(&subject)?)}else{None}}),
-    )
+        "copyKeys":if subject.publication().get("copy").is_some(){Some(copy_claim_keys(&subject)?)}else{None}});
+    if let Value::Object(fields) = extras {
+        result.as_object_mut().unwrap().extend(fields);
+    }
+    Ok(result)
 }
 
 fn main() {

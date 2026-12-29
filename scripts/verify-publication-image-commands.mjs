@@ -10,6 +10,7 @@ import {
 import {
   PublicationCommandService,
   assertManagedPublicationWrite,
+  assertPublicationDeliveryWrite,
   copyClaimKeys,
 } from "@ubeeq/persistence";
 
@@ -94,6 +95,8 @@ const variant = (value) => ({
   variant: { mode: "override", value },
 });
 const actions = {
+  review: "reviewImage",
+  approve: "approve",
   configure: "saveImageSelection",
   adopt: "adoptOperationalPublication",
   move: "retargetOperationalPublication",
@@ -109,6 +112,8 @@ async function original(f) {
   const claims = [],
     audits = [];
   let next = null;
+  let operation = null,
+    outbox = null;
   const read = (row) => ({
     get: async (id) => (id === row.id ? structuredClone(row) : undefined),
     checkRevision: async (id, revision) => {
@@ -144,9 +149,29 @@ async function original(f) {
         return row;
       },
     },
-    operations: { get: async (id) => f.operations[id] },
+    operations: {
+      get: async (id) => f.operations[id],
+      create: async (row) => {
+        assert.equal(operation, null);
+        assert(!f.operations[row.id]);
+        assertPublicationDeliveryWrite(undefined, row);
+        operation = row;
+        return row;
+      },
+    },
+    outbox: {
+      create: async (row) => {
+        assert.equal(outbox, null);
+        outbox = row;
+        return row;
+      },
+    },
   };
   const policy = {
+    review: async () => {
+      assert(!f.noReview);
+      return f.snapshot;
+    },
     authorize: async () => {
       if (f.denied) fail("publication_not_found", "Publication not found.");
     },
@@ -166,12 +191,17 @@ async function original(f) {
   };
   const service = new PublicationCommandService(repositories, policy);
   try {
+    if (f.action === "reviewImage")
+      return await service.reviewImage(f.input, f.input.publicationId);
     const result = await service[f.action](f.input);
+    if (f.action === "approve")
+      assert.deepEqual(operation ?? f.operations[result.id], result);
     const keys = f.publication.copy
       ? copyClaimKeys({ ...f.publication, tenantId: scope.instanceId })
       : null;
     assert(audits.length <= 1);
     return {
+      ...(f.action === "approve" ? { operation: result, outbox } : {}),
       workRevision: f.work.revision,
       publicationRevision: f.publication.revision,
       update: next,
@@ -375,6 +405,146 @@ for (const state of [
     operations: { active: operation },
   });
 }
+
+// The ordered gallery list, numeric keys, non-BMP labels and fractional
+// metadata are intentional inputs to the canonical review fingerprint.
+const image = {
+  schemaVersion: 1,
+  publicationId: publication.id,
+  workId: work.id,
+  workRevision: work.revision,
+  configurationRevision: 0,
+  account,
+  connectionId: target.connectionId,
+  source: { assetId: "source", checksum: "a".repeat(64) },
+  file: {
+    fileReference: "private-file",
+    checksum: "b".repeat(64),
+    sizeBytes: 4096,
+    mimeType: "image/jpeg",
+    width: 240,
+    height: 160,
+  },
+  metadata: { ...target.intent, scale: 1.1e-8 },
+  metadataFingerprint: "c".repeat(64),
+  dependencyFingerprint: "d".repeat(64),
+  imageFingerprint: "e".repeat(64),
+  recipeFingerprint: "f".repeat(64),
+  variant: "share",
+  imageChoice: "operation",
+  desiredStatus: "draft",
+  targets: [
+    { id: "b", access: "private" },
+    { id: "a", access: "private" },
+  ],
+};
+for (const kind of ["CREATE", "UPDATE"]) {
+  const bound = kind === "UPDATE";
+  const p = bound
+    ? { ...prepared, remoteId: remoteBinding.remoteId, remoteBinding }
+    : prepared;
+  const snapshot = bound ? { ...image, remoteBinding } : image;
+  const reviewInput = { ...scope, publicationId: p.id };
+  const reviewed = await compare("review", p, reviewInput, { snapshot });
+  assert.equal(reviewed.fingerprint.length, 64);
+  const input = {
+    ...reviewInput,
+    requestId: "approve",
+    kind,
+    expectedReviewFingerprint: reviewed.fingerprint,
+  };
+  const success = await compare("approve", p, input, { snapshot });
+  assert.equal(success.operation.operation.state, "PREPARED");
+  const replay = {
+    claims: index(success.claims),
+    operations: index([success.operation]),
+    noReview: true,
+    replay: true,
+  };
+  await compare("approve", success.update, input, replay);
+  await compare("approve", success.update, input, { ...replay, denied: true });
+  await compare("approve", success.update, input, {
+    ...replay,
+    operations: {},
+  });
+  await compare(
+    "approve",
+    success.update,
+    { ...input, expectedReviewFingerprint: "0".repeat(64) },
+    replay,
+  );
+  await compare(
+    "approve",
+    success.update,
+    { ...input, requestId: "another" },
+    { snapshot, ...replay },
+  );
+  await compare(
+    "approve",
+    p,
+    { ...input, kind: bound ? "CREATE" : "UPDATE" },
+    { snapshot },
+  );
+  await compare("approve", p, input, { snapshot, denied: true });
+  await compare("approve", p, input, {
+    snapshot,
+    work: { ...work, status: "deleted" },
+  });
+  await compare("approve", p, { ...input, requestId: "" }, { snapshot });
+  await compare(
+    "approve",
+    p,
+    { ...input, expectedReviewFingerprint: "ABC" },
+    { snapshot },
+  );
+  await compare("approve", p, input, {
+    snapshot: { ...snapshot, targets: [...snapshot.targets].reverse() },
+  });
+  await compare("approve", p, input, {
+    snapshot: {
+      ...snapshot,
+      file: { ...snapshot.file, fileReference: "other" },
+    },
+  });
+  for (const state of [
+    "CONFIRMED",
+    "FAILED",
+    "CANCELLED",
+    "IN_FLIGHT",
+    "AMBIGUOUS",
+  ]) {
+    const previous = {
+      ...success.operation,
+      operation: { ...success.operation.operation, state },
+    };
+    await compare(
+      "approve",
+      success.update,
+      { ...input, requestId: "new" },
+      { snapshot, operations: index([previous]) },
+    );
+  }
+  for (const patch of [
+    { file: { ...snapshot.file, width: 0 } },
+    { metadata: null },
+    { workRevision: 11 },
+    { configurationRevision: 1 },
+    { connectionId: "changed" },
+    { workId: "different" },
+    { account: { ...account, remoteAccountId: "other" } },
+    { targets: [snapshot.targets[0], snapshot.targets[0]] },
+    { remoteBinding: { ...remoteBinding, remoteId: "different" } },
+    { desiredStatus: "invalid" },
+    { remoteTransition: { kind: "publish-draft", resultObjectType: "new" } },
+  ]) {
+    await compare("review", p, reviewInput, {
+      snapshot: { ...snapshot, ...patch },
+    });
+  }
+  await compare("review", p, reviewInput, { snapshot, denied: true });
+  await compare("review", publication, reviewInput, { snapshot });
+}
+
 const raw = execFileSync(
   "cargo",
   [
