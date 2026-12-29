@@ -30,7 +30,7 @@ pub struct Observation {
     pub metadata: Value,
 }
 
-fn uuid(s: &str) -> bool {
+pub(crate) fn uuid(s: &str) -> bool {
     s.len() == 36
         && s.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 8 | 13 | 18 | 23) {
@@ -41,7 +41,7 @@ fn uuid(s: &str) -> bool {
         })
 }
 
-fn trimmed(s: &str) -> &str {
+pub(crate) fn trimmed(s: &str) -> &str {
     s.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
 }
 fn text(value: &Value) -> Option<&str> {

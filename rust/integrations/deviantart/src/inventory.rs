@@ -26,7 +26,7 @@ pub struct Page {
     pub next: Option<u64>,
 }
 
-fn identifier(value: &str) -> bool {
+pub(crate) fn identifier(value: &str) -> bool {
     (1..=128).contains(&value.len())
         && value
             .bytes()
