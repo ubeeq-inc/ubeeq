@@ -172,3 +172,13 @@ In both flows record the intended effect and fence concurrent writers
 durably before submission. If a write might have reached the provider,
 including when a receipt is invalid or lost, reconcile with a fresh
 inventory before deciding whether another attempt is safe.
+
+## Visitor links
+
+Use `folders::public_url` with a verified username, folder ID and the
+folder metadata. Supply a previous visitor URL only for the same account
+and folder. The adapter validates the owner and numeric page, then
+returns a canonical HTTPS URL without credentials, query or fragment.
+A nonnumeric ID with no verified page returns `None`. Hosts may link to
+the separate `folders::gallery_index` as an account overview. Neither
+link establishes visibility, access rights or successful publication.
