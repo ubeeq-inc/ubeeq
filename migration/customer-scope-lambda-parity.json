@@ -1,0 +1,130 @@
+{
+  "node": {
+    "source": "deployments/aws-serverless/customer-scope-claims/customer-issued-scope-handler.mjs",
+    "export": "handler"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/customer-scope-claims/rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/customer-scope-claims/rust/src/main.rs",
+    "bin": "bootstrap"
+  },
+  "cases": [
+    {
+      "id": "customer-success"
+    },
+    {
+      "id": "creator-v3"
+    },
+    {
+      "id": "unscoped-pass-through"
+    },
+    {
+      "id": "delegate-preservation"
+    },
+    {
+      "id": "replay"
+    },
+    {
+      "id": "foreign-pool",
+      "delegate": "forbidden"
+    },
+    {
+      "id": "foreign-client",
+      "delegate": "forbidden"
+    },
+    {
+      "id": "wrong-version"
+    },
+    {
+      "id": "missing-subject"
+    },
+    {
+      "id": "unknown-scope"
+    },
+    {
+      "id": "invalid-attributes"
+    },
+    {
+      "id": "invalid-response"
+    },
+    {
+      "id": "delegate-pool"
+    },
+    {
+      "id": "delegate-subject"
+    },
+    {
+      "id": "override-conflict"
+    },
+    {
+      "id": "suppression-conflict"
+    },
+    {
+      "id": "malformed-suppression"
+    },
+    {
+      "id": "null-overrides"
+    },
+    {
+      "id": "delegate-failure"
+    },
+    {
+      "id": "duplicate-client-config",
+      "startupError": "Actual Cognito pool and client IDs are required."
+    },
+    {
+      "id": "numeric-subject-rejected"
+    },
+    {
+      "id": "unversioned",
+      "from": "customer-success",
+      "delegate": "unversioned",
+      "expectedOk": false,
+      "startupError": "An immutable existing claims trigger ARN is required."
+    },
+    {
+      "id": "alias",
+      "from": "customer-success",
+      "delegate": "alias",
+      "expectedOk": false,
+      "startupError": "An immutable existing claims trigger ARN is required."
+    },
+    {
+      "id": "function-error",
+      "from": "customer-success",
+      "delegate": "function-error",
+      "expectedOk": false
+    },
+    {
+      "id": "invalid-json",
+      "from": "customer-success",
+      "delegate": "invalid-json",
+      "expectedOk": false
+    },
+    {
+      "id": "empty",
+      "from": "customer-success",
+      "delegate": "empty",
+      "expectedOk": false
+    },
+    {
+      "id": "accepted",
+      "from": "customer-success",
+      "delegate": "accepted",
+      "expectedOk": false
+    },
+    {
+      "id": "delegate-denied",
+      "from": "customer-success",
+      "delegate": "delegate-denied",
+      "expectedOk": false
+    },
+    {
+      "id": "lost-reply",
+      "from": "customer-success",
+      "delegate": "lost-reply",
+      "expectedOk": false
+    }
+  ],
+  "sharedSha256": "b29316fef335ae7f7eb58bb8d8a3770350ae21a1f895be4a01a5b179055f07e6"
+}

@@ -1,0 +1,115 @@
+{
+  "node": {
+    "source": "apps/web-reference/src/server.mjs",
+    "export": "createReferenceHandler"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/reference-web-rust/src/main.rs"
+  },
+  "sharedSha256": "f4488f0aa96bb0328f3e6d363cf06b99c6d0d3e65e6934345663ab8b67d7ea48",
+  "cases": [
+    {
+      "id": "workspace"
+    },
+    {
+      "id": "websites"
+    },
+    {
+      "id": "website-editor.js"
+    },
+    {
+      "id": "extension-contracts"
+    },
+    {
+      "id": "api-configuration"
+    },
+    {
+      "id": "health"
+    },
+    {
+      "id": "root"
+    },
+    {
+      "id": "unknown"
+    },
+    {
+      "id": "head"
+    },
+    {
+      "id": "bad-get"
+    },
+    {
+      "id": "too-large"
+    },
+    {
+      "id": "denied"
+    },
+    {
+      "id": "encoded"
+    },
+    {
+      "id": "redirect"
+    },
+    {
+      "id": "lost-response"
+    },
+    {
+      "id": "truncated"
+    },
+    {
+      "id": "empty"
+    },
+    {
+      "id": "write"
+    },
+    {
+      "id": "replay"
+    },
+    {
+      "id": "retain-storefront"
+    },
+    {
+      "id": "retain-connections-paypal"
+    },
+    {
+      "id": "retain-webhooks-paypal-id"
+    },
+    {
+      "id": "retain-offers"
+    },
+    {
+      "id": "retain-purchase-claims"
+    },
+    {
+      "id": "retain-private-assets-id"
+    },
+    {
+      "id": "retain-previews-id"
+    },
+    {
+      "id": "retain-auth-email"
+    },
+    {
+      "id": "retain-discord"
+    },
+    {
+      "id": "retain-commerce"
+    },
+    {
+      "id": "legacy"
+    },
+    {
+      "id": "buy"
+    },
+    {
+      "id": "commerce"
+    },
+    {
+      "id": "checkout"
+    },
+    {
+      "id": "similar-prefix"
+    }
+  ]
+}

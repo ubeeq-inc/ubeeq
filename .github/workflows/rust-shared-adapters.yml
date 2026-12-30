@@ -12,6 +12,9 @@ on:
       - packages/commerce-runtime/**
       - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
+      - scripts/verify-ecmascript-date-rust-parity.mjs
+      - scripts/date-parse-library.mjs
+      - scripts/test/date-parse-library.test.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -32,6 +35,9 @@ on:
       - packages/commerce-runtime/**
       - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
+      - scripts/verify-ecmascript-date-rust-parity.mjs
+      - scripts/date-parse-library.mjs
+      - scripts/test/date-parse-library.test.mjs
       - package-lock.json
       - scripts/verify-vips-image-rust-parity.mjs
       - scripts/verify-image-transforms-rust-parity.mjs
@@ -63,6 +69,7 @@ jobs:
       - run: cargo +1.100.0 fmt --check --manifest-path rust/packages/ecmascript-date/Cargo.toml
       - run: cargo +1.100.0 test --locked --offline --manifest-path rust/packages/ecmascript-date/Cargo.toml
       - run: cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/ecmascript-date/Cargo.toml -- -D warnings
+      - run: node --test scripts/test/date-parse-library.test.mjs
       - name: Compare retained date parsing and timezone behavior
         run: node scripts/verify-ecmascript-date-rust-parity.mjs
         env:

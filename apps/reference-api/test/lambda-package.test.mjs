@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -8,10 +8,12 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const run=promisify(execFile),root=fileURLToPath(new URL('../../..',import.meta.url));
 test('isolated Lambda artifact imports and routes without checkout dependencies; missing JWT verification fails before deployment',{timeout:120000},async()=>{
- await run(process.execPath,[join(root,'scripts/package-reference-api-lambda.mjs')],{cwd:root,maxBuffer:100000});
- const directory=await mkdtemp(join(tmpdir(),'reference-lambda-isolated-'));
+ const sandbox=await mkdtemp(join(tmpdir(),'reference-lambda-isolated-'));
+ const directory=join(sandbox,'lambda-package');
+ const pack=()=>run(process.execPath,[join(root,'scripts/package-reference-api-lambda.mjs'),'--isolated'],{cwd:sandbox,maxBuffer:100000});
  try{
-  await cp(join(root,'apps/reference-api/lambda-package'),directory,{recursive:true});
+  await pack();
+  await assert.rejects(pack(),/EEXIST/);
   const dependencies=JSON.parse(await readFile(join(directory,'runtime-dependencies.json'),'utf8'));
   assert.ok(dependencies.some(item=>item.name==='aws-jwt-verify'));
   const code=`import http from 'node:http';import https from 'node:https';import {syncBuiltinESMExports} from 'node:module';
@@ -23,5 +25,5 @@ const response=await module.worker({Records:[]});if(response.batchItemFailures.l
   await run(process.execPath,['--input-type=module','-e',code],{cwd:directory,env,timeout:30000,maxBuffer:100000});
   const jwt=dependencies.find(item=>item.name==='aws-jwt-verify');await rm(resolve(directory,jwt.path),{recursive:true,force:true});
   await assert.rejects(run(process.execPath,['--input-type=module','-e',code],{cwd:directory,env,timeout:30000,maxBuffer:100000}),/Cannot find module 'aws-jwt-verify'/);
- }finally{await rm(directory,{recursive:true,force:true});}
+ }finally{await rm(sandbox,{recursive:true,force:true});}
 });

@@ -1,7 +1,9 @@
+mod uploads;
+mod usage;
 use std::collections::HashMap;
 
 use crate::{
-    lifecycle::Failure,
+    lifecycle::{Failure, timestamp},
     reference_jobs::{JobOutcome, JobQueue, failed_asset, processing_job_id, public_job},
     reference_media::{copy_rendition, plan_rendition, verify_source},
     store::{attribute, document},
@@ -12,7 +14,7 @@ use aws_sdk_dynamodb::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 type Item = HashMap<String, AttributeValue>;
@@ -38,20 +40,7 @@ pub struct ProcessingWorker {
     cell: String,
 }
 
-fn field<'a>(record: &'a Value, key: &str) -> Result<&'a str, Failure> {
-    record[key]
-        .as_str()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("Missing processing field {key}").into())
-}
-
-fn revision(row: &Value) -> Result<u64, Failure> {
-    row["revision"]
-        .as_u64()
-        .filter(|rev| (1..9_007_199_254_740_991).contains(rev))
-        .ok_or_else(|| "Invalid processing record revision".into())
-}
-
+use crate::reference_jobs::usage::{field, revision, stamp};
 fn pk(repository: &str, id: &str) -> String {
     format!("{repository}#{id}")
 }
@@ -61,30 +50,6 @@ fn key(pk: &str, sk: &str) -> Item {
         ("pk".into(), AttributeValue::S(pk.into())),
         ("sk".into(), AttributeValue::S(sk.into())),
     ])
-}
-
-fn timestamp(now: OffsetDateTime) -> Result<String, Failure> {
-    let whole = now.replace_nanosecond(0)?.format(&Rfc3339)?;
-    Ok(format!(
-        "{}.{:03}Z",
-        whole.trim_end_matches('Z'),
-        now.millisecond()
-    ))
-}
-
-fn stamp(record: &mut Value, asset: &Value, now: &str) {
-    for name in [
-        "instanceId",
-        "homeCellId",
-        "dataHomeRegion",
-        "dataHomeAssignedAt",
-        "routingRevision",
-    ] {
-        record[name] = asset[name].clone();
-    }
-    record["revision"] = json!(1);
-    record["createdAt"] = json!(now);
-    record["updatedAt"] = json!(now);
 }
 
 impl ProcessingWorker {
@@ -259,18 +224,29 @@ impl ProcessingWorker {
         {
             return Err("Processing asset is outside the worker cell".into());
         }
+        if !matches!(
+            asset["status"].as_str(),
+            Some("ready" | "pending" | "processing")
+        ) {
+            return Err("Processing asset needs explicit recovery".into());
+        }
+        self.reserve(&mut asset, lease).await?;
         let original_revision = revision(&asset)?;
         if asset["status"] == "ready" {
-            return self
-                .commit(vec![
-                    self.queue
-                        .finish(lease, JobOutcome::Completed, OffsetDateTime::now_utc())?,
-                    self.check(&pk("assets", asset_id), "record", Some(original_revision))?,
-                ])
-                .await;
-        }
-        if !matches!(asset["status"].as_str(), Some("pending" | "processing")) {
-            return Err("Processing asset needs explicit recovery".into());
+            let mut actions = vec![
+                self.queue
+                    .finish(lease, JobOutcome::Completed, OffsetDateTime::now_utc())?,
+                self.check(&pk("assets", asset_id), "record", Some(original_revision))?,
+            ];
+            self.settle(
+                &mut actions,
+                &asset,
+                lease,
+                1,
+                &timestamp(OffsetDateTime::now_utc())?,
+            )
+            .await?;
+            return self.commit(actions).await;
         }
         let source = verify_source(&self.s3, &self.bucket, &self.cell, &asset).await?;
         let plan = plan_rendition(&asset, &source)?;
@@ -313,7 +289,13 @@ impl ProcessingWorker {
         ])
         .await?;
         let primary = field(&journal["value"]["plan"], "primary")?.to_owned();
-        let rendition = copy_rendition(&self.s3, &source, &plan).await?;
+        let rendition = copy_rendition(
+            &self.s3,
+            &source,
+            &plan,
+            journal["value"]["objects"].get(&primary),
+        )
+        .await?;
         if journal["value"]["objects"]
             .get(&primary)
             .is_some_and(|saved| saved != &rendition)
@@ -326,6 +308,16 @@ impl ProcessingWorker {
         journal["value"]["objects"][&primary] = rendition.clone();
         journal["revision"] = json!(journal_revision + 1);
         journal["updatedAt"] = json!(now);
+        // Persist the physical receipt independently of the asset publication.
+        // A lease loss after S3 accepted the copy cannot undo storage usage.
+        let mut physical = vec![
+            self.put("hostRecords", &journal, Some(journal_revision))?,
+            self.fence("hostRecords").await?,
+            self.check("__ubeeq_repository_snapshot#global-v2", "fence", None)?,
+        ];
+        self.record_storage(&mut physical, &asset, &rendition, &now)
+            .await?;
+        self.commit(physical).await?;
         let original = asset["storage"].clone();
         asset["storage"] = rendition;
         asset["originalStorage"] = original;
@@ -351,21 +343,23 @@ impl ProcessingWorker {
         for record in [&mut evidence, &mut usage, &mut audit] {
             stamp(record, &asset, &now);
         }
-        let host_fence = self.fence("hostRecords").await?;
         let asset_fence = self.fence("assets").await?;
-        self.commit(vec![
+        let mut actions = vec![
             self.put("assets", &asset, Some(original_revision))?,
-            self.put("hostRecords", &journal, Some(journal_revision))?,
+            self.check(
+                &pk("hostRecords", &plan.journal_id),
+                "record",
+                Some(journal_revision + 1),
+            )?,
             self.put("moderationEvidence", &evidence, None)?,
             self.put("usageEvents", &usage, None)?,
             self.put("auditEvents", &audit, None)?,
-            host_fence,
             asset_fence,
-            self.check("__ubeeq_repository_snapshot#global-v2", "fence", None)?,
             self.queue
                 .finish(lease, JobOutcome::Completed, OffsetDateTime::now_utc())?,
-        ])
-        .await
+        ];
+        self.settle(&mut actions, &asset, lease, 1, &now).await?;
+        self.commit(actions).await
     }
 
     pub async fn repair_upload_notifications(&self) -> Result<(), Failure> {
@@ -375,7 +369,7 @@ impl ProcessingWorker {
             let page = self.db.query().table_name(&self.table)
                 .index_name("repository-id-index")
                 .key_condition_expression("#repository = :repository")
-                .filter_expression("#value.#namespace = :namespace AND #value.#instance = :instance AND #value.#cell = :cell AND #value.#intent.#phase = :completed AND #value.#intent.#queue = :pending")
+                .filter_expression("#value.#namespace = :namespace AND #value.#instance = :instance AND #value.#cell = :cell AND ((#value.#intent.#phase = :completed AND #value.#intent.#queue = :pending) OR (#value.#intent.#phase IN (:prepared,:issued,:closing) AND #value.#intent.#expiry <= :now))")
                 .expression_attribute_names("#repository","repository")
                 .expression_attribute_names("#value","value")
                 .expression_attribute_names("#namespace","namespace")
@@ -384,6 +378,11 @@ impl ProcessingWorker {
                 .expression_attribute_names("#intent","value")
                 .expression_attribute_names("#phase","phase")
                 .expression_attribute_names("#queue","queueState")
+                .expression_attribute_values(":issued",AttributeValue::S("issued".into()))
+                .expression_attribute_values(":closing",AttributeValue::S("closing".into()))
+                .expression_attribute_names("#expiry","expiresAt")
+                .expression_attribute_values(":now",AttributeValue::S(timestamp(OffsetDateTime::now_utc())?))
+                .expression_attribute_values(":prepared",AttributeValue::S("prepared".into()))
                 .expression_attribute_values(":repository",AttributeValue::S("hostRecords".into()))
                 .expression_attribute_values(":namespace",AttributeValue::S("runtime-upload".into()))
                 .expression_attribute_values(":instance",AttributeValue::S(self.instance.clone()))
@@ -395,10 +394,10 @@ impl ProcessingWorker {
                 let Some(id) = entry.get("id").and_then(|value| value.as_s().ok()) else {
                     continue;
                 };
-                match self.reoffer_upload(id).await {
+                match self.repair_upload(id).await {
                     Ok(true) => repaired += 1,
                     Ok(false) => {}
-                    Err(_) => eprintln!("Upload processing notification remains pending"),
+                    Err(_) => eprintln!("Upload repair deferred"),
                 }
                 if repaired >= 25 {
                     return Ok(());
@@ -411,19 +410,32 @@ impl ProcessingWorker {
         }
     }
 
-    async fn reoffer_upload(&self, id: &str) -> Result<bool, Failure> {
-        let Some(mut row) = self.read("hostRecords", id).await? else {
+    async fn repair_upload(&self, id: &str) -> Result<bool, Failure> {
+        let Some(row) = self.read("hostRecords", id).await? else {
             return Ok(false);
         };
         let intent = &row["value"];
         if row["namespace"] != "runtime-upload"
             || row["instanceId"] != self.instance
             || row["homeCellId"] != self.cell
-            || intent["phase"] != "completed"
-            || intent["queueState"] != "pending"
         {
             return Ok(false);
         }
+        if matches!(
+            intent["phase"].as_str(),
+            Some("prepared" | "issued" | "closing")
+        ) {
+            return self.recover_expired(id, row).await;
+        }
+        if intent["phase"] != "completed" || intent["queueState"] != "pending" {
+            return Ok(false);
+        }
+        self.notify_completed(row).await
+    }
+
+    async fn notify_completed(&self, mut row: Value) -> Result<bool, Failure> {
+        let id = field(&row, "id")?;
+        let intent = &row["value"];
         let asset_id = field(intent, "assetId")?;
         let version = field(&intent["completedObject"], "versionId")?;
         if row["scopeId"] != intent["creatorId"] || row["key"] != intent["uploadId"] {
@@ -544,14 +556,13 @@ impl ProcessingWorker {
                 }
                 stamp(&mut audit, &asset, &updated_at);
                 actions.push(self.put("auditEvents", &audit, None)?);
-                if exhausted && let Some((failed, previous)) = failed_asset(asset, &updated_at)? {
+                if exhausted
+                    && let Some((failed, previous)) = failed_asset(asset.clone(), &updated_at)?
+                {
                     actions.push(self.put("assets", &failed, Some(previous))?);
                     actions.push(self.fence("assets").await?);
-                    actions.push(self.check(
-                        "__ubeeq_repository_snapshot#global-v2",
-                        "fence",
-                        None,
-                    )?);
+                    self.settle(&mut actions, &asset, &lease, 0, &updated_at)
+                        .await?;
                 }
             }
             self.commit(actions).await?;

@@ -25,7 +25,8 @@ struct Batch {
 #[serde(rename_all = "camelCase")]
 struct Record {
     message_id: String,
-    body: String,
+    #[serde(default)]
+    body: Value,
 }
 
 #[derive(Deserialize)]
@@ -70,12 +71,26 @@ struct RegisteredCell {
 }
 
 impl RegisteredCell {
-    async fn load(config: &SdkConfig, store: &MigrationStore, id: &str) -> Result<Self, Failure> {
+    async fn load(
+        config: &SdkConfig,
+        store: &MigrationStore,
+        id: &str,
+        region: &str,
+        endpoint: &str,
+    ) -> Result<Self, Failure> {
         let record = store.registered_cell(id).await?;
         if record["state"] != "active" || record["cellId"].as_str() != Some(id) {
             return Err("Migration cell is not active in the operator registry.".into());
         }
-        let region = field(&record, "region")?;
+        if record["region"] != region || record["endpoint"] != endpoint {
+            return Err("Migration registry location differs from the checkpoint.".into());
+        }
+        for key in ["registeredAt", "updatedAt"] {
+            OffsetDateTime::parse(
+                field(&record, key)?,
+                &time::format_description::well_known::Rfc3339,
+            )?;
+        }
         let regional = config
             .to_builder()
             .region(Region::new(region.to_owned()))
@@ -84,7 +99,13 @@ impl RegisteredCell {
             id: id.to_owned(),
             bucket: field(&record, "objectBucket")?.into(),
             function: field(&record, "migrationEndpoint")?.into(),
-            lambda: Lambda::new(&regional),
+            // A lost response may follow a committed cell operation. Resume
+            // from the persisted checkpoint on SQS redelivery.
+            lambda: Lambda::from_conf(
+                aws_sdk_lambda::config::Builder::from(&regional)
+                    .retry_config(aws_sdk_lambda::config::retry::RetryConfig::disabled())
+                    .build(),
+            ),
             s3: S3::new(&regional),
         })
     }
@@ -143,6 +164,11 @@ impl MigrationBackend for Backend<'_> {
     }
 
     async fn cell(&mut self, command: CellCommand, checkpoint: &Value) -> Result<Value, Failure> {
+        // A resumed command can start after transfer. Bind persisted inventory
+        // to the registry again before permitting a destination-side effect.
+        if matches!(command, CellCommand::Import | CellCommand::Enable) {
+            transfer::objects(checkpoint, &self.source, &self.destination)?;
+        }
         let (cell, operation) = match command {
             CellCommand::SourceHold => (&self.source, "source_hold"),
             CellCommand::SourceRelease => (&self.source, "source_release"),
@@ -195,8 +221,20 @@ async fn execute(
         return Err("Migration checkpoint identity is invalid.".into());
     }
     let (source, destination) = tokio::try_join!(
-        RegisteredCell::load(config, store, source),
-        RegisteredCell::load(config, store, destination)
+        RegisteredCell::load(
+            config,
+            store,
+            source,
+            field(&checkpoint["source"], "homeRegion")?,
+            field(&checkpoint["source"], "endpoint")?
+        ),
+        RegisteredCell::load(
+            config,
+            store,
+            destination,
+            field(&checkpoint["destination"], "region")?,
+            field(&checkpoint["destination"], "endpoint")?
+        )
     )?;
     let mut backend = Backend {
         store,
@@ -228,7 +266,7 @@ async fn main() -> Result<(), Error> {
     run(service_fn(|event: LambdaEvent<Batch>| async {
         let mut failures = Vec::new();
         for record in event.payload.records {
-            let checkpoint = match serde_json::from_str::<Command>(&record.body) {
+            let checkpoint = match serde_json::from_str::<Command>(record.body.as_str().unwrap_or_default()) {
                 Ok(command) => {
                     let operation = command.operation;
                     execute(&config, &store, command).await.map(|checkpoint| (checkpoint, operation))
@@ -263,7 +301,8 @@ mod tests {
             {"messageId":"message","body":r#"{"migrationId":"migration","operation":"resume","rollbackWindowSeconds":60}"#},
         ]})).unwrap();
         assert_eq!(batch.records[0].message_id, "message");
-        let command: Command = serde_json::from_str(&batch.records[0].body).unwrap();
+        let command: Command =
+            serde_json::from_str(batch.records[0].body.as_str().unwrap()).unwrap();
         assert_eq!(command.migration_id, "migration");
         assert_eq!(Operation::from(command.operation), Operation::Resume);
         assert_eq!(command.rollback_window_seconds, Some(60));

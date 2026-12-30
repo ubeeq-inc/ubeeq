@@ -1,3 +1,4 @@
+pub(crate) mod usage;
 use std::collections::HashMap;
 
 use aws_sdk_dynamodb::{
@@ -10,7 +11,7 @@ use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
 use crate::{
-    lifecycle::Failure,
+    lifecycle::{Failure, timestamp},
     store::{attribute, document},
 };
 
@@ -21,15 +22,6 @@ pub fn processing_job_id(cell: &str, intent: &str) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     format!("job-{hash}")
-}
-
-fn timestamp(instant: OffsetDateTime) -> Result<String, Failure> {
-    let whole = instant.replace_nanosecond(0)?.format(&Rfc3339)?;
-    Ok(format!(
-        "{}.{:03}Z",
-        whole.trim_end_matches('Z'),
-        instant.millisecond()
-    ))
 }
 
 fn text(value: &Value, field: &str) -> Result<AttributeValue, Failure> {
@@ -200,6 +192,10 @@ impl JobQueue {
                     .pop()
                     .and_then(|action| action.condition_check)
                     .ok_or("Missing asset claim guard")?;
+                if matches!(asset["status"].as_str(), Some("pending" | "processing")) {
+                    self.close_expired_reservation(&mut actions, &asset, job, now)
+                        .await?;
+                }
                 actions.extend(expired_asset_actions(
                     &self.table,
                     guard,
