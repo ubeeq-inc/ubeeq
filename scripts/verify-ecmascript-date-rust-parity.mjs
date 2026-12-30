@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { createHash } from "node:crypto";
+import { dateParseLibrary } from "./date-parse-library.mjs";
+
 const root = resolve(import.meta.dirname, ".."),
   manifest = resolve(
     process.env.DATE_PARSE_RUST_MANIFEST ??
@@ -268,7 +270,7 @@ const metadata = JSON.parse(
       { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
     ),
   ),
-  library = metadata.packages.find((p) => p.name === "ubeeq-ecmascript-date");
+  library = dateParseLibrary(metadata, manifest);
 const binary = join(metadata.target_directory, "debug", "date-parse-parity");
 const nodeDriver = `const fs=require('node:fs');const cases=JSON.parse(fs.readFileSync(0,'utf8'));console.log(JSON.stringify(cases.map(c=>{try{const v=Date.parse(c.value);return {value:Number.isFinite(v)?v:null};}catch(e){return {error:e.message};}})));`;
 const zones = JSON.parse(
@@ -319,6 +321,7 @@ for (const TZ of zones) {
   );
 }
 const sourcePaths = [
+  "scripts/date-parse-library.mjs",
   "scripts/verify-ecmascript-date-rust-parity.mjs",
   "rust/packages/ecmascript-date/Cargo.toml",
   "rust/packages/ecmascript-date/Cargo.lock",

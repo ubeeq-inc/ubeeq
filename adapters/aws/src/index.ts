@@ -293,7 +293,7 @@ export class SqsMigrationCommandQueue {
     await this.sqs.send(new SendMessageCommand({ QueueUrl: this.queueUrl, MessageBody: JSON.stringify(command) }));
   }
 }
-export const createAwsMigrationCommandQueue = (configuration: { queueUrl: string; region?: string }) => new SqsMigrationCommandQueue(new SQSClient({ region: configuration.region }), configuration.queueUrl);
+export const createAwsMigrationCommandQueue = (configuration: { queueUrl: string; region?: string }) => new SqsMigrationCommandQueue(new SQSClient({ region: configuration.region, maxAttempts: 1 }), configuration.queueUrl);
 
 /**
  * Dedicated control-plane worker. It resolves only pre-registered cell

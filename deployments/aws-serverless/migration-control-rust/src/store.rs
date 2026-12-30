@@ -193,11 +193,20 @@ impl MigrationStore {
     }
 
     pub async fn checkpoint(&self, id: &str) -> Result<Value, Failure> {
-        self.read("migration", id, "checkpoint").await
+        let value = self.read("migration", id, "checkpoint").await?;
+        if value["id"] != id {
+            return Err("Migration checkpoint identity changed.".into());
+        }
+        migration_matches(&value, required(&value, "creatorId")?)?;
+        Ok(value)
     }
 
     pub async fn route(&self, creator: &str) -> Result<Value, Failure> {
-        self.read("route", creator, "route").await
+        let value = self.read("route", creator, "route").await?;
+        if value["creatorId"] != creator || !valid_route(&value) {
+            return Err("Invalid migration route.".into());
+        }
+        Ok(value)
     }
 
     pub async fn creator_migrations(

@@ -389,7 +389,13 @@ async fn main() -> Result<(), Error> {
         .await;
     let api = Api {
         dynamo: aws_sdk_dynamodb::Client::new(&config),
-        sqs: aws_sdk_sqs::Client::new(&config),
+        // A missing acknowledgement can follow a successful queue write.
+        // Leave recovery to the operator and checkpoint-aware worker.
+        sqs: aws_sdk_sqs::Client::from_conf(
+            aws_sdk_sqs::config::Builder::from(&config)
+                .retry_config(aws_sdk_sqs::config::retry::RetryConfig::disabled())
+                .build(),
+        ),
         table: env::var("UBEEQ_ROUTING_DIRECTORY_TABLE_NAME")?,
         queue: env::var("UBEEQ_MIGRATION_COMMANDS_QUEUE_URL")?,
         operator: env::var("UBEEQ_MIGRATION_OPERATOR_PRINCIPAL_ARN")?,

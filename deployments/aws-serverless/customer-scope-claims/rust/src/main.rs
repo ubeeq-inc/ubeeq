@@ -23,6 +23,9 @@ impl Delegate {
             .ok_or("An immutable existing claims trigger ARN is required.")?[1]
             .to_owned();
         let configuration = aws_config::defaults(BehaviorVersion::latest())
+            // The delegate may have completed before its response was lost.
+            // Lambda Invoke has no idempotency key for a synchronous request.
+            .retry_config(aws_sdk_lambda::config::retry::RetryConfig::disabled())
             .region(Region::new(region))
             .load()
             .await;

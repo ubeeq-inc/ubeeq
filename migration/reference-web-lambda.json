@@ -1,0 +1,219 @@
+{
+  "node": {
+    "source": "apps/reference-api/src/lambda.ts",
+    "export": "web"
+  },
+  "rust": {
+    "manifest": "deployments/aws-serverless/reference-web-rust/Cargo.toml",
+    "productionSource": "deployments/aws-serverless/reference-web-rust/src/main.rs"
+  },
+  "cases": [
+    {
+      "id": "workspace",
+      "path": "/workspace",
+      "status": 200
+    },
+    {
+      "id": "websites",
+      "path": "/websites",
+      "status": 200
+    },
+    {
+      "id": "website-editor.js",
+      "path": "/website-editor.js",
+      "status": 200
+    },
+    {
+      "id": "extension-contracts",
+      "path": "/extension-contracts",
+      "status": 200
+    },
+    {
+      "id": "api-configuration",
+      "path": "/api-configuration",
+      "status": 200
+    },
+    {
+      "id": "health",
+      "path": "/health",
+      "status": 200
+    },
+    {
+      "id": "root",
+      "path": "/",
+      "status": 200
+    },
+    {
+      "id": "unknown",
+      "path": "/not-a-route",
+      "status": 404
+    },
+    {
+      "id": "head",
+      "path": "/health",
+      "status": 200,
+      "method": "HEAD"
+    },
+    {
+      "id": "bad-get",
+      "path": "/api/v1/items",
+      "status": 502,
+      "body": "unexpected"
+    },
+    {
+      "id": "too-large",
+      "path": "/api/v1/uploads",
+      "status": 413,
+      "method": "POST",
+      "size": 8388609
+    },
+    {
+      "id": "denied",
+      "path": "/api/me",
+      "status": 403,
+      "target": "/api/me"
+    },
+    {
+      "id": "encoded",
+      "path": "/api/v1/files/a%2Fb",
+      "status": 206,
+      "query": "k=1&k=2&v=%2B",
+      "target": "/v1/files/a%2Fb?k=1&k=2&v=%2B",
+      "method": "POST",
+      "binary": true
+    },
+    {
+      "id": "redirect",
+      "path": "/v1/redirect",
+      "status": 502,
+      "target": "/v1/redirect"
+    },
+    {
+      "id": "lost-response",
+      "path": "/api/offers",
+      "status": 502,
+      "target": "/api/offers",
+      "method": "POST",
+      "body": "{}"
+    },
+    {
+      "id": "truncated",
+      "path": "/api/downloads/file",
+      "status": 502,
+      "target": "/api/downloads/file"
+    },
+    {
+      "id": "empty",
+      "path": "/api/v1/empty",
+      "status": 204,
+      "target": "/v1/empty",
+      "method": "DELETE"
+    },
+    {
+      "id": "write",
+      "path": "/api/checkouts",
+      "status": 201,
+      "target": "/api/checkouts",
+      "method": "POST",
+      "body": "{\"quantity\":1}"
+    },
+    {
+      "id": "replay",
+      "path": "/api/checkouts",
+      "status": 201,
+      "target": "/api/checkouts",
+      "method": "POST",
+      "body": "{\"quantity\":1}"
+    },
+    {
+      "id": "retain-storefront",
+      "path": "/api/storefront",
+      "status": 200,
+      "target": "/api/storefront"
+    },
+    {
+      "id": "retain-connections-paypal",
+      "path": "/api/connections/paypal",
+      "status": 200,
+      "target": "/api/connections/paypal"
+    },
+    {
+      "id": "retain-webhooks-paypal-id",
+      "path": "/api/webhooks/paypal/id",
+      "status": 200,
+      "target": "/api/webhooks/paypal/id"
+    },
+    {
+      "id": "retain-offers",
+      "path": "/api/offers",
+      "status": 200,
+      "target": "/api/offers"
+    },
+    {
+      "id": "retain-purchase-claims",
+      "path": "/api/purchase-claims",
+      "status": 200,
+      "target": "/api/purchase-claims"
+    },
+    {
+      "id": "retain-private-assets-id",
+      "path": "/api/private-assets/id",
+      "status": 200,
+      "target": "/api/private-assets/id"
+    },
+    {
+      "id": "retain-previews-id",
+      "path": "/api/previews/id",
+      "status": 200,
+      "target": "/api/previews/id"
+    },
+    {
+      "id": "retain-auth-email",
+      "path": "/api/auth/email",
+      "status": 200,
+      "target": "/api/auth/email"
+    },
+    {
+      "id": "retain-discord",
+      "path": "/api/discord",
+      "status": 200,
+      "target": "/api/discord"
+    },
+    {
+      "id": "retain-commerce",
+      "path": "/api/commerce",
+      "status": 200,
+      "target": "/api/commerce"
+    },
+    {
+      "id": "legacy",
+      "path": "/v1/item",
+      "status": 200,
+      "target": "/v1/item"
+    },
+    {
+      "id": "buy",
+      "path": "/buy/item",
+      "status": 200,
+      "target": "/buy/item"
+    },
+    {
+      "id": "commerce",
+      "path": "/commerce",
+      "status": 200,
+      "target": "/commerce"
+    },
+    {
+      "id": "checkout",
+      "path": "/commerce/order",
+      "status": 200,
+      "target": "/commerce/order"
+    },
+    {
+      "id": "similar-prefix",
+      "path": "/api/me-extra",
+      "status": 200,
+      "target": "/me-extra"
+    }
+  ]
+}

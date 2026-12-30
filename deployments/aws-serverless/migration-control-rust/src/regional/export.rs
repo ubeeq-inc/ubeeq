@@ -153,7 +153,10 @@ impl RegionalStore {
                 .await?
             ),
         );
-        let manifest = portability::create_export(Value::Object(input))?;
+        let mut manifest = portability::create_export(Value::Object(input))?;
+        // DynamoDB map iteration order can change across Lambda invocations.
+        // Replaying an immutable PUT requires identical bytes as well as a valid signature.
+        manifest.sort_all_objects();
         let bytes = serde_json::to_vec(&manifest)?;
         let digest = Sha256::digest(&bytes);
         let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
