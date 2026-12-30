@@ -147,3 +147,26 @@ use fresh, never-reassigned object IDs, verify age and body, recheck
 ownership in a new transaction and fence removal on the observed object.
 Leave uncertain cases in place for review. The adapter does not read or
 remove vault objects.
+
+## Displaying published offer options
+
+With the `management` feature, call `Store::published_offer_options`
+after the host has verified the actor, Creator, deployment and cell.
+The list is ordered by version ID. Each item contains only `id`, `version`,
+`title`, `currency`, `amountMinor` and `environment`. Keep the supplied
+DynamoDB condition private and check it together with current access before
+returning any choices. It covers the same encrypted generation as the
+list and also detects the first write to an uninitialized store. Restart
+the authorized read if the generation changes.
+
+An option is for display only. Eligibility, current payment connection
+and file access need a fresh review when acting on a selection. The
+DynamoDB Local check above exercises both a first insertion into an
+empty deployment and a changed connection in an existing deployment.
+
+Queue maintenance can also change this generation while leaving every
+offer unchanged. Check the returned condition at the point of use even
+when a previous list displays identical prices. The local comparison
+covers a backlog alert, a repeated scheduler pass and a read of the
+next eligible delivery. A write in another deployment on the same table
+leaves this deployment's condition intact.
