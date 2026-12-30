@@ -125,3 +125,54 @@ fn scoped_eligibility_and_asset_failures_do_not_fall_back() {
         assert!(review(state).is_err(), "{path}");
     }
 }
+
+#[test]
+fn offer_options_expose_only_published_display_fields_in_version_id_order() {
+    let mut state = fixture();
+    let rows = &mut state["records"]["offer"];
+    let v = &mut rows["version-2"];
+    v["currency"] = json!("JPY");
+    v["amountMinor"] = json!(4200);
+    v["title"] = json!("Subscription");
+    let mut second = v.clone();
+    second["id"] = json!("version-10");
+    second["version"] = json!(10);
+    rows["version-10"] = second;
+    let mut hidden = rows["version-2"].clone();
+    hidden["id"] = json!("draft");
+    hidden["published"] = json!(false);
+    rows["draft"] = hidden;
+    let mut other = rows["version-2"].clone();
+    other["id"] = json!("other");
+    other["ownerId"] = json!("foreign");
+    rows["other"] = other;
+    let choices = |s: Value| {
+        display_options(
+            &Records {
+                deployment: "tenant",
+                state: s.into(),
+            },
+            "owner",
+        )
+    };
+    let expected = |id: &str, v: u64| json!({"id":id,"version":v,"title":"Subscription","environment":"sandbox","amountMinor":4200,"currency":"JPY"});
+    assert_eq!(
+        choices(state.clone()).unwrap(),
+        vec![expected("version-10", 10), expected("version-2", 2)]
+    );
+    for (field, value) in [
+        ("title", json!(" ")),
+        ("amountMinor", json!(-1)),
+        ("amountMinor", json!(9007199254740992_u64)),
+        ("currency", json!(null)),
+        ("version", json!(0)),
+    ] {
+        let mut malformed = state.clone();
+        malformed["records"]["offer"]["version-2"][field] = value;
+        assert_eq!(choices(malformed), Err(Error::InvalidRecord));
+    }
+    state["records"]["offer"]["other"]["deploymentId"] = json!("wrong");
+    assert_eq!(choices(state.clone()), Err(Error::ForeignScope));
+    state["records"]["offer"] = json!([]);
+    assert_eq!(choices(state), Err(Error::InvalidRecord));
+}
