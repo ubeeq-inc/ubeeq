@@ -223,13 +223,14 @@ jobs:
           cargo +1.100.0 fmt --check
           cargo +1.100.0 test --locked --offline
           cargo +1.100.0 clippy --locked --offline --all-targets -- -D warnings
-      - name: Compare encrypted member access and gift replay on DynamoDB Local
+      - name: Compare encrypted member access, gift replay and payment observations on DynamoDB Local
         env:
           TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
           RUSTUP_TOOLCHAIN: "1.100.0"
         run: |
           node adapters/aws/scripts/wait-for-dynamodb-local.mjs
           node adapters/aws/scripts/verify-commerce-access.mjs
+          node adapters/aws/scripts/verify-commerce-observations.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:

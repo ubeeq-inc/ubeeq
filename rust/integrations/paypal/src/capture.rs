@@ -2,8 +2,8 @@
 //! the POST response. Re-read the order and every referenced capture.
 use super::*;
 use std::collections::HashSet;
-pub mod events;
 pub mod creation;
+pub mod events;
 
 pub struct Checkout<'a> {
     pub environment: &'a str,
@@ -146,10 +146,10 @@ fn evidence(order: &Value, capture: &Value, id: &str, multiple: bool) -> Result<
     {
         output["buyerEmail"] = json!(email);
     }
-    if let Some(items) = unit["items"].as_array().filter(|v| v.len() == 1) {
-        if let Some(sku) = items[0]["sku"].as_str() {
-            output["mappingId"] = json!(sku);
-        }
+    if let Some(items) = unit["items"].as_array().filter(|v| v.len() == 1)
+        && let Some(sku) = items[0]["sku"].as_str()
+    {
+        output["mappingId"] = json!(sku);
     }
     Ok(output)
 }
