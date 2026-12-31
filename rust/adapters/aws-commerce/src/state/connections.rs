@@ -1,7 +1,7 @@
 use super::*;
 use ubeeq_commerce::management::{
     Manager,
-    connections::{Command, Decision, Receipt},
+    connections::{Command, Completion, Decision, Receipt},
 };
 impl Records<'_> {
     /// Snapshot membership for the host's private credential scan.
@@ -19,17 +19,26 @@ impl Records<'_> {
         deployment: &str,
         except: Option<&str>,
     ) -> Result<impl Fn(&str) -> bool + use<>> {
+        let uses = self.credential_uses(deployment, except)?;
+        Ok(move |reference: &str| uses.contains_key(reference))
+    }
+
+    fn credential_uses(
+        &self,
+        deployment: &str,
+        except: Option<&str>,
+    ) -> Result<std::collections::BTreeMap<String, usize>> {
         if deployment.is_empty() || deployment != self.deployment {
             return Err(Error::ForeignScope);
         }
         let state = self.state.borrow();
-        let mut keep = std::collections::BTreeSet::new();
+        let mut keep = std::collections::BTreeMap::new();
         let mut retain = |reference: &V| {
             let value = reference
                 .as_str()
                 .filter(|value| !value.trim().is_empty())
                 .ok_or(Error::InvalidRecord)?;
-            keep.insert(value.to_owned());
+            *keep.entry(value.to_owned()).or_default() += 1;
             Ok(())
         };
         for (id, row) in state["connections"]
@@ -58,7 +67,60 @@ impl Records<'_> {
                 }
             }
         }
-        Ok(move |reference: &str| keep.contains(reference))
+        Ok(keep)
+    }
+
+    /// Under the connection lease, check again immediately before removing
+    /// the observed object. A single use is safe only when it is the exact
+    /// pending retirement in the receipt. Count aliases even on the same row.
+    pub fn can_retire_paypal_credential(
+        &self,
+        manager: &Manager<'_>,
+        env: &str,
+        prior: &Receipt,
+        reference: &str,
+    ) -> Result<bool> {
+        Ok(
+            self.exclusive_payment_credential(manager, env, prior, reference)?
+                && prior.retired()?.iter().any(|r| r == reference),
+        )
+    }
+
+    /// Before using the receipt's selected credential to remove a webhook,
+    /// verify that no other connection or role setup owns the same object.
+    pub fn can_disconnect_paypal_credential(
+        &self,
+        manager: &Manager<'_>,
+        env: &str,
+        prior: &Receipt,
+    ) -> Result<bool> {
+        let Some(reference) = prior.credential() else {
+            return Ok(false);
+        };
+        Ok(prior.disconnect_pending()
+            && self.exclusive_payment_credential(manager, env, prior, reference)?)
+    }
+
+    fn exclusive_payment_credential(
+        &self,
+        manager: &Manager<'_>,
+        env: &str,
+        prior: &Receipt,
+        reference: &str,
+    ) -> Result<bool> {
+        if !reference
+            .strip_prefix(self.deployment)
+            .is_some_and(|s| s.starts_with('/') && s.len() > 1)
+        {
+            return Err(Error::ForeignScope);
+        }
+        if !self.state.borrow()["audits"].is_array() {
+            return Err(Error::InvalidRecord);
+        }
+        if !manager.connection_matches(self, &self.state.borrow()["connections"], env, prior)? {
+            return Ok(false);
+        }
+        Ok(self.credential_uses(self.deployment, None)?.get(reference) == Some(&1))
     }
 
     /// Background work is derived exclusively from persisted ownership.
@@ -100,6 +162,23 @@ impl Records<'_> {
         command: Command<'_>,
         now: time::OffsetDateTime,
     ) -> Result<Decision<Receipt>> {
+        // A new payment connection must never take over another writer's
+        // credential, including one awaiting removal. Recheck retirement at
+        // acknowledgement time, even after a successful conditional delete.
+        match &command {
+            Command::Connect { reference, .. }
+                if self.retained_credentials(self.deployment)?(reference) =>
+            {
+                return Ok(Err("connection_revision_conflict"));
+            }
+            Command::Complete {
+                prior,
+                outcome: Completion::Retired(reference),
+            } if !self.can_retire_paypal_credential(manager, env, prior, reference)? => {
+                return Ok(Err("connection_revision_conflict"));
+            }
+            _ => {}
+        }
         // Keep the order snapshot readable while the command checks for unsettled purchases.
         let mut changes = {
             let state = self.state.borrow();
@@ -125,7 +204,7 @@ impl Records<'_> {
 mod tests {
     use super::*;
     use time::OffsetDateTime;
-    use ubeeq_commerce::{management::connections::Completion, mapping::Actor};
+    use ubeeq_commerce::mapping::Actor;
     fn db() -> Records<'static> {
         Records {
             deployment: "tenant",
@@ -226,6 +305,202 @@ mod tests {
                 },
             },
         )
+    }
+    fn rotated(tx: &Records<'_>) -> Receipt {
+        let first = change(
+            tx,
+            start(
+                &json!({"clientId":"client12345","label":"Store"}),
+                "tenant/old",
+            ),
+        )
+        .unwrap();
+        finish(tx, &first).unwrap();
+        let next = change(tx, start(&json!({}), "tenant/current")).unwrap();
+        finish(tx, &next).unwrap()
+    }
+    fn retire<'a>(prior: &'a Receipt) -> Command<'a> {
+        Command::Complete {
+            prior,
+            outcome: Completion::Retired("tenant/old"),
+        }
+    }
+    #[test]
+    fn disconnect_requires_a_current_command_with_an_exclusive_grant() {
+        let tx = db();
+        let manager = manager("writer");
+        let configured = rotated(&tx);
+        let pending = change(&tx, Command::Disconnect { id: None }).unwrap();
+        let can = |receipt: &Receipt| {
+            tx.can_disconnect_paypal_credential(&manager, "sandbox", receipt)
+                .unwrap()
+        };
+        assert!(!can(&configured));
+        assert!(can(&pending));
+        let alias = json!({"deploymentId":"tenant","ownerId":"other","environment":"live","credentialReference":"tenant/current","id":"shared"});
+        tx.state.borrow_mut()["records"]["discordSetup"]["shared"] = alias;
+        assert!(!can(&pending));
+        tx.state.borrow_mut()["records"]["discordSetup"] = json!({});
+        let updated = change(&tx, Command::Disconnect { id: None }).unwrap();
+        assert!(!can(&pending));
+        assert!(can(&updated));
+    }
+
+    #[test]
+    fn retirement_requires_an_exact_current_receipt_and_authority() {
+        let tx = db();
+        let prior = rotated(&tx);
+        let can = |owner, env, reference| {
+            tx.can_retire_paypal_credential(&manager(owner), env, &prior, reference)
+        };
+        assert!(can("writer", "sandbox", "tenant/old").unwrap());
+        assert!(!can("writer", "sandbox", "tenant/current").unwrap());
+        assert!(!can("writer", "sandbox", "tenant/absent").unwrap());
+        assert!(matches!(
+            can("other", "sandbox", "tenant/old"),
+            Err(Error::ForeignScope)
+        ));
+        assert!(matches!(
+            can("writer", "live", "tenant/old"),
+            Err(Error::ForeignScope)
+        ));
+        assert!(matches!(
+            can("writer", "sandbox", "different/old"),
+            Err(Error::ForeignScope)
+        ));
+
+        let status = prior.public_status().unwrap();
+        let id = status["id"].as_str().unwrap();
+        tx.state.borrow_mut()["connections"][id]["label"] = json!("Edited without a revision");
+        assert!(!can("writer", "sandbox", "tenant/old").unwrap());
+        let before = tx.state.borrow().clone();
+        assert_eq!(
+            change(&tx, retire(&prior)).err(),
+            Some("connection_revision_conflict")
+        );
+        assert_eq!(*tx.state.borrow(), before);
+    }
+    #[test]
+    fn shared_retirements_cannot_be_confirmed_or_reassigned() {
+        for (field, value) in [
+            ("credentialReference", json!("tenant/old")),
+            ("pendingCredentialReference", json!("tenant/old")),
+            ("retiredCredentialReferences", json!(["tenant/old"])),
+            ("discordSetup", json!("tenant/old")),
+        ] {
+            let tx = db();
+            let prior = rotated(&tx);
+            let can = || {
+                tx.can_retire_paypal_credential(&manager("writer"), "sandbox", &prior, "tenant/old")
+            };
+            assert!(can().unwrap());
+            {
+                let mut data = tx.state.borrow_mut();
+                let mut other = json!({"id":"sibling","deploymentId":"tenant","ownerId":"another","environment":"live","retiredCredentialReferences":[]});
+                if field == "discordSetup" {
+                    other["credentialReference"] = value;
+                    data["records"]["discordSetup"]["sibling"] = other;
+                } else {
+                    other[field] = value;
+                    data["connections"]["sibling"] = other;
+                }
+            }
+            assert!(!can().unwrap(), "{field}");
+            let before = tx.state.borrow().clone();
+            assert_eq!(
+                change(&tx, retire(&prior)).err(),
+                Some("connection_revision_conflict")
+            );
+            assert_eq!(
+                change(&tx, start(&json!({}), "tenant/old")).err(),
+                Some("connection_revision_conflict")
+            );
+            assert_eq!(*tx.state.borrow(), before);
+        }
+    }
+    #[test]
+    fn malformed_aliases_and_duplicate_retirements_stay_pending() {
+        let tx = db();
+        let prior = rotated(&tx);
+        let status = prior.public_status().unwrap();
+        let id = status["id"].as_str().unwrap();
+        tx.state.borrow_mut()["connections"][id]["retiredCredentialReferences"] =
+            json!(["tenant/old", "tenant/old"]);
+        let duplicate = change(&tx, Command::Maintain { id }).unwrap();
+        assert!(
+            !tx.can_retire_paypal_credential(
+                &manager("writer"),
+                "sandbox",
+                &duplicate,
+                "tenant/old"
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            change(&tx, retire(&duplicate)).err(),
+            Some("connection_revision_conflict")
+        );
+        tx.state.borrow_mut()["records"]["discordSetup"] = V::Null;
+        assert!(matches!(
+            tx.can_retire_paypal_credential(
+                &manager("writer"),
+                "sandbox",
+                &duplicate,
+                "tenant/old"
+            ),
+            Err(Error::InvalidRecord)
+        ));
+    }
+    #[test]
+    fn retirement_requires_a_writable_revision_and_audit_log() {
+        for malformed in [V::Null, json!(0), json!(u64::MAX), json!("1")] {
+            let tx = db();
+            let status = rotated(&tx).public_status().unwrap();
+            let id = status["id"].as_str().unwrap();
+            tx.state.borrow_mut()["connections"][id]["revision"] = malformed;
+            let prior = change(&tx, Command::Maintain { id }).unwrap();
+            assert!(matches!(
+                tx.can_retire_paypal_credential(
+                    &manager("writer"),
+                    "sandbox",
+                    &prior,
+                    "tenant/old"
+                ),
+                Err(Error::InvalidRecord)
+            ));
+        }
+        let tx = db();
+        let prior = rotated(&tx);
+        tx.state.borrow_mut()["audits"] = V::Null;
+        assert!(matches!(
+            tx.can_retire_paypal_credential(&manager("writer"), "sandbox", &prior, "tenant/old"),
+            Err(Error::InvalidRecord)
+        ));
+    }
+
+    #[test]
+    fn confirmed_retirement_cannot_be_replayed() {
+        let tx = db();
+        let prior = rotated(&tx);
+        let clean = change(&tx, retire(&prior)).unwrap();
+        assert!(clean.retired().unwrap().is_empty());
+        assert!(
+            !tx.can_retire_paypal_credential(&manager("writer"), "sandbox", &prior, "tenant/old")
+                .unwrap()
+        );
+        assert_eq!(
+            change(&tx, retire(&prior)).err(),
+            Some("connection_revision_conflict")
+        );
+        let data = tx.state.borrow();
+        let audits: Vec<_> = data["audits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["action"] == "paypal.credential_retired")
+            .collect();
+        assert_eq!(audits.len(), 1);
+        assert!(!audits[0].to_string().contains("tenant/old"));
     }
     #[test]
     fn rotation_retry_stale_result_and_retirement() {
