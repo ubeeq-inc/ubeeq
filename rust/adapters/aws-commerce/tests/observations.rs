@@ -1,12 +1,9 @@
 #![cfg(feature = "management")]
-use aws_sdk_dynamodb::{
-    Client,
-    config::{BehaviorVersion, Credentials, Region},
-};
+mod common;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::hmac;
 use serde_json::{Value, json};
-use std::{cell::Cell, env, time::Duration};
+use std::{cell::Cell, time::Duration};
 use time::OffsetDateTime;
 use ubeeq_aws_commerce::{Store, observations::Checks};
 use ubeeq_commerce::{Error, Result, Transaction};
@@ -191,36 +188,8 @@ async fn exercise(store: &Store, case: &Value) -> Result<()> {
 #[tokio::test]
 #[ignore = "run adapters/aws/scripts/verify-commerce-observations.mjs with DynamoDB Local"]
 async fn observation_contract() {
-    let port = env::var("OBS_PORT").unwrap().parse::<u16>().unwrap();
-    let table = env::var("OBS_TABLE").unwrap();
-    assert!(table.starts_with("rust-commerce-observe-"));
-    let client = Client::from_conf(
-        aws_sdk_dynamodb::config::Builder::new()
-            .behavior_version(BehaviorVersion::latest())
-            .credentials_provider(Credentials::new(
-                "DUMMYLOCALTEST",
-                "DUMMYLOCALTEST",
-                None,
-                None,
-                "fixture",
-            ))
-            .region(Region::new("us-east-1"))
-            .endpoint_url(format!("http://127.0.0.1:{port}"))
-            .build(),
-    );
-    let cases: Vec<Value> = serde_json::from_str(&env::var("OBS_CASES").unwrap()).unwrap();
-    assert!(!cases.is_empty());
-    for case in &cases {
-        let store = Store::new(
-            client.clone(),
-            &table,
-            case["deployment"].as_str().unwrap(),
-            &"x".repeat(32),
-            "PK",
-            "SK",
-        )
-        .unwrap();
+    for (store, case) in common::fixtures("observations") {
         eprintln!("observing {}", case["mode"]);
-        exercise(&store, case).await.unwrap();
+        exercise(&store, &case).await.unwrap();
     }
 }

@@ -41,12 +41,8 @@ impl Store {
         Clock: Fn() -> OffsetDateTime,
         Sign: Fn(&[u8]) -> String,
     {
-        if worker.trim().is_empty()
-            || worker.len() > 256
-            || worker.chars().any(char::is_control)
-            || timeout.is_zero()
-            || timeout >= Duration::from_secs(300)
-        {
+        super::validate_worker(worker)?;
+        if timeout.is_zero() || timeout >= Duration::from_secs(300) {
             return Err(Error::InvalidRecord);
         }
         Ok(ObservationWorker {

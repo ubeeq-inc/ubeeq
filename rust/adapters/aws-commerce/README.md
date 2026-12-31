@@ -199,3 +199,35 @@ DynamoDB Local URL such as `http://127.0.0.1:8000` and run
 `node adapters/aws/scripts/verify-commerce-observations.mjs`. The comparison
 uses separate temporary tables and synthetic payment evidence. It also
 checks connection rotation, lease loss, timeouts and invalid evidence.
+
+## Checkout workers
+
+The `management` feature also exposes separate order creation and capture
+operations. Bind a store to one deployment and cell. Only invoke these
+workers for authorized, previously accepted checkout jobs. Both operations
+require a nonempty worker identity, a trusted clock and host eligibility
+checks. Each provider call is bounded to 75 seconds.
+
+- `Store::create_checkout_order` checks the current member, offer,
+  merchant and lease before requesting an approval. Keep the same provider
+  idempotency key on every attempt. The host supplies the transport.
+  Completion binds the original connection and saves a pending order.
+  An approval URL never proves payment. A retry beyond the queue's
+  five-hour window requires review.
+- Call `Store::capture_checkout` on a blocking worker with a live Tokio
+  runtime and an implementation of `orders::CaptureProvider`. The
+  provider reads the original order before capture. Recheck eligibility
+  and the customer and connection before sending. An append-only
+  `capture.request` audit reserves a single send. The provider must
+  return independent settlement evidence. A lost response, conflict or
+  expired lease cannot authorize a second capture. A retry can record
+  observed payment evidence. An unresolved result remains unconfirmed.
+
+Neither API returns a payment receipt to the consumer. Inspect the
+committed checkout and delivery records for the outcome. A consumed turn
+can also represent deferred or failed work.
+
+Run `node adapters/aws/scripts/verify-commerce-order-workers.mjs` with
+the same DynamoDB Local setup. It compares the original service's records
+with the new workers, verifies the additional capture reservation, and
+tests interrupted and competing attempts with a synthetic provider.
