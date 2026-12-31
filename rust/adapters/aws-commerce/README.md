@@ -148,6 +148,34 @@ ownership in a new transaction and fence removal on the observed object.
 Leave uncertain cases in place for review. The adapter does not read or
 remove vault objects.
 
+## Cleaning up expired role setups
+
+With the `management` feature, a trusted worker can call
+`Store::cleanup_discord_setups` once per minute with its deployment's
+`setup::Vault`, a limit of 1 to 100 records and a clock. Selection starts
+at a different position each minute when the backlog exceeds the limit.
+Report only the counts. `remaining` counts due records outside this pass.
+`conflicts` and `retryable` count selected records left for review or retry.
+
+The host must allocate a fresh object for each setup. Never attach a
+previously issued reference to a new record, including while a revoke is
+in flight. A lookup validates ownership, scope and purpose before issuing
+an opaque ticket for the exact generation. Return `Absent` only for a
+validated reference whose object is confirmed missing. Revoke conditionally
+with that ticket. A timeout or lost reply retains the row for another lookup.
+
+The original cleanup can revoke a credential still in use and delete a
+replacement with the same ID. This worker checks other setup and payment
+references before revocation and verifies the entire selected row again
+before removal. A conflicting reference leaves the record for review and
+allows unrelated work to continue. A conflict detected after revocation
+cannot restore a vault object. Review the retained records before reuse.
+
+Run `node adapters/aws/scripts/verify-commerce-setup-cleanup.mjs` with
+the same loopback DynamoDB Local configuration as the access comparison.
+It exercises the original service and the Rust worker against independent
+encrypted tables and a simulated private vault.
+
 ## Displaying published offer options
 
 With the `management` feature, call `Store::published_offer_options`

@@ -9,6 +9,16 @@ impl Records<'_> {
     /// deletion. Restrict the scan to the deployment's immutable keys and
     /// recheck against a fresh transaction before any conditional removal.
     pub fn retained_credentials(&self, deployment: &str) -> Result<impl Fn(&str) -> bool + use<>> {
+        self.retained_except_setup(deployment, None)
+    }
+
+    // Exclude only the exact setup already checked by the cleanup worker.
+    // Active, retired and pending connection credentials always stay protected.
+    pub(crate) fn retained_except_setup(
+        &self,
+        deployment: &str,
+        except: Option<&str>,
+    ) -> Result<impl Fn(&str) -> bool + use<>> {
         if deployment.is_empty() || deployment != self.deployment {
             return Err(Error::ForeignScope);
         }
@@ -43,7 +53,9 @@ impl Records<'_> {
         if let Some(setups) = records.get("discordSetup") {
             for (id, row) in setups.as_object().ok_or(Error::InvalidRecord)? {
                 self.validate(row, id)?;
-                retain(&row["credentialReference"])?;
+                if except != Some(id.as_str()) {
+                    retain(&row["credentialReference"])?;
+                }
             }
         }
         Ok(move |reference: &str| keep.contains(reference))

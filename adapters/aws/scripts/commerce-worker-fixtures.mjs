@@ -89,7 +89,7 @@ export async function snapshot(table, deployment) {
   };
 }
 export async function compare(driver, cases, seed, verify) {
-  assert.ok(["observations", "orders"].includes(driver));
+  assert.ok(["observations", "orders", "setup"].includes(driver));
   const tables = [];
   try {
     for (const prefix of ["rust", "node"]) {

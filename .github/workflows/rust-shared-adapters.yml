@@ -232,6 +232,7 @@ jobs:
           node adapters/aws/scripts/verify-commerce-access.mjs
           node adapters/aws/scripts/verify-commerce-observations.mjs
           node adapters/aws/scripts/verify-commerce-order-workers.mjs
+          node adapters/aws/scripts/verify-commerce-setup-cleanup.mjs
       - name: Compare the actual Node and Rust S3 lifecycle
         run: node adapters/aws/scripts/verify-s3-upload-rust-parity.mjs
         env:
