@@ -5,6 +5,8 @@ pub mod observations;
 mod offer;
 #[cfg(feature = "management")]
 pub mod orders;
+#[cfg(feature = "management")]
+pub mod setup;
 mod state;
 mod storage;
 use aws_sdk_dynamodb::{

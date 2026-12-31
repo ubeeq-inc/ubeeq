@@ -290,6 +290,37 @@ impl Setup {
         }
         Ok(pending)
     }
+    /// Re-read the entire selected row before a cleanup side effect or commit.
+    /// A recycled ID, including one with the same credential reference,
+    /// cannot authorize removal of its replacement. Returns the setup and
+    /// owner IDs only while the original record remains due.
+    pub fn cleanup_identity(
+        &self,
+        tx: &impl Transaction,
+        at: OffsetDateTime,
+    ) -> Result<(&str, &str)> {
+        let id = string(&self.0["id"])?;
+        let owner = string(&self.0["ownerId"])?;
+        if self.0["deploymentId"] != tx.deployment() {
+            return Err(Error::ForeignScope);
+        }
+        if tx.get("discordSetup", id)?.as_ref() != Some(&self.0) {
+            return Err(Error::StaleRevision);
+        }
+        let live = unexpired(&self.0, at)?;
+        if let Some(raw) = self.0.get("consumedAt").filter(|v| !v.is_null()) {
+            let consumed =
+                OffsetDateTime::parse(string(raw)?, &Rfc3339).map_err(|_| Error::InvalidRecord)?;
+            if consumed > at {
+                return Err(Error::StaleRevision);
+            }
+        } else if live {
+            return Err(Error::StaleRevision);
+        }
+        string(&self.0["credentialReference"])?;
+        Ok((id, owner))
+    }
+
     /// Only after the host has removed the vault credential.
     pub fn removed(&self, tx: &impl Erasure, at: OffsetDateTime) -> Result<()> {
         let id = string(&self.0["id"])?;
