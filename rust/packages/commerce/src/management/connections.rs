@@ -59,6 +59,14 @@ impl Receipt {
     pub fn disconnect_pending(&self) -> bool {
         self.0["lastError"] == "disconnect_cleanup_pending"
     }
+    /// Recheck order and subscription state after observing the credential.
+    /// Hosts must separately verify the current receipt and its owner.
+    pub fn disconnect_ready(&self, tx: &impl Transaction) -> Result<bool> {
+        if self.0["deploymentId"] != tx.deployment() {
+            return Err(Error::ForeignScope);
+        }
+        Ok(self.disconnect_pending() && !outstanding(tx, &self.0)?)
+    }
     pub fn retired(&self) -> Result<Vec<String>> {
         array(&self.0["retiredCredentialReferences"])?
             .iter()
@@ -492,6 +500,9 @@ impl Manager<'_> {
                         (row, "paypal.configured", None)
                     }
                     Completion::Disconnected if disconnecting => {
+                        if outstanding(tx, &row)? {
+                            return Ok(Err("unconfirmed_orders_require_reconciliation"));
+                        }
                         retire(&mut row, "credentialReference")?;
                         retire(&mut row, "pendingCredentialReference")?;
                         clear(&mut row, "webhookId");
