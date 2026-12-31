@@ -235,6 +235,36 @@ impl Manager<'_> {
         Ok(Ok(out))
     }
 
+    /// Check the complete persisted connection against the host's receipt.
+    /// This establishes current authority over this connection only. The host
+    /// must also check the requested operation and exclude credential aliases.
+    pub fn connection_matches(
+        &self,
+        tx: &impl Transaction,
+        connections: &V,
+        env: &str,
+        receipt: &Receipt,
+    ) -> Result<bool> {
+        let row = &receipt.0;
+        if self.0.deployment != tx.deployment()
+            || !self.owns(row)
+            || !matches!(env, "live" | "sandbox")
+            || row["environment"] != env
+        {
+            return Err(Error::ForeignScope);
+        }
+        let id = string(&row["id"])?;
+        // The next change must still be acknowledgeable under this revision.
+        if !row["revision"]
+            .as_u64()
+            .is_some_and(|v| v > 0 && v < u64::MAX)
+        {
+            return Err(Error::InvalidRecord);
+        }
+        let rows = connections.as_object().ok_or(Error::InvalidRecord)?;
+        Ok(rows.get(id) == Some(row))
+    }
+
     /// Apply to a private snapshot. Commit only successful decisions.
     pub fn change_connection(
         &self,

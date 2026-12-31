@@ -148,6 +148,43 @@ ownership in a new transaction and fence removal on the observed object.
 Leave uncertain cases in place for review. The adapter does not read or
 remove vault objects.
 
+## Retiring payment credentials
+
+Keep the connection lease and use an authorized manager for the owner,
+deployment and provider environment. Allocate a fresh, immutable object
+for each new credential. Before using a credential to remove a webhook,
+call `Records::can_disconnect_paypal_credential` with the current removal
+command. The managed adapter rejects a connection that
+tries to reuse a retained reference with `connection_revision_conflict`.
+No caller should supply a vault path.
+
+For each reference in the receipt, observe the private payment object
+and verify its identity. In a fresh, fenced transaction call
+`Records::can_retire_paypal_credential` immediately before conditional
+removal. It compares the complete receipt with the current connection
+and counts every binding in the deployment. Duplicate markers, other
+connections, unrelated owners and role setups all prevent revocation.
+The core helper `Manager::connection_matches` checks only the manager
+and receipt. It cannot establish exclusive ownership alone.
+
+Use a conditional remove against the observed object. A replacement,
+an unreadable object or an ambiguous delete leaves retirement pending.
+Only after confirmed removal or authoritative absence submit
+`Completion::Retired` through `Records::change_paypal` with the same
+receipt under the lease. This rechecks ownership, appends a single audit
+and returns the receipt needed for the next reference. A conflicting
+acknowledgement keeps the previous record intact. The current-object
+check cannot establish physical erasure of historical versions. The
+vault and database do not share a transaction. Never reassign keys,
+even after removal.
+
+Run `node adapters/aws/scripts/verify-commerce-retirement.mjs` after
+building with DynamoDB Local on loopback. The original cleanup can
+revoke a credential referenced by another owner, pending connection or
+role setup. The Rust comparison leaves those references and duplicate
+claims pending, continues independent retirements, and checks replay
+and audit history on both encrypted stores.
+
 ## Cleaning up expired role setups
 
 With the `management` feature, a trusted worker can call
