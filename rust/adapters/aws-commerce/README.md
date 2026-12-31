@@ -157,6 +157,20 @@ at a different position each minute when the backlog exceeds the limit.
 Report only the counts. `remaining` counts due records outside this pass.
 `conflicts` and `retryable` count selected records left for review or retry.
 
+After a successful guild configuration, call
+`Store::cleanup_consumed_discord_setup` with the pending setup that was
+passed to `Session::configure`. The request can only revoke that setup.
+`Setup::confirmed_consumption` requires the exact original fields and a
+new consumption timestamp within the setup window and no later than the
+current time. A missing row returns success without contacting storage.
+A failed cleanup leaves the committed guild and its audit intact. Do
+not retry the configuration. Let the scheduled worker retry cleanup.
+
+`Setup::removed` now rejects a replacement even if its reference matches.
+Callers can use the selected due row or the original pending row after
+the exact consumption transition. Previously a matching reference and
+an expired or consumed replacement were sufficient for removal.
+
 The host must allocate a fresh object for each setup. Never attach a
 previously issued reference to a new record, including while a revoke is
 in flight. A lookup validates ownership, scope and purpose before issuing
@@ -174,7 +188,9 @@ cannot restore a vault object. Review the retained records before reuse.
 Run `node adapters/aws/scripts/verify-commerce-setup-cleanup.mjs` with
 the same loopback DynamoDB Local configuration as the access comparison.
 It exercises the original service and the Rust worker against independent
-encrypted tables and a simulated private vault.
+encrypted tables and a simulated private vault. It also verifies cleanup
+after authenticated guild configuration, including retries, an unrelated
+expired setup, pending payments and replacements during lookup.
 
 ## Displaying published offer options
 

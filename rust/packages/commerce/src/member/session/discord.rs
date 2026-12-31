@@ -290,6 +290,38 @@ impl Setup {
         }
         Ok(pending)
     }
+    /// Match the exact pending setup returned by `Session::setup` to the
+    /// single transition made by `Session::configure`. A missing row means
+    /// another pass finished cleanup. It never authorizes a vault lookup.
+    pub fn confirmed_consumption(
+        &self,
+        tx: &impl Transaction,
+        at: OffsetDateTime,
+    ) -> Result<Option<Self>> {
+        if self.0["deploymentId"] != tx.deployment() {
+            return Err(Error::ForeignScope);
+        }
+        if !self.0["consumedAt"].is_null() {
+            return Err(Error::StaleRevision);
+        }
+        let Some(row) = tx.get("discordSetup", string(&self.0["id"])?)? else {
+            return Ok(None);
+        };
+        let mut expected = self.0.clone();
+        expected["consumedAt"] = row["consumedAt"].clone();
+        if row["consumedAt"].is_null() || row != expected {
+            return Err(Error::StaleRevision);
+        }
+        let timestamp = |field: &str| {
+            OffsetDateTime::parse(string(&row[field])?, &Rfc3339).map_err(|_| Error::InvalidRecord)
+        };
+        let consumed = timestamp("consumedAt")?;
+        if consumed > at || consumed < timestamp("createdAt")? || !unexpired(&row, consumed)? {
+            return Err(Error::StaleRevision);
+        }
+        Ok(Some(Self(row)))
+    }
+
     /// Re-read the entire selected row before a cleanup side effect or commit.
     /// A recycled ID, including one with the same credential reference,
     /// cannot authorize removal of its replacement. Returns the setup and
@@ -325,10 +357,9 @@ impl Setup {
     pub fn removed(&self, tx: &impl Erasure, at: OffsetDateTime) -> Result<()> {
         let id = string(&self.0["id"])?;
         if let Some(row) = tx.get("discordSetup", id)? {
-            if row["credentialReference"] != self.reference()
-                || row["deploymentId"] != tx.deployment()
-                || (row["consumedAt"].is_null() && unexpired(&row, at)?)
-            {
+            if row == self.0 {
+                self.cleanup_identity(tx, at)?;
+            } else if self.confirmed_consumption(tx, at)?.is_none() {
                 return Err(Error::StaleRevision);
             }
             tx.remove_ephemeral(Ephemeral::DiscordSetup, id)?;
