@@ -42,7 +42,17 @@ const guarded = [
   test("share-after", conflict, once),
   test("rotate", [0, 0, 1, 1], [...once, "lookup", "second"], [1, 0, 0, 1]),
 ];
-const cases = [...matched, ...guarded];
+const completed = [
+  test("direct", undefined, once),
+  test("direct-pending"),
+  test("direct-wrong-vault"),
+  test("direct-replaced"),
+  test("direct-shared"),
+  test("direct-pending-payment"),
+  test("direct-change-before", undefined, ["lookup"]),
+  test("direct-lost-reply", undefined, [...once, "lookup"]),
+];
+const cases = [...matched, ...guarded, ...completed];
 const then = "2024-01-31T11:00:00.000Z";
 const later = "2024-02-01T00:00:00.000Z";
 const all = (store) => store.transaction((tx) => tx.list("discordSetup"));
@@ -64,6 +74,16 @@ async function seed(table, { deployment, mode }) {
     expiresAt: then,
     credentialReference: deployment + "/a",
   };
+  if (mode.startsWith("direct")) {
+    const service = new CommerceService({
+      store,
+      tokenKey: key,
+      publicBaseUrl: "https://example.test",
+      now: () => new Date(at),
+    });
+    a.customerId = (await service.customerProfile("actor")).id;
+    a.expiresAt = later;
+  }
   if (mode === "current" || mode === "consumed") a.expiresAt = later;
   if (mode === "boundary") a.expiresAt = at;
   if (mode === "consumed") a.consumedAt = then;
@@ -81,7 +101,7 @@ async function seed(table, { deployment, mode }) {
         mode === "active-payment"
           ? a.credentialReference
           : deployment + "/payment",
-      ...(mode === "pending-payment"
+      ...(mode.endsWith("pending-payment")
         ? { pendingCredentialReference: a.credentialReference }
         : {}),
       retiredCredentialReferences:
@@ -93,12 +113,20 @@ async function seed(table, { deployment, mode }) {
   }
   await store.transaction((tx) => {
     if (mode !== "empty") tx.insert("discordSetup", a);
-    if (["shared", "both-expired", "unrelated"].includes(mode))
+    if (["shared", "both-expired", "unrelated", "direct-shared"].includes(mode))
       tx.insert("discordSetup", {
         ...a,
         id: "shared",
         ownerId: "other",
         expiresAt: mode === "both-expired" ? then : later,
+      });
+    if (mode.startsWith("direct"))
+      tx.insert("discordSetup", {
+        ...a,
+        id: "unrelated",
+        ownerId: "other",
+        expiresAt: then,
+        credentialReference: deployment + "/b",
       });
     if (["rotate", "unrelated"].includes(mode))
       tx.insert("discordSetup", {
@@ -155,6 +183,16 @@ await compare("setup", cases, seed, async (rust, oracle, test, index) => {
       mode === "shared" ? ["shared"] : [],
     );
   }
+  if (mode.startsWith("direct")) {
+    const selected = expected.find((s) => s.id === "a");
+    if (["direct", "direct-lost-reply"].includes(mode))
+      expected.splice(expected.indexOf(selected), 1);
+    else if (mode !== "direct-pending") {
+      selected.consumedAt = at;
+      if (["direct-replaced", "direct-change-before"].includes(mode))
+        selected.subjectId = "replacement";
+    }
+  }
   if (["consumed", "lost-reply"].includes(mode)) expected.length = 0;
   if (["unrelated", "rotate"].includes(mode)) expected.splice(1, 1);
   if (["change-before", "change-after"].includes(mode))
@@ -183,5 +221,7 @@ console.log(
   matched.length,
   "original comparisons and",
   guarded.length,
-  "safety cases",
+  "safety cases and",
+  completed.length,
+  "guild configuration cases",
 );

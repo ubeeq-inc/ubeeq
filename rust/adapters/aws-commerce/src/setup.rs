@@ -75,6 +75,28 @@ impl Store {
         .await
     }
 
+    /// After the guild configuration transaction commits, clean up just
+    /// the authenticated setup supplied to that transaction. Never sweep
+    /// other records as part of a user request. A failed cleanup leaves
+    /// the committed configuration intact for the scheduler to reconcile.
+    pub async fn cleanup_consumed_discord_setup<V: Vault>(
+        &self,
+        vault: &V,
+        pending: &Setup,
+        clock: impl Fn() -> OffsetDateTime + Sync,
+    ) -> Result<()> {
+        if vault.deployment() != self.deployment {
+            return Err(Error::ForeignScope);
+        }
+        if let Some(done) = self
+            .transaction(|tx| pending.confirmed_consumption(tx, clock()))
+            .await?
+        {
+            self.clean_one(vault, &done, &clock).await?;
+        }
+        Ok(())
+    }
+
     /// Inspect up to `limit` setups, rotating the starting point once per
     /// minute so a broken reference cannot indefinitely starve later work.
     /// The caller decides when to retry and how to surface aggregate counts.
@@ -167,6 +189,46 @@ mod tests {
             let setup = Setup::cleanup(&tx, now).unwrap().pop().unwrap();
             assert_eq!(owner(&tx, &setup, now), expected);
         }
+    }
+
+    #[test]
+    fn only_an_exact_transition_within_the_setup_window_can_be_confirmed() {
+        let tx = db();
+        let at = OffsetDateTime::UNIX_EPOCH;
+        tx.state.borrow_mut()["records"]["discordSetup"]["a"]["createdAt"] =
+            json!("1969-12-31T23:50:00Z");
+        let pending = Setup::cleanup(&tx, at).unwrap().pop().unwrap();
+        assert!(matches!(
+            pending.confirmed_consumption(&tx, at),
+            Err(Error::StaleRevision)
+        ));
+        for stamp in ["bad", "1969-12-31T23:49:59Z", "1970-01-01T00:00:00Z"] {
+            tx.state.borrow_mut()["records"]["discordSetup"]["a"]["consumedAt"] = json!(stamp);
+            assert!(pending.confirmed_consumption(&tx, at).is_err());
+            assert!(pending.removed(&tx, at).is_err());
+        }
+        tx.state.borrow_mut()["records"]["discordSetup"]["a"]["consumedAt"] =
+            json!("1969-12-31T23:50:00Z");
+        assert!(
+            pending
+                .confirmed_consumption(&tx, at - Duration::minutes(11))
+                .is_err()
+        );
+        let done = pending.confirmed_consumption(&tx, at).unwrap().unwrap();
+        assert_eq!(owner(&tx, &done, at), Ok("author"));
+        assert!(matches!(
+            done.confirmed_consumption(&tx, at),
+            Err(Error::StaleRevision)
+        ));
+        tx.state.borrow_mut()["records"]["discordSetup"]["a"]["customerId"] = json!("different");
+        assert!(matches!(
+            pending.confirmed_consumption(&tx, at),
+            Err(Error::StaleRevision)
+        ));
+        assert_eq!(done.removed(&tx, at), Err(Error::StaleRevision));
+        assert_eq!(pending.removed(&tx, at), Err(Error::StaleRevision));
+        tx.state.borrow_mut()["records"]["discordSetup"] = json!({});
+        assert!(pending.confirmed_consumption(&tx, at).unwrap().is_none());
     }
 
     #[test]
