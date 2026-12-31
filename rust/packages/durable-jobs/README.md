@@ -72,3 +72,37 @@ identity, job ID, payload, trace and retry budget remain compatible.
 Run `cargo test --locked --manifest-path rust/packages/durable-jobs/Cargo.toml`
 for the planner and queue contract checks. The AWS jobs adapter has a
 separate local dispatch test for the underlying queue.
+
+## Expired private uploads with storage reservations
+
+The `upload::recovery` planner uses the same trusted scope and original
+record formats. Use a canonical UTC timestamp and verify the current
+Creator and home routing at every commit. A malformed record, a failed
+read or an ambiguous storage result requires reconciliation.
+
+1. Persist the update from `begin` under an exact condition on the original
+   upload before contacting storage. Resume a saved closing row with
+   `Closing::read`. An unexpired reservation stays open.
+2. If the upload has no provider, `seal(None, at)` derives the original
+   never-issued proof. Otherwise check that the saved capability refers to
+   the exact private object in the configured storage account. Ask that
+   adapter for a terminal observation. A missing object alone cannot
+   establish that a late write is impossible.
+3. For a verified seal, commit the upload and closure intent atomically.
+   Validate the linked records with `pending_closure`, send the original
+   request to the idempotent quota authority and conditionally mark the
+   intent closed. A lost response must replay the same request.
+4. For a completed object, pass the original observation and current Work
+   to `recover`. Save completion facts if requested and read back the
+   closing row. Commit all records returned by the next call in one
+   transaction. Guard the upload, owner and Work, including absence.
+   Require the new records to be absent. On a conflict re-read the records.
+5. Deliver the usage intent with the physical write time and original
+   reservation key. A missing or deleted Work or a conflicting completion
+   keeps the bytes private and accounted for without creating a processing
+   job. Only a completed upload with its pending asset can proceed to the
+   processing handoff above.
+
+The planner cannot confer authority, verify a provider response or
+perform a write. Host adapters must test these steps under contention
+and after lost acknowledgments before enabling recovery.
