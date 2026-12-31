@@ -44,3 +44,31 @@ attempt across retries. Busy, unknown and verifying attempts wait 30 seconds
 for reconciliation. Execution failures use the queue's retry budget, with
 a 30-second delay for deployment and one second for builds. Completion of a
 queue item alone provides no evidence that a website is serving.
+
+## Completed upload recovery
+
+Use `upload::Pending::inspect` on a completed, pending `runtime-upload`
+record and its original private asset. Supply the trusted instance, cell
+and region. The planner checks the original request digest, object path,
+version, checksum, size, type, ownership and optional reservation. It
+does not establish current Work access, reserve quota or contact storage.
+
+Read the exact queue record at `Pending::job_id()`. Call `plan` with that
+record or confirmed absence and the host's current UTC timestamp in
+millisecond ISO format. Preserve a matching job in any queue state, including
+leased and terminal jobs. A fresh job requires a pending asset. If the asset
+has changed versions, reconcile the previous upload before scheduling any
+replacement. A mismatched job, an inconsistent claim or an uncertain read
+must never be treated as absence.
+
+Commit the next upload record and any new job in one transaction. Check
+the original upload revision and value, asset, current authority and
+either the exact observed job or its absence in that transaction. Keep
+all prior usage and storage evidence. Send `Handoff::notification()` only
+after commit. On a lost acknowledgment re-read the upload and durable job.
+A lost wakeup is recoverable through normal polling. The original record
+identity, job ID, payload, trace and retry budget remain compatible.
+
+Run `cargo test --locked --manifest-path rust/packages/durable-jobs/Cargo.toml`
+for the planner and queue contract checks. The AWS jobs adapter has a
+separate local dispatch test for the underlying queue.

@@ -1,5 +1,8 @@
 //! Original durable job records and queue transitions. Notifications are only
 //! wakeups; the persisted record and its current lease own every operation.
+pub mod upload;
+#[cfg(test)]
+mod upload_tests;
 pub mod worker;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -79,6 +82,50 @@ impl<S> ObservedLease<'_, S> {
         std::ptr::eq(self.store, store).then_some(&self.record)
     }
 }
+fn sha256_hex(input: &[u8]) -> String {
+    Sha256::digest(input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn job_id(input: &Value) -> Result<String> {
+    let cell = text(input, "cellId")?;
+    let key = text(input, "idempotencyKey")?;
+    let hash = sha256_hex(format!("{cell}:{key}").as_bytes());
+    Ok(format!("job-{}", &hash[..32]))
+}
+
+fn queued(input: &Value, id: &str, available: Value, at: String) -> Result<Value> {
+    let mut value = json!({"id":id});
+    value.as_object_mut().unwrap().extend(
+        input
+            .as_object()
+            .ok_or_else(|| Error::external("A durable job input is required."))?
+            .clone(),
+    );
+    value["requestCorrelationId"] = input
+        .get("correlationId")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or(Value::Null);
+    for (k, v) in [
+        ("state", json!("queued")),
+        ("attempt", json!(0)),
+        ("availableAt", available),
+        ("revision", json!(1)),
+        ("createdAt", json!(at)),
+        ("updatedAt", json!(at)),
+    ] {
+        value[k] = v;
+    }
+    Ok(value)
+}
+
+fn wakeup(job: &Value) -> Value {
+    json!({"id":job["id"],"type":job["type"],"cellId":job["cellId"]})
+}
+
 pub struct Queue<S, N, C, T> {
     store: S,
     notifications: N,
@@ -101,19 +148,10 @@ impl<S: Store, N: Notifications, C: Fn() -> String, T: Fn() -> String> Queue<S, 
         &self.store
     }
     async fn notify(&self, job: &Value) -> Result<()> {
-        self.notifications
-            .available(json!({"id":job["id"],"type":job["type"],"cellId":job["cellId"]}))
-            .await
+        self.notifications.available(wakeup(job)).await
     }
     pub async fn enqueue(&self, input: &Value) -> Result<Value> {
-        let cell = text(input, "cellId")?;
-        let key = text(input, "idempotencyKey")?;
-        let digest = Sha256::digest(format!("{cell}:{key}").as_bytes());
-        let hash = digest
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
-        let id = format!("job-{}", &hash[..32]);
+        let id = job_id(input)?;
         if let Some(existing) = self.store.read(&id).await? {
             return Ok(public_job(existing));
         }
@@ -123,28 +161,7 @@ impl<S: Store, N: Notifications, C: Fn() -> String, T: Fn() -> String> Queue<S, 
             .cloned()
             .unwrap_or_else(|| json!((self.clock)()));
         let at = (self.clock)();
-        let mut value = json!({"id":id});
-        value.as_object_mut().unwrap().extend(
-            input
-                .as_object()
-                .ok_or_else(|| Error::external("A durable job input is required."))?
-                .clone(),
-        );
-        value["requestCorrelationId"] = input
-            .get("correlationId")
-            .filter(|v| !v.is_null())
-            .cloned()
-            .unwrap_or(Value::Null);
-        for (k, v) in [
-            ("state", json!("queued")),
-            ("attempt", json!(0)),
-            ("availableAt", available),
-            ("revision", json!(1)),
-            ("createdAt", json!(at)),
-            ("updatedAt", json!(at)),
-        ] {
-            value[k] = v;
-        }
+        let value = queued(input, &id, available, at)?;
         if let Err(error) = self.store.create(value.clone()).await {
             if matches!(
                 error.name.as_str(),
