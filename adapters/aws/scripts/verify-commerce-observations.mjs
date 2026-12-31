@@ -1,32 +1,14 @@
-// Compare the original queue with independent Rust observations in fresh
-// encrypted tables. Only the loopback DynamoDB Local endpoint is accepted.
+// Compare the original queue with independent Rust observations.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { createHash, createHmac, randomUUID } from "node:crypto";
-import { promisify } from "node:util";
-import {
-  CreateTableCommand,
-  DeleteTableCommand,
-  DynamoDBClient,
-} from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { CommerceService } from "../../../packages/commerce/dist/index.js";
-import { DynamoCommerceStore } from "../dist/commerce.js";
-
-const url = new URL(process.env.TEST_DYNAMODB_ENDPOINT);
-assert.equal(url.origin, "http://127.0.0.1:" + url.port);
-const client = new DynamoDBClient({
-  endpoint: url.origin,
-  region: "us-east-1",
-  credentials: {
-    accessKeyId: "DUMMYLOCALTEST",
-    secretAccessKey: "DUMMYLOCALTEST",
-  },
-});
-const document = DynamoDBDocumentClient.from(client);
-const at = "2024-01-31T12:34:56.789Z";
-const key = "x".repeat(32);
-const hash = (text) => createHash("sha256").update(text).digest("hex");
+import {
+  compare,
+  open,
+  at,
+  key,
+  hash,
+  snapshot,
+} from "./commerce-worker-fixtures.mjs";
 const capture = "PAYMENT.CAPTURE.COMPLETED";
 const comparisons = [
   ["capture", capture],
@@ -74,12 +56,6 @@ const cases = [...comparisons, ...guards].map(([mode, event, status]) => ({
     orderId: "O-CAP",
   },
 }));
-function open(table, deployment) {
-  return new DynamoCommerceStore(deployment, document, table, key, {
-    partition: "PK",
-    sort: "SK",
-  });
-}
 async function seed(table, { mode, event, evidence, deployment, status }) {
   const store = open(table, deployment);
   const scope = {
@@ -233,59 +209,6 @@ async function seed(table, { mode, event, evidence, deployment, status }) {
   }
   return service;
 }
-const uuid = /^[0-9a-f-]{36}$/;
-async function snapshot(table, deployment) {
-  const store = open(table, deployment);
-  const rows = await store.transaction((tx) =>
-    Object.fromEntries(
-      [
-        "event",
-        "job",
-        "payment",
-        "purchase",
-        "entitlement",
-        "refund",
-        "claim",
-        "checkout",
-        "audit",
-        "offer",
-        "externalMapping",
-      ].map((kind) => [kind, tx.list(kind)]),
-    ),
-  );
-  for (const claim of rows.claim) {
-    assert.match(claim.id, uuid);
-    const token = createHmac("sha256", key)
-      .update(JSON.stringify([deployment, "claim", claim.id]))
-      .digest("base64url");
-    assert.equal(claim.tokenHash, hash(token));
-    const mail = rows.job.filter(
-      (j) => j.kind === "claim_email" && j.referenceId === claim.id,
-    );
-    assert.equal(mail.length, 1);
-    assert.match(mail[0].id, uuid);
-    mail[0].id = "mail-" + claim.purchaseId;
-    claim.id = mail[0].referenceId = "claim-" + claim.purchaseId;
-    claim.tokenHash = "verified";
-  }
-  for (const job of rows.job) {
-    if (job.leaseId && job.leaseId !== "replacement") {
-      assert.match(job.leaseId, /^(fixture|replacement):[0-9a-f-]{36}$/);
-      job.leaseId = job.leaseId.split(":")[0];
-    }
-  }
-  for (const audit of rows.audit) {
-    assert.match(audit.id, uuid);
-    audit.id = "generated-" + audit.action;
-  }
-  for (const list of Object.values(rows))
-    list.sort((a, b) => a.id.localeCompare(b.id));
-  return {
-    ...rows,
-    app: await store.get(deployment, "app"),
-    history: await store.connectionAudits("writer"),
-  };
-}
 function checkGuard({ mode, event }, rows) {
   const job = rows.job.find((j) => j.kind === (event ? "event" : "reconcile"));
   assert.ok(job, mode);
@@ -333,56 +256,11 @@ function checkGuard({ mode, event }, rows) {
   }
   if (mode === "edited") assert.equal(rows.checkout[0].state, "failed");
 }
-const tables = [];
-try {
-  for (const prefix of ["rust", "node"]) {
-    const table = prefix + "-commerce-observe-" + randomUUID();
-    await client.send(
-      new CreateTableCommand({
-        TableName: table,
-        BillingMode: "PAY_PER_REQUEST",
-        AttributeDefinitions: ["PK", "SK"].map((AttributeName) => ({
-          AttributeName,
-          AttributeType: "S",
-        })),
-        KeySchema: [
-          { AttributeName: "PK", KeyType: "HASH" },
-          { AttributeName: "SK", KeyType: "RANGE" },
-        ],
-      }),
-    );
-    tables.push(table);
-  }
-  const [rust, oracle] = tables;
-  for (const test of cases) await seed(rust, test);
-  const result = await promisify(execFile)(
-    "cargo",
-    [
-      "test",
-      "--locked",
-      "--offline",
-      "--manifest-path",
-      "rust/adapters/aws-commerce/Cargo.toml",
-      "--features",
-      "management",
-      "--test",
-      "observations",
-      "--",
-      "--ignored",
-      "--nocapture",
-    ],
-    {
-      env: {
-        ...process.env,
-        OBS_PORT: url.port,
-        OBS_TABLE: rust,
-        OBS_CASES: JSON.stringify(cases),
-      },
-      timeout: 600000,
-    },
-  );
-  assert.match(result.stdout, /1 passed; 0 failed/);
-  for (const [index, test] of cases.entries()) {
+await compare(
+  "observations",
+  cases,
+  seed,
+  async (rust, oracle, test, index) => {
     const saved = await snapshot(rust, test.deployment);
     if (index < comparisons.length) {
       const service = await seed(oracle, test);
@@ -397,15 +275,5 @@ try {
       checkGuard(test, saved);
       console.log("Guarded", test.mode);
     }
-  }
-} finally {
-  try {
-    await Promise.all(
-      tables.map((TableName) =>
-        client.send(new DeleteTableCommand({ TableName })),
-      ),
-    );
-  } finally {
-    client.destroy();
-  }
-}
+  },
+);

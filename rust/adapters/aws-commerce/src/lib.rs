@@ -3,6 +3,8 @@
 pub mod observations;
 #[cfg(feature = "management")]
 mod offer;
+#[cfg(feature = "management")]
+pub mod orders;
 mod state;
 mod storage;
 use aws_sdk_dynamodb::{
@@ -21,6 +23,14 @@ use ubeeq_commerce::{
 };
 use uuid::Uuid;
 type Item = HashMap<String, A>;
+
+#[cfg(feature = "management")]
+fn validate_worker(worker: &str) -> Result<()> {
+    if worker.trim().is_empty() || worker.len() > 256 || worker.chars().any(char::is_control) {
+        return Err(Error::InvalidRecord);
+    }
+    Ok(())
+}
 const PART: usize = 180000;
 fn checksum(s: &str) -> String {
     digest::digest(&digest::SHA256, s.as_bytes())
