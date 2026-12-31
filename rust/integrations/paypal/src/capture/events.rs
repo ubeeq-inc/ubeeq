@@ -283,6 +283,40 @@ pub enum Lookup<'a> {
         plan: Option<&'a str>,
     },
 }
+impl<'a> Lookup<'a> {
+    /// Choose a provider read from a previously authorized Commerce payment.
+    /// A subscription sale references the checkout, while an independent
+    /// capture always uses its own payment identity.
+    pub fn payment(source: &'a Value) -> Result<Self> {
+        let order = id(&source["providerOrderId"])?;
+        if order.starts_with("I-") && source["checkoutId"].is_string() {
+            text(&source["checkoutId"])?;
+            Ok(Self::Subscription {
+                subscription: order,
+                reference: None,
+                plan: None,
+            })
+        } else {
+            Ok(Self::Capture(id(&source["providerPaymentId"])?))
+        }
+    }
+
+    /// A pending subscription must match both the reference and the saved
+    /// plan. A one-time checkout is observed through its order instead.
+    pub fn checkout(source: &'a Value) -> Result<Self> {
+        let order = id(&source["providerOrderId"])?;
+        if source["billing"].is_null() {
+            Ok(Self::Order(order))
+        } else {
+            Ok(Self::Subscription {
+                subscription: order,
+                reference: Some(text(&source["reference"])?),
+                plan: Some(id(&source["providerPlanId"])?),
+            })
+        }
+    }
+}
+
 pub async fn recheck(
     environment: &str,
     client_id: &str,
@@ -359,6 +393,47 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stored_sources_choose_distinct_read_targets() {
+        let mut row =
+            json!({"providerOrderId":"order","providerPaymentId":"capture","checkoutId":"local"});
+        assert!(matches!(Lookup::checkout(&row), Ok(Lookup::Order("order"))));
+        assert!(matches!(
+            Lookup::payment(&row),
+            Ok(Lookup::Capture("capture"))
+        ));
+        row["providerOrderId"] = json!("I-order");
+        assert!(matches!(
+            Lookup::payment(&row),
+            Ok(Lookup::Subscription {
+                subscription: "I-order",
+                reference: None,
+                plan: None
+            })
+        ));
+        row["checkoutId"] = Value::Null;
+        assert!(matches!(
+            Lookup::payment(&row),
+            Ok(Lookup::Capture("capture"))
+        ));
+        row["billing"] = json!({});
+        assert!(Lookup::checkout(&row).is_err());
+        row["reference"] = json!("ref");
+        assert!(Lookup::checkout(&row).is_err());
+        row["providerPlanId"] = json!("P-plan");
+        assert!(matches!(
+            Lookup::checkout(&row),
+            Ok(Lookup::Subscription {
+                subscription: "I-order",
+                reference: Some("ref"),
+                plan: Some("P-plan")
+            })
+        ));
+        row["providerOrderId"] = json!("other/path");
+        assert!(Lookup::checkout(&row).is_err());
+        assert!(Lookup::payment(&row).is_err());
+    }
+
     #[tokio::test]
     async fn provider_requests_and_evidence_match_node() {
         let process = std::process::Command::new("node")

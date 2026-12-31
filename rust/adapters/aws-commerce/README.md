@@ -170,3 +170,32 @@ when a previous list displays identical prices. The local comparison
 covers a backlog alert, a repeated scheduler pass and a read of the
 next eligible delivery. A write in another deployment on the same table
 leaves this deployment's condition intact.
+
+## Payment observations
+
+With the `management` feature, call `Store::observations` with the worker
+identity, a positive timeout below five minutes, the host clock and its
+claim signer. Use the same deployment and key as member recovery.
+Each call to `event` or `reconcile` leases at most one due delivery.
+Use `Checks::AlreadyScheduled` after queue maintenance or
+`Checks::Schedule` for a bounded standalone reconciliation pass.
+
+The host supplies a read-only provider callback. Resolve the credential
+from the supplied connection and restrict the read to the supplied verified
+resource or stored checkout or payment. The payment integration exposes
+`Lookup::checkout` and `Lookup::payment` for those stored records. Return
+independent evidence and the provider status where applicable. Approval can
+enqueue a separate capture job. No observation is permission to charge, send
+a message or perform a provider write.
+
+Completion checks the connection, source record and unexpired lease in the
+transaction that records the outcome. A failed read can schedule a retry
+only while that delivery is still owned. Start the next pass from the store
+after an error, including after a lost response. Never replay an effect
+from a stale in-memory copy.
+
+After building the workspace, set `TEST_DYNAMODB_ENDPOINT` to a loopback
+DynamoDB Local URL such as `http://127.0.0.1:8000` and run
+`node adapters/aws/scripts/verify-commerce-observations.mjs`. The comparison
+uses separate temporary tables and synthetic payment evidence. It also
+checks connection rotation, lease loss, timeouts and invalid evidence.
