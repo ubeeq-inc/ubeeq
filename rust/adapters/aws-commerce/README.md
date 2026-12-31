@@ -148,6 +148,53 @@ ownership in a new transaction and fence removal on the observed object.
 Leave uncertain cases in place for review. The adapter does not read or
 remove vault objects.
 
+## Scheduling merchant maintenance
+
+With the `management` feature, a trusted scheduler may call
+`Store::maintain_paypal` on its deployment's shared store with a host
+`merchant::Vault` and a trusted UTC clock. The worker chooses one due
+connection from persisted records. Each minute rotates the selection.
+A pass inspects up to 20 retired references. Subsequent passes rotate
+within longer lists. The `paypal-maintenance` audit actor has no HTTP
+authority. An unbound host continues to own this work.
+
+The worker uses the same owner and environment lease as interactive
+connection changes. It checks unsettled orders and active subscriptions
+again after reading the credential and when confirming a disconnect.
+The host must check the lease immediately before a provider change,
+discover existing registrations by exact callback and reconcile after
+an uncertain result. Never send credentials to a callback. Configure
+provider endpoints and a vault for one deployment at startup.
+
+Use `merchant::Binding::from_ciphertext` and `Binding::verify` in the
+creation transaction before the first immutable write. For an existing
+key without a receipt the scheduler binds the first authenticated
+observation. Only use that transition for keys whose history guarantees
+they were never reassigned. A replacement predating the first observation
+cannot be detected from a previously unbound reference.
+
+The encrypted store gains an append-only `paymentCredentialObject`
+record with schema version 1. Its ID is the unpadded base64url SHA-256
+of the UTF-8 physical key. The object fingerprint uses the same encoding
+over the bucket name, one zero byte and the exact encrypted payload.
+The record binds deployment, owner, environment and connection. Preserve
+these records across retries and after removal. Readable connections
+and public response formats do not change.
+
+Vault reads must authenticate the expected credential type. A confirmed
+miss at the exact immutable key can settle a retirement. It cannot prove
+a webhook is gone. A conditional failure, identity conflict or lost reply
+keeps work pending and permits independent retirements to proceed. Report
+only aggregate counts. Repository and lease failures abort the pass.
+The lease cannot make external storage and repository changes atomic.
+Do not infer historical object erasure or provider delivery from an audit.
+
+Run `node adapters/aws/scripts/verify-commerce-retirement.mjs` against
+DynamoDB Local. The test compares original and Rust records and audits,
+checks the object encoding independently, and exercises competing leases,
+migration, new subscriptions, conditional conflicts, shared references,
+bounded pages and lost replies with synthetic services.
+
 ## Retiring payment credentials
 
 Keep the connection lease and use an authorized manager for the owner,

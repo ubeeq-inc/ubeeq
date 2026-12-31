@@ -97,8 +97,10 @@ impl Records<'_> {
         let Some(reference) = prior.credential() else {
             return Ok(false);
         };
-        Ok(prior.disconnect_pending()
-            && self.exclusive_payment_credential(manager, env, prior, reference)?)
+        Ok(
+            self.exclusive_payment_credential(manager, env, prior, reference)?
+                && prior.disconnect_ready(self)?,
+        )
     }
 
     fn exclusive_payment_credential(
@@ -168,6 +170,14 @@ impl Records<'_> {
         match &command {
             Command::Connect { reference, .. }
                 if self.retained_credentials(self.deployment)?(reference) =>
+            {
+                return Ok(Err("connection_revision_conflict"));
+            }
+            Command::Complete {
+                prior,
+                outcome: Completion::Disconnected,
+            } if prior.credential().is_some()
+                && !self.can_disconnect_paypal_credential(manager, env, prior)? =>
             {
                 return Ok(Err("connection_revision_conflict"));
             }
@@ -340,7 +350,24 @@ mod tests {
         let alias = json!({"deploymentId":"tenant","ownerId":"other","environment":"live","credentialReference":"tenant/current","id":"shared"});
         tx.state.borrow_mut()["records"]["discordSetup"]["shared"] = alias;
         assert!(!can(&pending));
+        let complete = || {
+            change(
+                &tx,
+                Command::Complete {
+                    prior: &pending,
+                    outcome: Completion::Disconnected,
+                },
+            )
+        };
+        assert_eq!(complete().err(), Some("connection_revision_conflict"));
         tx.state.borrow_mut()["records"]["discordSetup"] = json!({});
+        let app = pending.public_status().unwrap()["id"].clone();
+        tx.state.borrow_mut()["records"]["checkout"]["order"] = json!({"deploymentId":"tenant","ownerId":"writer","environment":"sandbox","id":"order","connectionId":app,"state":"completed","billing":{},"subscriptionState":"ACTIVE"});
+        assert!(!can(&pending));
+        assert_eq!(complete().err(), Some("connection_revision_conflict"));
+        tx.state.borrow_mut()["records"]["checkout"]["order"]["subscriptionState"] =
+            json!("CANCELLED");
+        assert!(can(&pending));
         let updated = change(&tx, Command::Disconnect { id: None }).unwrap();
         assert!(!can(&pending));
         assert!(can(&updated));

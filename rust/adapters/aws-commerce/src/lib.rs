@@ -1,5 +1,7 @@
 //! Encrypted DynamoDB Commerce transactions for one deployment.
 #[cfg(feature = "management")]
+pub mod merchant;
+#[cfg(feature = "management")]
 pub mod observations;
 #[cfg(feature = "management")]
 mod offer;

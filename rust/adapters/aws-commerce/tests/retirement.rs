@@ -1,6 +1,8 @@
 //! Run under an actual shared-storage lease. The test vault only records calls.
 #![cfg(feature = "management")]
 mod common;
+#[path = "retirement/scheduler.rs"]
+mod scheduler;
 use serde_json::Value;
 use time::OffsetDateTime;
 use ubeeq_aws_commerce::Store;
@@ -78,6 +80,10 @@ fn run(store: Store, case: Value) {
 #[ignore = "run adapters/aws/scripts/verify-commerce-retirement.mjs with DynamoDB Local"]
 async fn retirement() {
     for (store, case) in common::fixtures("retirement") {
+        if case["scheduler"] == true {
+            scheduler::check(store, case).await;
+            continue;
+        }
         tokio::task::spawn_blocking(move || run(store, case))
             .await
             .unwrap();
