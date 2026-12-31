@@ -12,6 +12,8 @@ on:
       - packages/commerce-runtime/**
       - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
+      - packages/integrations/**
+      - scripts/verify-announcement-import-rust.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
       - scripts/test/date-parse-library.test.mjs
@@ -35,6 +37,8 @@ on:
       - packages/commerce-runtime/**
       - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
+      - packages/integrations/**
+      - scripts/verify-announcement-import-rust.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
       - scripts/test/date-parse-library.test.mjs
@@ -95,6 +99,13 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Verify announcement scope and preview contracts
+        run: |
+          cargo +1.100.0 fetch --locked --manifest-path rust/packages/announcement-imports/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/packages/announcement-imports/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/announcement-imports/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/announcement-imports/Cargo.toml -- -D warnings
+          RUSTUP_TOOLCHAIN=1.100.0 node scripts/verify-announcement-import-rust.mjs
       - run: cargo +1.100.0 fetch --locked --manifest-path rust/adapters/aws-identity/Cargo.toml
       - run: cargo +1.100.0 fmt --check --manifest-path rust/adapters/aws-identity/Cargo.toml
       - run: cargo +1.100.0 test --locked --offline --manifest-path rust/adapters/aws-identity/Cargo.toml
