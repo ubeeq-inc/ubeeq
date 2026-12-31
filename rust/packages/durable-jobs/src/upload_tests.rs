@@ -10,7 +10,7 @@ const SCOPE: Scope<'_> = Scope {
     region: "here",
 };
 
-fn fixture() -> (Value, Value) {
+pub(crate) fn fixture() -> (Value, Value) {
     // Known answers from the original sorted-JSON and cell-scoped queue formats.
     let mut row = json!({"instanceId":"site","homeCellId":"cell","dataHomeRegion":"here","dataHomeAssignedAt":AT,"routingRevision":1,"revision":4,"createdAt":AT,"updatedAt":AT});
     let mut asset = row.clone();

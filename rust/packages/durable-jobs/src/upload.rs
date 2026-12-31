@@ -51,67 +51,103 @@ pub fn record_id(instance: &str, upload_id: &str) -> String {
     format!("upload-{}", digest(json!([instance, NAMESPACE, upload_id])))
 }
 
-fn validate_objects(scope: Scope<'_>, v: &Value, asset: &Value) -> Result<()> {
+pub mod recovery;
+
+fn valid_checksum(checksum: &str) -> bool {
+    checksum.len() == 64
+        && checksum
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn validate_claim(scope: Scope<'_>, row: &Value) -> Result<()> {
+    let v = &row["value"];
     let id = required(v, "uploadId")?;
     let creator = required(v, "creatorId")?;
-    let provider = &v["provider"];
+    let work = required(v, "workId")?;
+    required(v, "actorId")?;
     let expected = &v["expected"];
     let mime = required(expected, "mimeType")?;
     let size = expected["byteLength"]
         .as_u64()
         .filter(|n| *n <= MAX)
         .ok_or_else(conflict)?;
-    let checksum = required(&v["completion"], "checksum")?;
-    let stored = &v["completedObject"];
     let key = format!("cells/{}/creators/{creator}/uploads/{id}", scope.cell);
     let expiry = required(v, "expiresAt")?;
-    required(provider, "uploadId")?;
-    if !segment(id)
+    if scope.instance.trim().is_empty()
+        || scope.region.trim().is_empty()
+        || !segment(id)
         || !segment(creator)
         || !segment(scope.cell)
         || !instant(expiry)
-        || provider["expiresAt"] != expiry
-        || !instant(required(v, "completedAt")?)
-        || checksum.len() != 64
-        || !checksum
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        || v["completion"]["byteLength"] != size
-        || expected.get("checksum").is_some_and(|s| s != checksum)
+        || row["namespace"] != NAMESPACE
+        || row["instanceId"] != scope.instance
+        || row["homeCellId"] != scope.cell
+        || row["dataHomeRegion"] != scope.region
+        || row["scopeId"] != creator
+        || row["key"] != id
+        || row["id"] != record_id(scope.instance, id)
+        || !row["routingRevision"]
+            .as_u64()
+            .is_some_and(|n| (1..=MAX).contains(&n))
+        || !instant(required(row, "dataHomeAssignedAt")?)
+        || v["schemaVersion"] != 1
+        || v.get("jobId").is_some()
+        || v["requestHash"] != digest(json!([work, creator, expected]))
+        || v["assetId"] != format!("asset-{}", digest(json!([scope.instance, id])))
+        || expected
+            .get("checksum")
+            .is_some_and(|v| !v.as_str().is_some_and(valid_checksum))
         || v["object"]["bucket"] != scope.cell
-        || provider["object"]["bucket"] != required(stored, "bucket")?
-        || stored["checksum"] != checksum
-        || asset["checksum"] != checksum
-        || asset["mimeType"] != mime
-        || asset["storage"] != *stored
-        || asset["objectVersion"] != required(stored, "versionId")?
-        || asset["uploadId"] != id
     {
         return Err(conflict());
     }
-    for object in [&v["object"], &provider["object"], stored] {
+    let check = |object: &Value| -> Result<()> {
         if object["scope"] != "private"
             || object["key"] != key
             || object["contentType"] != mime
             || object["byteLength"] != size
+            || object.get("checksum") != expected.get("checksum")
         {
             return Err(conflict());
         }
-    }
-    if [&v["object"], &provider["object"]]
-        .iter()
-        .any(|obj| obj.get("checksum") != expected.get("checksum"))
-    {
-        return Err(conflict());
+        Ok(())
+    };
+    check(&v["object"])?;
+    if let Some(provider) = v.get("provider") {
+        required(provider, "uploadId")?;
+        required(&provider["object"], "bucket")?;
+        if provider["expiresAt"] != expiry {
+            return Err(conflict());
+        }
+        check(&provider["object"])?;
     }
     if let Some(accounting) = v.get("accounting") {
         let key = format!("upload-original:{}", digest(json!([scope.instance, id])));
-        if accounting["state"] != "reserved"
-            || accounting["key"] != key
-            || !instant(required(stored, "writtenAt")?)
+        if accounting["key"] != key
+            || !(accounting["state"] == "reserved"
+                || (accounting["state"] == "pending" && v.get("provider").is_none()))
         {
             return Err(conflict());
         }
+    }
+    Ok(())
+}
+
+fn validate_stored(v: &Value, stored: &Value) -> Result<()> {
+    let checksum = required(stored, "checksum")?;
+    let provider = &v["provider"]["object"];
+    required(stored, "versionId")?;
+    if !valid_checksum(checksum)
+        || stored["scope"] != "private"
+        || provider["bucket"] != required(stored, "bucket")?
+        || provider["key"] != stored["key"]
+        || provider["contentType"] != stored["contentType"]
+        || provider["byteLength"] != stored["byteLength"]
+        || provider.get("checksum").is_some_and(|s| s != checksum)
+        || (v.get("accounting").is_some() && !instant(required(stored, "writtenAt")?))
+    {
+        return Err(conflict());
     }
     Ok(())
 }
@@ -141,34 +177,24 @@ impl Handoff {
 
 impl<'a> Pending<'a> {
     pub fn inspect(scope: Scope<'_>, row: &'a Value, asset: &'a Value) -> Result<Self> {
+        validate_claim(scope, row)?;
         let v = &row["value"];
-        let creator = required(v, "creatorId")?;
-        let work = required(v, "workId")?;
-        let upload = required(v, "uploadId")?;
         let id = required(v, "assetId")?;
-        required(v, "actorId")?;
-        if scope.instance.trim().is_empty()
-            || scope.region.trim().is_empty()
-            || row["namespace"] != NAMESPACE
-            || row["instanceId"] != scope.instance
-            || row["homeCellId"] != scope.cell
-            || row["dataHomeRegion"] != scope.region
-            || row["scopeId"] != creator
-            || row["key"] != upload
-            || row["id"] != record_id(scope.instance, upload)
-            || v["schemaVersion"] != 1
-            || v["phase"] != "completed"
+        let stored = &v["completedObject"];
+        validate_stored(v, stored)?;
+        if v["phase"] != "completed"
             || v["queueState"] != "pending"
-            || v.get("jobId").is_some()
-            || v["requestHash"] != digest(json!([work, creator, v["expected"]]))
-            || id != format!("asset-{}", digest(json!([scope.instance, upload])))
+            || !instant(required(v, "completedAt")?)
+            || v["completion"]["checksum"] != stored["checksum"]
+            || v["completion"]["byteLength"] != stored["byteLength"]
             || asset["id"] != id
-            || asset["creatorId"] != creator
-            || asset["workId"] != work
-            || !row["routingRevision"]
-                .as_u64()
-                .is_some_and(|n| (1..=MAX).contains(&n))
-            || !instant(required(row, "dataHomeAssignedAt")?)
+            || asset["creatorId"] != v["creatorId"]
+            || asset["workId"] != v["workId"]
+            || asset["uploadId"] != v["uploadId"]
+            || asset["checksum"] != stored["checksum"]
+            || asset["mimeType"] != stored["contentType"]
+            || asset["storage"] != *stored
+            || asset["objectVersion"] != stored["versionId"]
             || [
                 "instanceId",
                 "homeCellId",
@@ -177,11 +203,10 @@ impl<'a> Pending<'a> {
                 "routingRevision",
             ]
             .iter()
-            .any(|&key| asset[key] != row[key])
+            .any(|&k| asset[k] != row[k])
         {
             return Err(conflict());
         }
-        validate_objects(scope, v, asset)?;
         let key = format!("asset-process:{id}:{}", required(asset, "objectVersion")?);
         let mut input = json!({"cellId":scope.cell,"type":"asset.process","payload":{"assetId":id},"idempotencyKey":key,"maxAttempts":3});
         if v.get("correlationId").is_some() {
