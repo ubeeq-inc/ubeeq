@@ -18,6 +18,7 @@ on:
       - scripts/verify-publication-preflight-rust.mjs
       - scripts/verify-ghost-snapshots-rust.mjs
       - scripts/verify-wordpress-contracts-rust.mjs
+      - scripts/verify-deviantart-metadata-rust.mjs
       - scripts/compare-announcement-preview-posts.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
@@ -48,6 +49,7 @@ on:
       - scripts/verify-publication-preflight-rust.mjs
       - scripts/verify-ghost-snapshots-rust.mjs
       - scripts/verify-wordpress-contracts-rust.mjs
+      - scripts/verify-deviantart-metadata-rust.mjs
       - scripts/compare-announcement-preview-posts.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
@@ -130,6 +132,13 @@ jobs:
           cargo +1.100.0 test --locked --offline --manifest-path rust/integrations/wordpress/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/integrations/wordpress/Cargo.toml -- -D warnings
           RUSTUP_TOOLCHAIN=1.100.0 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node scripts/verify-wordpress-contracts-rust.mjs
+      - name: Compare DeviantArt label observations and gallery forms
+        run: |
+          cargo +1.100.0 fetch --locked --manifest-path rust/integrations/deviantart-metadata/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/integrations/deviantart-metadata/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/integrations/deviantart-metadata/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/integrations/deviantart-metadata/Cargo.toml -- -D warnings
+          RUSTUP_TOOLCHAIN=1.100.0 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node scripts/verify-deviantart-metadata-rust.mjs
       - name: Verify announcement scope and preview contracts
         run: |
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/announcement-imports/Cargo.toml
