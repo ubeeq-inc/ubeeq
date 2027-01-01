@@ -276,6 +276,13 @@ the aspect ratio while resizing to cover, centres the final crop, and
 encodes a metadata-free JPEG. It can enlarge a selection. It never
 applies EXIF orientation or an explicit background fill.
 
+Use `Source::cover_png(crop, target)` for selections made on the oriented
+image. Compute the selection against `source.header().oriented_size()`.
+Use `Source::contain_png(target, background)` to keep the whole oriented
+image and pad with an opaque RGB colour. Both preserve transparency within
+the source, enforce the same pixel and encoded byte limits, and return
+`image/png`. The JPEG crop contract still uses raw coordinates.
+
 Use `Source::contain_jpeg(target, background, quality)` to display the
 whole first frame. This method applies EXIF orientation and preserves
 the aspect ratio when shrinking or enlarging the image. Pass an RGB

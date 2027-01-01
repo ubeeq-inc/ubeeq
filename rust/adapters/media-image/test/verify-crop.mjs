@@ -254,6 +254,81 @@ reject(
 reject("padded quality", png, { padding, quality: 101 });
 reject("padded animation", animation, { padding });
 
+async function comparePng(id, bytes, patch) {
+  const {
+    crop: [left, top, w, h],
+    width,
+    height,
+    padding: colour,
+  } = add(id, bytes, { png: true, repeat: true, ...patch });
+  const oriented = await sharp(bytes).rotate().png().toBuffer();
+  const input = sharp(oriented);
+  const output = await (
+    colour
+      ? input.resize(width, height, {
+          fit: "contain",
+          background: { r: colour[0], g: colour[1], b: colour[2] },
+        })
+      : input.extract({ left, top, width: w, height: h }).resize(width, height)
+  )
+    .png()
+    .toBuffer();
+  expected.push({
+    id,
+    ok: true,
+    width,
+    height,
+    mimeType: "image/png",
+    sha256: hash(output),
+  });
+}
+
+for (const [name, bytes] of Object.entries({
+  png,
+  rgba,
+  jpeg,
+  webp: await pattern(4).webp().toBuffer(),
+})) {
+  await comparePng(name + " selected png", bytes, {});
+  await comparePng(name + " enlarged png", bytes, { width: 114, height: 102 });
+  await comparePng(name + " horizontal png padding", bytes, {
+    padding,
+    width: 62,
+    height: 21,
+  });
+  await comparePng(name + " vertical png padding", bytes, {
+    padding,
+    width: 37,
+    height: 32,
+  });
+}
+for (const orientation of [2, 3, 4, 5, 6, 7, 8]) {
+  const image = await pattern(4).withMetadata({ orientation }).png().toBuffer();
+  await comparePng("selected png orientation " + orientation, image, {
+    crop: orientation >= 5 ? [7, 10, 46, 76] : base.crop,
+  });
+  await comparePng("padded png orientation " + orientation, image, { padding });
+}
+const turned = await pattern()
+  .withMetadata({ orientation: 6 })
+  .png()
+  .toBuffer();
+reject("selection outside oriented frame", turned, { png: true });
+reject("PNG crop pixel limit", rgba, { png: true }, { maxOutputPixels: 50 });
+reject("PNG crop byte limit", png, { png: true }, { maxOutputBytes: 8 });
+reject(
+  "PNG padded byte limit",
+  rgba,
+  { padding, png: true },
+  { maxOutputBytes: 8 },
+);
+reject(
+  "PNG padded pixel limit",
+  png,
+  { padding, png: true },
+  { maxOutputPixels: 12 },
+);
+
 const actual = JSON.parse(
   execFileSync(
     "cargo",
@@ -303,7 +378,7 @@ const matched = expected.filter((r) => r.ok).length;
 console.log(
   "Verified " +
     matched +
-    " byte-exact cropped or padded JPEGs and " +
+    " byte-exact cropped or padded PNGs and JPEGs and " +
     (expected.length - matched) +
     " rejected inputs.",
 );

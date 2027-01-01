@@ -626,17 +626,21 @@ impl Image {
     /// odd pixel remains, place it on the right or the bottom.
     pub(super) fn centered(self, width: u32, height: u32, rgb: [u8; 3]) -> Result<Self, Error> {
         let (w, h) = self.dimensions()?;
-        if w > width || h > height || width.max(height) > c_int::MAX as u32 || self.has_alpha() {
+        if w > width || h > height || width.max(height) > c_int::MAX as u32 {
             return Err("Invalid padding dimensions or bands".into());
         }
         if (w, h) == (width, height) {
             return Ok(self);
         }
         let extend = self.api.enum_value(self.api.extend_type, c"background")?;
-        let values = rgb.map(f64::from);
+        // The sRGB image has either three channels or an extra alpha
+        // channel. Give padding its own opaque alpha without compositing
+        // the source's transparent pixels.
+        let values = [rgb[0], rgb[1], rgb[2], 255].map(f64::from);
+        let count = if self.has_alpha() { 4 } else { 3 };
         // As for flatten_rgb, the array owns a copy. vips_embed and
         // vips_extract_area have the same fixed arguments before varargs.
-        let array = NonNull::new(unsafe { (self.api.double_array)(values.as_ptr(), 3) })
+        let array = NonNull::new(unsafe { (self.api.double_array)(values.as_ptr(), count) })
             .ok_or("Missing padding colour")?;
         let mut out = ptr::null_mut();
         let status = unsafe {

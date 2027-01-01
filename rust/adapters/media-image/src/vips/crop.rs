@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Sharp compatibility: see LICENSE.Sharp and NOTICE.Sharp.
-//! JPEG renditions for raw pixel selections or the whole oriented image.
+//! JPEG and PNG renditions with explicit coordinates and orientation.
 //! The caller chooses the crop, target, limits and permitted source types.
 use super::{
     Vips,
-    native::{Compression, Preload},
+    native::{Compression, Image, Preload},
     preparation::{Fit, checked_ratio},
     raster::{Format, Limits, Output},
     rendition::{Header, decoder_shrink, verify_pages},
@@ -68,6 +68,102 @@ impl Source {
         self.header
     }
 
+    /// Apply orientation before interpreting the selection. Preserve alpha
+    /// through resampling. Bounds refer to the oriented first frame.
+    pub fn cover_png(&self, crop: Crop, target: ImageSize) -> Result<Output, Error> {
+        self.png(self.cropped(crop, target, true)?)
+    }
+
+    /// Keep source transparency. Pad the oriented first frame with opaque
+    /// background pixels only outside the resized image.
+    pub fn contain_png(&self, target: ImageSize, background: [u8; 3]) -> Result<Output, Error> {
+        self.png(self.padded(target, background, false)?)
+    }
+
+    fn png(&self, image: Image) -> Result<Output, Error> {
+        let (width, height) = image.dimensions()?;
+        let bytes = image.png(self.limits.max_output_bytes)?;
+        Ok(Output {
+            bytes,
+            width,
+            height,
+            mime_type: "image/png",
+        })
+    }
+
+    fn padded(
+        &self,
+        target: ImageSize,
+        background: [u8; 3],
+        flatten: bool,
+    ) -> Result<Image, Error> {
+        let (width, height) = (target.width.get(), target.height.get());
+        if width.max(height) > i32::MAX as u32
+            || u64::from(width) * u64::from(height) > self.limits.max_output_pixels
+        {
+            return Err("Invalid padding bounds".into());
+        }
+        let ratio = |w: u32, h: u32, x: u32, y: u32| {
+            (f64::from(w) / f64::from(x)).max(f64::from(h) / f64::from(y))
+        };
+        // JPEG rotates after resizing and can shrink at decode. PNG
+        // selections and padding start from the full oriented frame.
+        let (mut image, x, y) = if flatten {
+            let h = self.header;
+            let (x, y) = if matches!(h.orientation, 5..=8) {
+                (height, width)
+            } else {
+                (width, height)
+            };
+            let shrink = ratio(h.width, h.height, x, y).min(f64::from(h.width.min(h.height)));
+            let preload = decoder_shrink(h.format, shrink);
+            let source = self.vips.open(self.source.clone(), 3, preload)?;
+            (source, x, y)
+        } else {
+            let source = self.vips.open(self.source.clone(), 3, Preload::None)?;
+            (source.oriented()?, width, height)
+        };
+        image = image.prepare_colour()?;
+        if flatten && image.has_alpha() {
+            image = image.flatten_rgb(background)?;
+        }
+        let (w, h) = image.dimensions()?;
+        let factor = ratio(w, h, x, y);
+        let scaled = image.resample(factor.min(f64::from(w)), factor.min(f64::from(h)))?;
+        let frame = if flatten { scaled.oriented()? } else { scaled };
+        frame.output_srgb()?.centered(width, height, background)
+    }
+
+    fn cropped(&self, crop: Crop, target: ImageSize, oriented: bool) -> Result<Image, Error> {
+        let mut header = self.header;
+        if oriented {
+            (header.width, header.height) = header.oriented_size();
+        }
+        let ratio = geometry(header, crop, target, self.limits.max_output_pixels)?;
+        let (width, height) = (target.width.get(), target.height.get());
+        // Pre-extraction coordinates must refer to full-resolution input.
+        // Shrinking at load time would change the selection.
+        let source = self.vips.open(self.source.clone(), 3, Preload::None)?;
+        let source = if oriented { source.oriented()? } else { source };
+        let mut image = source
+            .extract(crop.x, crop.y, crop.width, crop.height)?
+            .prepare_colour()?
+            .resample(ratio, ratio)?;
+        let (w, h) = image.dimensions()?;
+        if w < width || h < height || u64::from(w) * u64::from(h) > self.limits.max_output_pixels {
+            return Err("Crop resize exceeds the requested bounds".into());
+        }
+        if (w, h) != (width, height) {
+            image = image.extract(
+                (w - width).div_ceil(2),
+                (h - height).div_ceil(2),
+                width,
+                height,
+            )?;
+        }
+        image.output_srgb()
+    }
+
     /// Orient the whole first frame, scale to fit (including enlargement)
     /// and center it on an opaque canvas. The same RGB colour composites
     /// transparency before filtering and fills any unused edge pixels.
@@ -77,38 +173,11 @@ impl Source {
         background: [u8; 3],
         quality: u8,
     ) -> Result<Output, Error> {
+        if !(1..=100).contains(&quality) {
+            return Err("Invalid JPEG quality".into());
+        }
         let (width, height) = (target.width.get(), target.height.get());
-        if !(1..=100).contains(&quality)
-            || width.max(height) > i32::MAX as u32
-            || u64::from(width) * u64::from(height) > self.limits.max_output_pixels
-        {
-            return Err("Invalid padded JPEG bounds or quality".into());
-        }
-        let h = self.header;
-        // Scale against the oriented axes. Decoder shrink rounds dimensions
-        // independently, so measure again before the final resample.
-        let (x, y) = if matches!(h.orientation, 5..=8) {
-            (height, width)
-        } else {
-            (width, height)
-        };
-        let ratio = |w: u32, h: u32| (f64::from(w) / f64::from(x)).max(f64::from(h) / f64::from(y));
-        let shrink = ratio(h.width, h.height).min(f64::from(h.width.min(h.height)));
-        let preload = decoder_shrink(h.format, shrink);
-        let mut image = self
-            .vips
-            .open(self.source.clone(), 3, preload)?
-            .prepare_colour()?;
-        if image.has_alpha() {
-            image = image.flatten_rgb(background)?;
-        }
-        let (w, h) = image.dimensions()?;
-        let factor = ratio(w, h);
-        let frame = image
-            .resample(factor.min(f64::from(w)), factor.min(f64::from(h)))?
-            .oriented()?
-            .output_srgb()?
-            .centered(width, height, background)?;
+        let frame = self.padded(target, background, true)?;
         let bytes = frame.encode_with_subsampling(
             Format::Jpeg,
             quality,
@@ -130,30 +199,9 @@ impl Source {
         if !(1..=100).contains(&quality) {
             return Err("Invalid JPEG quality".into());
         }
-        let ratio = geometry(self.header, crop, target, self.limits.max_output_pixels)?;
         let (width, height) = (target.width.get(), target.height.get());
-        // Pre-extraction coordinates must refer to full-resolution input.
-        // Shrinking at load time would change the selection.
-        let mut image = self
-            .vips
-            .open(self.source.clone(), 3, Preload::None)?
-            .extract(crop.x, crop.y, crop.width, crop.height)?
-            .prepare_colour()?
-            .resample(ratio, ratio)?;
-        let (w, h) = image.dimensions()?;
-        if w < width || h < height || u64::from(w) * u64::from(h) > self.limits.max_output_pixels {
-            return Err("Crop resize exceeds the requested bounds".into());
-        }
-        if (w, h) != (width, height) {
-            image = image.extract(
-                (w - width).div_ceil(2),
-                (h - height).div_ceil(2),
-                width,
-                height,
-            )?;
-        }
-        let bytes = image
-            .output_srgb()?
+        let bytes = self
+            .cropped(crop, target, false)?
             .candidate(
                 Format::Jpeg,
                 quality,
