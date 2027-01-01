@@ -1,6 +1,35 @@
 //! Local differential test bridge for the public metadata contracts.
 use serde_json::{Value, json};
-use ubeeq_deviantart_metadata::{description, gallery, public_ai_labels, review};
+use ubeeq_deviantart_metadata::{description, gallery, order, public_ai_labels, review};
+
+fn advance(case: &Value) -> Result<Value, order::Error> {
+    let ids: Vec<String> = serde_json::from_value(case["requested"].clone()).unwrap();
+    let mut state = if let Some(saved) = case.get("checkpoint") {
+        order::Checkpoint::resume(saved, &ids)?
+    } else {
+        order::Checkpoint::start(ids.clone())?
+    };
+    for step in case["steps"].as_array().unwrap() {
+        let next = state.next_action()?;
+        assert_eq!(json!(next), step["action"]);
+        state = match next {
+            order::Next::Read { .. } => {
+                let items: Vec<String> = serde_json::from_value(step["items"].clone()).unwrap();
+                state.page(&items, step["next"].as_str().map(String::from))?
+            }
+            order::Next::Move { .. } => {
+                let attempt = state.begin_move()?;
+                if step["uncertain"] == true {
+                    order::Checkpoint::resume(&json!(attempt), &ids)?
+                } else {
+                    attempt.accepted()?
+                }
+            }
+            order::Next::Verified { .. } => panic!("unexpected continuation"),
+        };
+    }
+    Ok(json!(state.next_action()?))
+}
 
 fn main() -> Result<(), serde_json::Error> {
     let cases: Vec<Value> = serde_json::from_reader(std::io::stdin().lock())?;
@@ -18,6 +47,24 @@ fn main() -> Result<(), serde_json::Error> {
                     Err(_) => json!({"invalid":true}),
                 }
             }
+            "order" => {
+                let scope = order::Scope {
+                    tenant: case["tenant"].as_str().unwrap(),
+                    creator: case["creator"].as_str().unwrap(),
+                    account: case["account"].as_str().unwrap(),
+                };
+                let inventory = order::Inventory {
+                    works: case["works"].as_array().unwrap(),
+                    publications: case["publications"].as_array().unwrap(),
+                    galleries: case["galleries"].as_array().unwrap(),
+                    jobs: case["jobs"].as_array().unwrap(),
+                };
+                match order::plan(scope, &case["request"], inventory) {
+                    Ok(plans) => json!(plans),
+                    Err(error) => json!({"message":error.message}),
+                }
+            }
+            "advance" => advance(&case).unwrap_or_else(|e| json!(e)),
             "capabilities" => json!(gallery::CAPABILITIES),
             "read" => json!(public_ai_labels(
                 case["html"].as_str().unwrap(),

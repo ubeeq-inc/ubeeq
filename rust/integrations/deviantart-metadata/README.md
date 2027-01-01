@@ -104,6 +104,53 @@ An omitted or contradictory observation remains unknown. The caller must
 also check identity, visibility, policy and write evidence before declaring
 an operation complete. A difference never authorizes another write.
 
+## Ordering selected gallery members
+
+`order::plan` validates up to 500 ordered publication entries (at most
+100 gallery IDs and 100 dependency IDs per entry) against a consistent
+`Inventory`. Use a trusted `Scope` and a JSON request containing
+`externalAccountId`, `requestId`, `entries` and optional boolean
+`includeFeatured`. Each entry supplies `workId`, `publicationId`,
+`galleryIds` and optional `dependencyJobIds`. Unknown fields, ambiguous
+identifiers and missing dependencies fail closed. Repeated gallery IDs
+within one entry count once. A gallery needs at least two entries.
+Featured is opt-in. The stable per-gallery job ID uses the original
+tenant, account, request and gallery tuple. Bind the entire review to
+the actor and request ID in storage before making any jobs runnable.
+
+The host must verify the current grant, permissions, holds, cell, leases
+and job identity at dispatch and before every move. Supply fresh records to
+`order::readiness`, including the selected publications' remote links and
+all relevant writes and prior orders. A missing prerequisite blocks the
+order. An active prerequisite defers it. Never resubmit an artwork to
+resolve an ordering issue.
+
+1. Start a `Checkpoint` with the ready IDs or resume the authenticated
+   version-two checkpoint of the same job. Reject stale or malformed
+   evidence. Never restart a failed resume as a new order.
+2. Follow `next_action`. For a read, give `page` the fresh, complete page
+   for that cursor with its next cursor. Preserve the same page boundaries.
+   The scan verifies the entire page-aligned prefix through the last
+   selected item, including unrelated items. It stops at 50,000 members,
+   96 KiB of cursor history or 300,000 serialized checkpoint bytes.
+3. For a move, call `begin_move` and durably save the returned `Attempt`
+   under the current lease **before** making the request. Use only the
+   deviation and zero-based destination returned by `movement`. Advance
+   via `accepted` only on confirmed acceptance and save that checkpoint
+   before any further move. Stop on an ambiguous save.
+4. A lost reply permits only readback on resume. A match verifies the
+   order without inventing an acceptance receipt. A mismatch requires
+   reconciliation. Keep the last durable evidence on every error.
+   `Verified` counts confirmed moves only.
+
+The planner moves only selected IDs. It accounts for the unselected
+items that must precede each member, avoiding repeated shifts in dense
+galleries. A fresh plan needs at most two moves per selected item.
+Resumed older plans retain their original three-per-member ceiling.
+`ordered_gallery` computes the expected final order from a complete
+local inventory for comparison. This library contains no transport,
+credential handling or scheduler.
+
 ## Local checks
 
 Run from the repository root after `npm ci` and `npm run build`.

@@ -6,6 +6,7 @@ pub mod description;
 pub mod display;
 pub mod gallery;
 mod observation;
+pub mod order;
 pub mod preset;
 pub mod review;
 pub use observation::{PublicAiLabels, public_ai_labels};
