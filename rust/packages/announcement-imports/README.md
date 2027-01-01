@@ -28,6 +28,31 @@ for the serialized source entries and separators. A reader must page or reject
 oversized observations and must never silently drop unauthorized alternatives
 to make a selection valid.
 
+## Reading activity
+
+A host can supply an `activity::Reader` independently of discovery.
+Construct an `activity::Target` from a post in the actor's private
+import history. Use only a cursor linked to a page in the current
+generation. Resolve the source and author with `activity::Request::new`
+against a fresh verified listing. Acquire a bounded lease and recheck
+authority before calling the reader. The source URL is display metadata.
+Select the remote origin, endpoint and credential from trusted registration
+and connection data.
+
+The reader returns normalized counts, activity and the next cursor.
+Carry the original request in its response. Call `Request::verify` with
+a new verified listing after the await and recheck the lease, authority,
+history revision and page generation before committing. Keep reader
+requests, raw provider errors and credentials out of HTTP responses and
+logs. The host owns throttling, cursor ancestry and durable writes.
+
+The result allows up to 500 distinct activity items and 500 reaction
+counts. Counts must be nonnegative safe integers. Reject a repeated
+cursor, credentialed display links and unknown activity fields. Limit
+the serialized page to 1 MiB including JSON escapes. Apply input limits
+at the transport boundary before decoding. The discovery response still
+serializes only its source items.
+
 ## Selection
 
 Use `Scope::validate` and `require_preview` with the same timezone as the

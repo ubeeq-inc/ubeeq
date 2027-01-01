@@ -1,5 +1,6 @@
 //! Authority-bound historical imports. A preview describes private candidates
 //! only. Neither listing a source nor accepting a preview authorizes publishing.
+pub mod activity;
 mod scope;
 mod source;
 
