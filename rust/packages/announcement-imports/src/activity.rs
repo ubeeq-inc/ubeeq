@@ -57,13 +57,8 @@ impl std::error::Error for Invalid {}
 
 fn display_url(v: &str) -> bool {
     v.len() <= 8192
-        && !v.chars().any(char::is_control)
-        && url::Url::parse(v).is_ok_and(|url| {
-            matches!(url.scheme(), "https" | "http")
-                && url.has_host()
-                && url.username().is_empty()
-                && url.password().is_none()
-        })
+        && (v.starts_with("https://") || v.starts_with("http://"))
+        && crate::privacy::reference(v)
 }
 
 fn authorized<'a>(sources: &'a VerifiedSources, target: &Target) -> Result<&'a Source, Invalid> {

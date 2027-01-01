@@ -9,6 +9,7 @@ import {
 } from "@ubeeq/integrations";
 
 process.env.TZ = "UTC";
+await import("./compare-announcement-preview-posts.mjs");
 const from = "2026-01-01T00:00:00.000Z";
 const scope = {
   from,
