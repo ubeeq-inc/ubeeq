@@ -288,6 +288,13 @@ impl Checkpoint {
         }
         Ok(Self(cp))
     }
+    pub(super) fn expected_offset(&self) -> Result<usize> {
+        match self.0.phase {
+            Phase::Reading => Ok(self.0.total),
+            Phase::Verifying if self.0.observed_count < self.0.total => Ok(self.0.observed_count),
+            _ => Err(STALE),
+        }
+    }
     pub fn next_action(&self) -> Result<Next> {
         let s = &self.0;
         match s.phase {

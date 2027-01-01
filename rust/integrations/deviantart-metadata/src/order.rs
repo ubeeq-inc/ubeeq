@@ -5,6 +5,7 @@ mod checkpoint;
 mod dispatch;
 pub use dispatch::{Readiness, ordered_gallery, readiness};
 mod plan;
+pub mod wire;
 pub use checkpoint::{Attempt, Checkpoint, Next};
 
 pub use plan::{Plan, plan};
