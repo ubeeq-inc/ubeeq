@@ -87,6 +87,8 @@ pub struct Sources {
 
 #[derive(Serialize)]
 pub struct VerifiedSources {
+    #[serde(skip)]
+    pub(crate) request: Discovery,
     items: Vec<Source>,
 }
 
@@ -164,6 +166,7 @@ impl Discovery {
             budget = usize::checked_sub(budget, size + 1).ok_or(Invalid::Sources)?;
         }
         Ok(VerifiedSources {
+            request: response.request,
             items: response.items,
         })
     }
