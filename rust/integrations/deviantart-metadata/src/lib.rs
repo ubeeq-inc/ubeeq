@@ -2,10 +2,12 @@
 //! supplied evidence or prepare fields. No method authenticates a user,
 //! authorizes a destination, transmits a request or infers consent.
 pub mod defaults;
+pub mod description;
 pub mod display;
 pub mod gallery;
 mod observation;
 pub mod preset;
+pub mod review;
 pub use observation::{PublicAiLabels, public_ai_labels};
 
 /// WhiteSpace and LineTerminator in ECMAScript. Rust's is_whitespace
