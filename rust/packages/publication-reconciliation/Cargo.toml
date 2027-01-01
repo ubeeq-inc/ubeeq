@@ -1,0 +1,14 @@
+[package]
+name = "ubeeq-publication-reconciliation"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+icu_collator = "2"
+icu_locale_core = "2"
+ryu-js = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.11"
