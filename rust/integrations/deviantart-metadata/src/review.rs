@@ -275,3 +275,57 @@ pub fn galleries(
     }
     Ok(checks)
 }
+
+/// Merge only coherent, recognized provider settings. Pass an empty object
+/// as the prior value to project a fresh settings snapshot. An absent or
+/// contradictory observation makes no change to the previous settings.
+/// Never use a merged snapshot as evidence of what was observed now.
+pub fn merge_settings(prior: &Value, raw: &Value) -> Result<Value, &'static str> {
+    if !prior.is_object() || !raw.is_object() {
+        return Err("Expected metadata objects.");
+    }
+    let mut result = prior.clone();
+    let mut replace = |aliases: &[&str], value: Value| {
+        // Clear shadowing historical spellings only for this observed setting.
+        for alias in aliases {
+            if let Some(fields) = result.as_object_mut() {
+                fields.remove(*alias);
+            }
+            if let Some(fields) = result.get_mut("submission").and_then(Value::as_object_mut) {
+                fields.remove(*alias);
+            }
+        }
+        result[aliases[0]] = value;
+    };
+    for &(_, keys) in display::FLAGS {
+        if let Some(flag) = observed(raw, keys, display::flag) {
+            replace(keys, flag.into());
+        }
+    }
+    let level = &["mature_level", "matureLevel"];
+    if let Some(s) = observed(raw, level, |v| match trim(v.as_str()?) {
+        s @ ("moderate" | "strict") => Some(s.to_owned()),
+        _ => None,
+    }) {
+        replace(level, s.into());
+    }
+    let labels = &["mature_classification", "matureClassification"];
+    if let Some(values) = observed(raw, labels, classifications)
+        && values.iter().all(|s| {
+            matches!(
+                s.as_str(),
+                "nudity" | "sexual" | "gore" | "language" | "ideology"
+            )
+        })
+    {
+        replace(
+            labels,
+            Value::Array(values.into_iter().map(Value::String).collect()),
+        );
+    }
+    let width = &["display_resolution", "displayResolution"];
+    if let Some(pixels) = observed(raw, width, resolution) {
+        replace(width, pixels.into());
+    }
+    Ok(result)
+}

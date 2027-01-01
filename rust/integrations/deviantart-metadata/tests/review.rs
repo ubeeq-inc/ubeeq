@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use ubeeq_deviantart_metadata::review::{Check, State::*, fields, galleries};
+use ubeeq_deviantart_metadata::review::{Check, State::*, fields, galleries, merge_settings};
 
 fn report(remote: &Value, update: Value) -> Value {
     let mut result = json!({});
@@ -166,4 +166,42 @@ fn invalid_or_unrecognized_edits_never_mean_success() {
     ] {
         assert!(fields(&json!({}), &update).is_err());
     }
+}
+
+#[test]
+fn observed_options_only_replace_corresponding_settings() {
+    let prior = json!({"submission":{"noAi":false,"allowComments":true,"title":"retained"},
+        "imageRendition":{"choice":"old"},"is_ai_generated":true,"no_ai":false,"oldSetting":1});
+    let raw = json!({"submission":{"noAI":true,"allows_comments":0},"isAiGenerated":true,
+        "created_with_ai":"0","displayResolution":"3","matureClassification":{"1":"language","0":"GORE"},
+        "matureLevel":"strict","content":{"src":"untrusted"},"imageRendition":{"choice":"replace"}});
+    let projected = merge_settings(&json!({}), &raw).unwrap();
+    assert_eq!(
+        projected,
+        json!({"noai":true,"allows_comments":false,"display_resolution":800,
+        "mature_classification":["gore","language"],"mature_level":"strict"})
+    );
+    let merged = merge_settings(&prior, &raw).unwrap();
+    assert_eq!(merged["submission"], json!({"title":"retained"}));
+    assert_eq!(merged["imageRendition"], prior["imageRendition"]);
+    assert_eq!(merged["is_ai_generated"], true);
+    assert_eq!(merged["oldSetting"], 1);
+    assert!(merged.get("content").is_none());
+    assert!(merged.get("no_ai").is_none());
+    assert_eq!(merge_settings(&merged, &raw).unwrap(), merged);
+}
+#[test]
+fn missing_invalid_and_conflicting_values_never_become_fresh_settings() {
+    let raw = json!({"mature_level":"typo","mature_classification":["language","unknown"],
+        "allow_free_download":false,"allowFreeDownload":true,"feature":42,
+        "is_mature":"0","add_watermark":"false","displayResolution":0});
+    let old = json!({"allowFreeDownload":true,"feature":true,"matureLevel":"strict"});
+    let merged = merge_settings(&old, &raw).unwrap();
+    assert_eq!(
+        merged,
+        json!({"allowFreeDownload":true,"feature":true,"matureLevel":"strict",
+        "is_mature":false,"add_watermark":false,"display_resolution":0})
+    );
+    assert!(merge_settings(&Value::Null, &raw).is_err());
+    assert!(merge_settings(&old, &json!([])).is_err());
 }

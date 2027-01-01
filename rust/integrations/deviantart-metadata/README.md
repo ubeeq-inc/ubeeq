@@ -35,6 +35,13 @@ then the preview or content source when earlier fields are missing.
 Apply access and URL policy before display. Reject an unsafe result
 without fetching it or substituting an original file.
 
+`review::merge_settings` accepts a prior local metadata object and a fresh
+raw observation. It replaces only recognized settings with consistent
+evidence, clears stale aliases of those settings and preserves unrelated
+local data. Passing an empty object as the prior value returns just the
+observed settings. Use the fresh observation for comparisons. A merged
+record may still contain older values for unobserved fields.
+
 ## Defaults and reviews
 
 The `defaults` module separates saved preferences, explicit group selection
