@@ -20,6 +20,21 @@ folder IDs and an explicit Featured choice. A host using TypeScript defaults
 can pass an empty list and `true` for its existing Featured-only mode.
 These form helpers grant no publishing authority.
 
+## Saved display settings
+
+The `display` module reads local provider responses. `options` reports only
+recorded display flags, resolution, maturity level and classification
+strings. It checks the root and then the nested submission for each
+known spelling. Explicit false survives. Unknown flags stay absent.
+These values describe an observation and cannot grant permission to
+publish or change a setting.
+
+`description` returns untrusted text that can contain markup. Escape it
+before display. `preview_candidate` selects the first thumbnail source,
+then the preview or content source when earlier fields are missing.
+Apply access and URL policy before display. Reject an unsafe result
+without fetching it or substituting an original file.
+
 ## Defaults and reviews
 
 The `defaults` module separates saved preferences, explicit group selection
