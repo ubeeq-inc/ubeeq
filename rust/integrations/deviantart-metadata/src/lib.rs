@@ -2,6 +2,7 @@
 //! supplied evidence or prepare fields. No method authenticates a user,
 //! authorizes a destination, transmits a request or infers consent.
 pub mod defaults;
+pub mod display;
 pub mod gallery;
 mod observation;
 pub mod preset;
