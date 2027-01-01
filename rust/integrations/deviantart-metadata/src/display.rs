@@ -19,7 +19,7 @@ fn text<'a>(raw: &'a Value, keys: &[&str]) -> Option<&'a str> {
         .find(|s| !trim(s).is_empty())
 }
 
-fn flag(value: &Value) -> Option<bool> {
+pub(super) fn flag(value: &Value) -> Option<bool> {
     match value {
         Value::Bool(v) => Some(*v),
         Value::String(s) => match s.as_str() {
@@ -62,7 +62,7 @@ pub fn preview_candidate(raw: &Value) -> Option<&str> {
         .or_else(|| raw["content"]["src"].as_str())
 }
 
-const FLAGS: &[(&str, &[&str])] = &[
+pub(super) const FLAGS: &[(&str, &[&str])] = &[
     ("feature", &["feature"]),
     (
         "allowComments",

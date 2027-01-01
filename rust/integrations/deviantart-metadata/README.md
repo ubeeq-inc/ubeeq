@@ -66,6 +66,37 @@ splitting a Unicode character. Use `defaults::normalize_tags` for the
 separate strict tags command. Saving any preference must leave existing
 drafts, uploads and audience notifications alone.
 
+## Comparing observed metadata
+
+Use `review::fields` to compare an explicit edit with a freshly read
+deviation. The host must first bind the response to the authorized account,
+remote object and reviewed source. A field has one of four outcomes.
+
+- `matches` means the requested value agrees with the observation.
+- `differs` means a known observation disagrees.
+- `unknown` means the provider omitted the evidence, supplied a malformed
+  value or returned conflicting aliases. A successful read alone cannot
+  verify an AI label, download choice or other setting.
+- `inactive` applies to the maturity level and classification when the
+  request explicitly turns the mature label off.
+
+`description::title` normalizes Unicode composition and whitespace.
+`description::plain_text` projects the supported editor markup into
+the plain description transport. It preserves paragraph and list breaks,
+image alternatives and labelled link targets. Keep the source document
+separately. The comparison text can include private URLs or angle brackets.
+Treat it as untrusted and keep it out of logs. The input budget is
+1,048,576 UTF-16 units. Parsing also enforces a 50,000 node limit and
+a maximum depth of 128 for each tree walk.
+
+For `collectionExternalIds`, `fields` always reports `unknown`. Replace
+that result with the checks from `review::galleries` after checking every
+old and requested gallery independently. Report absence only after reading
+all the relevant pages. Supply no observation for an incomplete read.
+An omitted or contradictory observation remains unknown. The caller must
+also check identity, visibility, policy and write evidence before declaring
+an operation complete. A difference never authorizes another write.
+
 ## Local checks
 
 Run from the repository root after `npm ci` and `npm run build`.
@@ -81,5 +112,5 @@ node scripts/verify-deviantart-metadata-rust.mjs
 
 The comparison script checks synthetic page observations, gallery errors,
 form encoding and capability flags against `@ubeeq/integrations`. Rust
-contract tests exercise preferences and proposed changes separately. No
+contract tests cover preferences, observed edits, galleries and text separately. No
 test needs a provider account or a live page.
