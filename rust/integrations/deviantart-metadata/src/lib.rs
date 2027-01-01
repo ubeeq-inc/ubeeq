@@ -4,6 +4,7 @@
 pub mod defaults;
 pub mod gallery;
 mod observation;
+pub mod preset;
 pub use observation::{PublicAiLabels, public_ai_labels};
 
 /// WhiteSpace and LineTerminator in ECMAScript. Rust's is_whitespace
