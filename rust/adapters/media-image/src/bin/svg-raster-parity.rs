@@ -141,11 +141,15 @@ fn main() -> Result<(), Error> {
                     height,
                 };
                 let quality = serde_json::from_value(spec["quality"].clone())?;
-                let render = || match spec.get("padding") {
-                    Some(rgb) => {
+                let render = || match (spec["png"] == true, spec.get("padding")) {
+                    (true, Some(rgb)) => {
+                        source.contain_png(target, serde_json::from_value(rgb.clone())?)
+                    }
+                    (true, None) => source.cover_png(crop, target),
+                    (false, Some(rgb)) => {
                         source.contain_jpeg(target, serde_json::from_value(rgb.clone())?, quality)
                     }
-                    None => source.cover_jpeg(crop, target, quality),
+                    (false, None) => source.cover_jpeg(crop, target, quality),
                 };
                 let output = render()?;
                 if spec["repeat"] == true && render()?.bytes != output.bytes {
