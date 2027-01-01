@@ -170,6 +170,27 @@ and verify the final order with fresh pages. A timeout, malformed reply
 or lost checkpoint commit leaves an unsafe attempt. Recheck that evidence
 before considering another move. Never log the URL, request or response.
 
+## Moving a published deviation
+
+Use `placement::AccessReview` with the source and all resulting galleries.
+Each entry needs the reviewed gallery ID and access type. Read the current
+account's folder catalogue in pages of at most 50 top-level folders. Pass
+each response to `observe`. Only a completed traversal proves the reviewed
+access types. A duplicate folder, ambiguous ancestry, unavailable audience,
+changed restriction or incomplete traversal blocks the operation.
+
+Call `placement::verify_membership` before a change with the original list
+and after submission with the intended list. Supply the fresh, unmerged
+summary and corresponding metadata row. At least one complete list must
+be present and every supplied list must agree. A single folder ID, a
+cached list or a partial observation cannot establish a complete match.
+This check excludes changes involving Featured placement.
+
+The host verifies the provider identity, author, publication, authority
+and freshness at each step. Record the reviewed audiences and the full
+selection in the durable job. Preserve the submission checkpoint across
+interruptions. An uncertain write only permits readback and reconciliation.
+
 ## Local checks
 
 Run from the repository root after `npm ci` and `npm run build`.
