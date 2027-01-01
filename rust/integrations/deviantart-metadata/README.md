@@ -191,6 +191,20 @@ and freshness at each step. Record the reviewed audiences and the full
 selection in the durable job. Preserve the submission checkpoint across
 interruptions. An uncertain write only permits readback and reconciliation.
 
+## Changing a gallery cover or position
+
+`gallery::presentation::Request` constructs the two fixed folder updates.
+Use the stored folder identity and a reviewed position or the deviation UUID
+of an authorized cover. A Sta.sh item number cannot replace that UUID.
+`Upload::observe` preserves the exact decimal item number even when a
+separate read is needed to find the UUID. Verify the remote owner on readback.
+
+Recheck authority, reserve each write durably, then send its form once with
+the authorized session. Disable transport retries and redirects. Persist the
+receipt before proceeding. After a lost reply or an unsuccessful `confirm`,
+require reconciliation and keep the earlier evidence. Provider acceptance
+does not establish the current public visibility of a gallery.
+
 ## Local checks
 
 Run from the repository root after `npm ci` and `npm run build`.
