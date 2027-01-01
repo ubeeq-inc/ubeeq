@@ -70,22 +70,6 @@ pub struct Page {
     pub next_cursor: Option<String>,
 }
 
-// Bound serialized bytes including escapes without allocating a second,
-// potentially much larger, copy of a provider response.
-struct Budget(usize);
-impl std::io::Write for Budget {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0 = self
-            .0
-            .checked_sub(buf.len())
-            .ok_or_else(|| std::io::Error::other("Activity page too large"))?;
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 impl Page {
     pub(super) fn validate(&self, cursor: Option<&str>) -> Result<(), Invalid> {
         if self.items.len() > 500
@@ -134,6 +118,8 @@ impl Page {
                 return Err(Invalid::Page);
             }
         }
-        serde_json::to_writer(Budget(1_048_576), self).map_err(|_| Invalid::TooLarge)
+        crate::bounded::measured(self, 1_048_576)
+            .map(|_| ())
+            .ok_or(Invalid::TooLarge)
     }
 }

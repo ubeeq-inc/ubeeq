@@ -29,14 +29,14 @@ pub enum SourceKind {
     Forum,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Container {
     pub kind: String,
     pub id: String,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Author {
     pub id: String,
@@ -47,7 +47,7 @@ pub struct Author {
 
 /// Display data only. Do not embed credentials, private links, raw provider
 /// responses or the metadata used internally to authorize subsequent reads.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Source {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,9 +160,7 @@ impl Discovery {
             {
                 return Err(Invalid::Sources);
             }
-            let size = serde_json::to_vec(source)
-                .map_err(|_| Invalid::Sources)?
-                .len();
+            let size = crate::bounded::measured(source, budget).ok_or(Invalid::Sources)?;
             budget = usize::checked_sub(budget, size + 1).ok_or(Invalid::Sources)?;
         }
         Ok(VerifiedSources {

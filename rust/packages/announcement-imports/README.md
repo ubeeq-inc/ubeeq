@@ -71,9 +71,49 @@ can impose smaller limits. Before enqueuing any work, check explicit consent
 and persist the private job and request identity together. Recheck authority
 before every subsequent provider read or mutation.
 
+## Scanning a historical preview
+
+Resolve a verified listing, one validated source and the selected authors.
+A `preview::Scan` accepts up to 25 pages and 200 candidates. Supply a
+continuation only after verifying its saved actor, Creator, grant, scope,
+expiry and prior checkpoint. Never pass an arbitrary client cursor to a
+reader.
+
+For each `Scan::request`, recheck current authority, account holds and
+the connection's retry deadline. Have the scoped `preview::Reader` fetch
+one page. Bound the response before decoding and use the provider's
+configured origin. Do not log or persist the wire body. Construct
+`preview::Post` from normalized records. Construction drops ephemeral
+retrieval data. The scan rejects unknown fields, sensitive reference
+parameters, invalid source data, unsupported layout, and claims of
+local ownership. Newly read files have no managed asset identity.
+Activity references now reject credential-bearing query parameters too.
+
+Call `Scan::accept` with total elapsed milliseconds from a monotonic
+clock. A scan stops at the selected limits, 60 seconds or 1,000 scanned
+posts, checked between pages. A page can contain at most 1,000 posts.
+On partial pages, use item checkpoints where supplied. Keep an opaque
+provider checkpoint separate from the continuation shown to users.
+The host exchanges that continuation for a private, expiring token.
+
+After the last page, repeat discovery and pass the fresh listing to
+`Scan::finish`. A changed grant or selected source invalidates the scan.
+Source keys follow `importedSourceKey` in the core package, including its
+ordered container tuple and stable provider origin. An undated post
+selected as metadata loses its snapshot and retrieval references.
+Deduplication preserves the first normalized observation for each key.
+
+Apply existing associations, exclusions, explicit relationships and
+ownership checks before admitting a candidate. A provenance-only author
+requires an independently verified association. A host must restrict
+the result to the importer, keep provider checkpoints private, and save
+the reviewed selection conditionally. No post, media copy, attachment
+or publication is created by the scan.
+
 ## Verification
 
 Run `cargo test --locked --manifest-path rust/packages/announcement-imports/Cargo.toml`.
 After `npm ci` and `npm run build`, run
 `node scripts/verify-announcement-import-rust.mjs` to compare the original
-package and Rust on the same synthetic scope and preview requests.
+packages and Rust on the same synthetic scopes, preview selections and
+normalized historical posts from all three supported providers.

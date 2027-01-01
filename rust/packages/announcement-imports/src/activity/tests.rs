@@ -138,6 +138,8 @@ fn refuse_opaque_or_credentialed_links_in_targets_and_activity() {
         "file:///etc/example",
         "https://name:pass@example.test/post",
         "https://name@example.test",
+        "https://example.test/path?access_token=private",
+        "https://example.test/file?X-Amz-Signature=private",
         "//example.test",
         "https://example.test/\n",
     ] {

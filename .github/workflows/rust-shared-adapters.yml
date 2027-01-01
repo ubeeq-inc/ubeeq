@@ -13,7 +13,9 @@ on:
       - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
       - packages/integrations/**
+      - packages/core/src/historical-announcements.ts
       - scripts/verify-announcement-import-rust.mjs
+      - scripts/compare-announcement-preview-posts.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
       - scripts/test/date-parse-library.test.mjs
@@ -38,7 +40,9 @@ on:
       - adapters/local/src/commerce*
       - scripts/verify-upload-content-*.mjs
       - packages/integrations/**
+      - packages/core/src/historical-announcements.ts
       - scripts/verify-announcement-import-rust.mjs
+      - scripts/compare-announcement-preview-posts.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
       - scripts/test/date-parse-library.test.mjs
