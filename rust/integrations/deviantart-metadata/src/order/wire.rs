@@ -2,6 +2,7 @@
 //! redirect, retry or HTTP client lives here. The host must authenticate
 //! the selected account, persist the attempt and disable transport retries.
 use super::{Attempt, Checkpoint, Error, Kind, Next, Result, problem};
+use crate::gallery::{identifier, valid_reply};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use url::{Url, form_urlencoded};
@@ -18,29 +19,12 @@ const UNKNOWN: Error = problem(
     "Verify the gallery before considering another move.",
 );
 
-fn identifier(value: &str) -> bool {
-    (1..=200).contains(&value.len())
-        && value
-            .bytes()
-            .all(|v| v.is_ascii_alphanumeric() || matches!(v, b'_' | b'-'))
-}
-
 fn offset(value: &str) -> Result<usize> {
     let n = value.parse::<usize>().map_err(|_| INVALID)?;
     if n >= 50_000 || value != n.to_string() {
         return Err(INVALID);
     }
     Ok(n)
-}
-
-fn valid_reply(status: u16, body: &Value) -> bool {
-    status == 200
-        && body.is_object()
-        && ["error", "error_code", "error_description", "errors"]
-            .iter()
-            .all(|k| body[*k].is_null())
-        && body.get("success").is_none_or(|v| v == true)
-        && body.get("status").is_none_or(|v| v == "success")
 }
 
 fn member(row: &Value) -> Result<String> {

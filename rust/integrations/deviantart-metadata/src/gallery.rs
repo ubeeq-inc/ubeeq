@@ -1,5 +1,6 @@
 //! URL-encoded gallery fields. An explicit request for a restricted
 //! destination cannot fall through to regular folder creation.
+pub mod presentation;
 use crate::trim;
 use serde::Serialize;
 use serde_json::Value;
@@ -44,6 +45,23 @@ fn invalid(message: &'static str) -> GalleryError {
         message,
     }
 }
+pub(crate) fn identifier(value: &str) -> bool {
+    (1..=200).contains(&value.len())
+        && value
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || matches!(v, b'_' | b'-'))
+}
+
+pub(crate) fn valid_reply(status: u16, body: &Value) -> bool {
+    status == 200
+        && body.is_object()
+        && ["error", "error_code", "error_description", "errors"]
+            .iter()
+            .all(|k| body[*k].is_null())
+        && body.get("success").is_none_or(|v| v == true)
+        && body.get("status").is_none_or(|v| v == "success")
+}
+
 fn folder_id(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(i, b)| {
