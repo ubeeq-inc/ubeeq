@@ -151,6 +151,25 @@ Resumed older plans retain their original three-per-member ceiling.
 local inventory for comparison. This library contains no transport,
 credential handling or scheduler.
 
+## Gallery request and response contracts
+
+Use `order::wire::PageRequest` on a read step with the current verified
+folder and account username. Send one authenticated GET to its fixed API
+URL with a new cache discriminator and `Cache-Control: no-cache`. Keep
+redirects off and bound response bytes, time and retries in the host.
+`observe` accepts a complete page of at most 24 members. The next offset
+must account for every position, including members outside the selection.
+A malformed member, ambiguous page or gap stops the operation.
+
+Pass an `Attempt` to `order::wire::MoveRequest` with the same folder.
+Store `checkpoint()` under the current lease before sending the
+URL-encoded form once. Disable automatic retries and redirects. Only
+an explicit, consistent HTTP 200 success advances the saved model.
+Call `confirm` with the bounded response, persist the resulting checkpoint
+and verify the final order with fresh pages. A timeout, malformed reply
+or lost checkpoint commit leaves an unsafe attempt. Recheck that evidence
+before considering another move. Never log the URL, request or response.
+
 ## Local checks
 
 Run from the repository root after `npm ci` and `npm run build`.
