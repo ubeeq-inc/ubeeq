@@ -16,7 +16,7 @@ on:
       - packages/core/src/historical-announcements.ts
       - scripts/verify-announcement-import-rust.mjs
       - scripts/verify-publication-preflight-rust.mjs
-      - scripts/verify-publication-reconciliation-rust.mjs
+      - scripts/verify-ghost-snapshots-rust.mjs
       - scripts/compare-announcement-preview-posts.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
@@ -45,7 +45,7 @@ on:
       - packages/core/src/historical-announcements.ts
       - scripts/verify-announcement-import-rust.mjs
       - scripts/verify-publication-preflight-rust.mjs
-      - scripts/verify-publication-reconciliation-rust.mjs
+      - scripts/verify-ghost-snapshots-rust.mjs
       - scripts/compare-announcement-preview-posts.mjs
       - scripts/verify-ecmascript-date-rust-parity.mjs
       - scripts/date-parse-library.mjs
@@ -114,13 +114,13 @@ jobs:
           cargo +1.100.0 test --locked --offline --manifest-path rust/packages/publication-preflight/Cargo.toml
           cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/publication-preflight/Cargo.toml -- -D warnings
           RUSTUP_TOOLCHAIN=1.100.0 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node scripts/verify-publication-preflight-rust.mjs
-      - name: Compare editable snapshots, conflict decisions and Ghost hashes
+      - name: Compare editable Ghost snapshots and ordered hashes
         run: |
-          cargo +1.100.0 fetch --locked --manifest-path rust/packages/publication-reconciliation/Cargo.toml
-          cargo +1.100.0 fmt --check --manifest-path rust/packages/publication-reconciliation/Cargo.toml
-          cargo +1.100.0 test --locked --offline --manifest-path rust/packages/publication-reconciliation/Cargo.toml
-          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/packages/publication-reconciliation/Cargo.toml -- -D warnings
-          RUSTUP_TOOLCHAIN=1.100.0 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node scripts/verify-publication-reconciliation-rust.mjs
+          cargo +1.100.0 fetch --locked --manifest-path rust/integrations/ghost/Cargo.toml
+          cargo +1.100.0 fmt --check --manifest-path rust/integrations/ghost/Cargo.toml
+          cargo +1.100.0 test --locked --offline --manifest-path rust/integrations/ghost/Cargo.toml
+          cargo +1.100.0 clippy --locked --offline --all-targets --manifest-path rust/integrations/ghost/Cargo.toml -- -D warnings
+          RUSTUP_TOOLCHAIN=1.100.0 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node scripts/verify-ghost-snapshots-rust.mjs
       - name: Verify announcement scope and preview contracts
         run: |
           cargo +1.100.0 fetch --locked --manifest-path rust/packages/announcement-imports/Cargo.toml

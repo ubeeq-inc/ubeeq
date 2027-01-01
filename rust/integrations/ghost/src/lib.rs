@@ -1,8 +1,8 @@
 //! The editable Ghost projection. Authority, grants, workflow state and
 //! remote status fields must never enter this snapshot or its fingerprint.
 
-use crate::Snapshot;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -30,14 +30,14 @@ pub struct EditablePublication {
 
 impl EditablePublication {
     /// Preserve the original key and tag order for persisted hashes.
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self) -> Value {
         let optional = |field: &Option<String>| field.as_deref().unwrap_or_default().into();
         let policy = self
             .canonical_url_policy
             .as_deref()
             .filter(|s| !s.is_empty())
             .unwrap_or("ghost");
-        let mut result = Snapshot::new();
+        let mut result = serde_json::Map::new();
         result.insert("title".into(), self.title.as_str().into());
         result.insert("slug".into(), optional(&self.slug));
         result.insert("excerpt".into(), optional(&self.excerpt));
@@ -51,7 +51,7 @@ impl EditablePublication {
         );
         result.insert("canonicalUrlPolicy".into(), policy.into());
         result.insert("canonicalUrl".into(), optional(&self.canonical_url));
-        result
+        Value::Object(result)
     }
 
     pub fn publication_hash(&self) -> String {
