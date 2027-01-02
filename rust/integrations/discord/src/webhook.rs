@@ -20,11 +20,11 @@ pub enum Error {
     WrongDestination,
 }
 
-fn snowflake(s: &str) -> bool {
+pub(super) fn snowflake(s: &str) -> bool {
     (15..=22).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn label(s: &str, secret: &str) -> bool {
+pub(super) fn label(s: &str, secret: &str) -> bool {
     !s.trim().is_empty()
         && s.chars().count() <= 100
         && !s.chars().any(char::is_control)
@@ -136,17 +136,20 @@ pub struct Inspector {
 
 impl Inspector {
     pub fn new() -> Result<Self, Error> {
-        let client = Client::builder()
+        let client = Self::client()?;
+        Ok(Self {
+            client,
+            base: API.to_owned(),
+        })
+    }
+    pub(super) fn client() -> Result<Client, Error> {
+        Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .no_proxy()
             .timeout(Duration::from_secs(10))
             .build()
-            .map_err(|_| Error::Unavailable)?;
-        Ok(Self {
-            client,
-            base: API.to_owned(),
-        })
+            .map_err(|_| Error::Unavailable)
     }
     /// Read the incoming webhook using its own secret. No bot header is sent.
     pub async fn inspect(&self, webhook: &Incoming) -> Result<Identity, Error> {
@@ -155,6 +158,13 @@ impl Inspector {
     }
 
     async fn read(request: reqwest::RequestBuilder) -> Result<Value, Error> {
+        Self::read_bounded(request, MAX_BYTES).await
+    }
+
+    pub(super) async fn read_bounded(
+        request: reqwest::RequestBuilder,
+        max_bytes: usize,
+    ) -> Result<Value, Error> {
         let mut response = request.send().await.map_err(|_| Error::Unavailable)?;
         match response.status() {
             StatusCode::OK => {}
@@ -176,13 +186,13 @@ impl Inspector {
         }
         if response
             .content_length()
-            .is_some_and(|n| n > MAX_BYTES as u64)
+            .is_some_and(|n| n > max_bytes as u64)
         {
             return Err(Error::InvalidResponse);
         }
         let mut bytes = Vec::new();
         while let Some(part) = response.chunk().await.map_err(|_| Error::Unavailable)? {
-            if part.len() > MAX_BYTES - bytes.len() {
+            if part.len() > max_bytes - bytes.len() {
                 return Err(Error::InvalidResponse);
             }
             bytes.extend_from_slice(&part);
