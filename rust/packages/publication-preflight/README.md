@@ -26,6 +26,23 @@ then claim the exact revision atomically. Only a definitive rejection
 without a remote effect permits treating a failed message as unsent.
 Never infer a rejection from a timeout or an incomplete response.
 
+## Discord publication planning
+
+Use `discord::planning::Channel::place` with host-verified channel facts.
+A text channel can accept a new thread if creation is authorized. Supply
+an existing thread ID only with the existing-thread layout. Verify the
+parent, visibility and current permissions separately. A forum may require
+a tag. Unknown tag availability still requires a fresh check before sending.
+
+Use `planning::pack` to keep reviewed text blocks and attachments in order.
+It accepts an introduction, ordered parts and a per-file byte limit.
+Measure each actual upload after transformation. The planner uses a
+1,900-character text budget, ten attachments and a 24 MiB combined upload
+budget per message. These are local preparation limits. A host with tighter
+limits should reject the plan before authorizing delivery. Preserve the
+reviewed result with its source revisions and exact destination. Recheck
+that evidence at dispatch. The planner performs no persistence or delivery.
+
 ## Local verification
 
 Run `cargo test --locked --manifest-path rust/packages/publication-preflight/Cargo.toml`. After `npm ci` and `npm run build`, run `node scripts/verify-publication-preflight-rust.mjs` in an en-US locale to compare public TypeScript and Rust outputs with synthetic fixtures. The JSON stdin example is a test harness. It never accepts requests on a network socket.

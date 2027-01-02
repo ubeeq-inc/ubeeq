@@ -1,5 +1,6 @@
 //! Check a durable Discord publication journal before continuing it.
 //! Confirmed messages form an immutable prefix. No transport or storage.
+pub mod planning;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::ops::Range;
