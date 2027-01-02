@@ -45,7 +45,7 @@ pub(super) fn roles(body: &Value, secret: &str) -> Result<Vec<Role>, Error> {
 }
 
 impl Channel {
-    fn read(row: &Value, guild: &str, id: &str, secret: &str) -> Result<Self, Error> {
+    pub(super) fn read(row: &Value, guild: &str, id: &str, secret: &str) -> Result<Self, Error> {
         let channel = webhook::Channel::observed(row, id, Some(guild), secret)?;
         let flags = row["flags"].as_u64().unwrap_or(0);
         let mut overwrites = Vec::new();

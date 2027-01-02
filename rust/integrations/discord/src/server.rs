@@ -1,4 +1,4 @@
-//! Read-only bot credentials and guild inventory. The host decides which
+//! Verified bot credentials and guild operations. The host decides which
 //! server and Creator an actor may manage. No public method accepts a URL,
 //! HTTP headers, arbitrary request body or provider route.
 pub use super::webhook::Error;
@@ -7,6 +7,7 @@ use reqwest::{Client, header::HeaderValue};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+pub mod edit;
 mod guild;
 mod parse;
 mod permissions;

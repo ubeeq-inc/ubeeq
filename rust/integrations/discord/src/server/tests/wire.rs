@@ -26,13 +26,42 @@ pub(super) fn ready() -> Vec<(String, String)> {
     ]
 }
 pub(super) fn start(rows: Vec<(String, String)>) -> (Transport<'static>, JoinHandle<()>) {
+    exchange(
+        rows.into_iter()
+            .map(|(path, reply)| Step::read(path, reply))
+            .collect(),
+    )
+}
+pub(super) struct Step {
+    pub method: &'static str,
+    pub path: String,
+    pub body: Option<Value>,
+    pub reply: String,
+}
+impl Step {
+    pub fn read(path: String, reply: String) -> Self {
+        Self {
+            method: "GET",
+            path,
+            body: None,
+            reply,
+        }
+    }
+}
+pub(super) fn exchange(rows: Vec<Step>) -> (Transport<'static>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let mut transport = Transport::new(TOKEN).unwrap();
     transport.base = format!("http://{}/api/v10", listener.local_addr().unwrap());
     assert!(transport.auth.is_sensitive());
     let handle = thread::spawn(move || {
-        for (path, reply) in rows {
+        for Step {
+            method,
+            path,
+            body,
+            reply,
+        } in rows
+        {
             let expires = Instant::now() + Duration::from_secs(5);
             let mut socket = loop {
                 match listener.accept() {
@@ -56,10 +85,36 @@ pub(super) fn start(rows: Vec<(String, String)>) -> (Transport<'static>, JoinHan
                 assert!(n > 0 && req.len() + n < 8192);
                 req.extend_from_slice(&buf[..n]);
             }
+            let offset = req.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4;
+            let head = std::str::from_utf8(&req[..offset]).unwrap();
+            let size: usize = head
+                .lines()
+                .find_map(|h| {
+                    h.to_lowercase()
+                        .strip_prefix("content-length: ")
+                        .map(|s| s.parse().unwrap())
+                })
+                .unwrap_or(0);
+            assert!(size < 65536);
+            let got = req.len();
+            assert!(got <= offset + size);
+            req.resize(offset + size, 0);
+            socket.read_exact(&mut req[got..]).unwrap();
             let req = String::from_utf8(req).unwrap();
+            if let Some(body) = body {
+                assert!(req[..offset].contains("content-type: application/json\r\n"));
+                let sent: Value = serde_json::from_str(&req[offset..]).unwrap();
+                assert_eq!(sent, body);
+            } else {
+                assert_eq!(size, 0);
+            }
+            assert_eq!(
+                req[..offset].contains("x-audit-log-reason:"),
+                method != "GET"
+            );
             assert_eq!(
                 req.lines().next().unwrap(),
-                format!("GET /api/v10{path} HTTP/1.1")
+                format!("{method} /api/v10{path} HTTP/1.1")
             );
             assert_eq!(
                 req.lines()

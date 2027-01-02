@@ -93,3 +93,36 @@ Inventory reads do not send messages or modify grants. Requests have a
 ten-second timeout and no automatic retries or redirects. Object responses
 are limited to 256 KiB. Guild detail and list responses are limited to
 4 MiB. Stop on a rate limit and respect the returned retry delay.
+
+## Guild channel changes
+
+A verified `Directory` can prepare a [new channel](https://docs.discord.com/developers/resources/guild#create-guild-channel),
+an [edit](https://docs.discord.com/developers/resources/channel#modify-channel)
+or a [deletion](https://docs.discord.com/developers/resources/channel#deleteclose-channel).
+Authorize the actor, guild, channel, bot and credential revision before the
+read. Obtain explicit user confirmation, including the audience and any
+loss of access. A deletion can permanently remove the channel and its history.
+
+- Use `prepare_create` with a name, kind and explicit visibility. Restricted
+  access denies the default role, grants the selected ordinary roles and
+  grants the verified bot. Guild administrators can still see the channel.
+  A selected role must belong to that guild and cannot be managed or have
+  administrator rights.
+- Pass a reviewed `Channel` to `prepare_update` or `prepare_delete`.
+  Both read the channel again. A changed observation requires a new review.
+  A name-only edit omits permission data. A visibility change preserves
+  unrelated permission bits. Selecting server defaults clears explicit
+  visibility overrides, which can widen the audience.
+- Preparation makes only reads. Before consuming `Prepared::execute`,
+  check current authority again and durably reserve one operation in the
+  host. Serialize edits to the same channel. Discord can change between
+  the last observation and submission. The adapter cannot lock a guild.
+- Save the returned channel as the receipt for the intended operation.
+  Treat `DeliveryError::Unconfirmed`, loss of the process or a lost reply
+  as a possible write. Retain any observed channel ID for reconciliation.
+  Do not submit another create on the strength of a name match. An
+  explicit [rate limit](https://docs.discord.com/developers/topics/rate-limits)
+  is separate. Honor the delay, then reauthorize and prepare again.
+
+The adapter sends at most one mutation per prepared value. It has no
+automatic retry, background worker or authoritative operation store.
