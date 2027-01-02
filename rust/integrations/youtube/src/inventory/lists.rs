@@ -38,6 +38,9 @@ struct Counts {
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryComment {
+    /// The thread and its first comment have distinct provider identifiers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
     pub id: String,
     pub video_id: String,
     pub author_name: Option<String>,
@@ -53,6 +56,7 @@ pub struct CommentPage {
 
 #[derive(Deserialize)]
 struct Thread {
+    id: Option<String>,
     snippet: ThreadSnippet,
 }
 #[derive(Deserialize)]
@@ -170,7 +174,8 @@ impl<T: Transport> Client<T> {
         for thread in list.items {
             let top = thread.snippet.top_level_comment;
             let item = top.snippet;
-            if thread.snippet.channel_id != channel.id()
+            if thread.id.as_deref().is_some_and(|id| !video_id(id))
+                || thread.snippet.channel_id != channel.id()
                 || thread.snippet.video_id != video
                 || item.video_id.as_deref().is_some_and(|v| v != video)
                 || item
@@ -184,6 +189,7 @@ impl<T: Transport> Client<T> {
                 return Err(Code::InvalidResponse.into());
             }
             comments.push(InventoryComment {
+                thread_id: thread.id,
                 id: top.id,
                 video_id: thread.snippet.video_id,
                 author_name: item.author_display_name,

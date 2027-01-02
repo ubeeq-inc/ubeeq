@@ -343,7 +343,7 @@ async fn wrong_owner_and_duplicate_lists_fail_before_membership_reads() {
 }
 
 fn thread() -> Value {
-    json!({"snippet":{
+    json!({"id":"thread-id","snippet":{
         "videoId":"v","channelId":"channel","totalReplyCount":4,
         "topLevelComment":{"id":"top","snippet":{
             "videoId":"v","channelId":"channel","textDisplay":"<hello>",
@@ -366,6 +366,7 @@ async fn comments_preserve_text_paging_and_counts_without_returning_raw_payloads
         .unwrap();
     let c = &page.comments[0];
     assert_eq!(c.id, "top");
+    assert_eq!(c.thread_id.as_deref(), Some("thread-id"));
     assert_eq!(c.text, "<hello>");
     assert_eq!(c.reply_count, 4);
     assert_eq!(c.author_name.as_deref(), Some("User"));
@@ -384,6 +385,8 @@ async fn comments_preserve_text_paging_and_counts_without_returning_raw_payloads
 }
 #[tokio::test]
 async fn a_mismatched_nested_identity_or_duplicate_comment_invalidates_the_page() {
+    let mut invalid_id = thread();
+    invalid_id["id"] = json!("a/b");
     let mut other = thread();
     other["snippet"]["topLevelComment"]["snippet"]["videoId"] = json!("other");
     let mut changed = thread();
@@ -392,6 +395,7 @@ async fn a_mismatched_nested_identity_or_duplicate_comment_invalidates_the_page(
         json!([other]),
         json!([changed]),
         json!([thread(), thread()]),
+        json!([invalid_id]),
     ] {
         let f = Fixture::new(vec![channel(), json!({"items":items})]);
         let client = Client::with_transport(&f);
