@@ -1,6 +1,7 @@
-//! Discord bot transport for a blocking commerce worker.
+//! Discord bot transport, OAuth and read-only webhook inspection.
 #![forbid(unsafe_code)]
 pub mod oauth;
+pub mod webhook;
 use reqwest::{Client, Method, StatusCode, header::HeaderValue};
 use serde_json::Value;
 use std::time::Duration;
