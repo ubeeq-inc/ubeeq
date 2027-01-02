@@ -1,5 +1,6 @@
 //! Discord bot transport, OAuth, server inventory, channel edits and webhook inspection.
 #![forbid(unsafe_code)]
+pub mod connection_test;
 pub mod oauth;
 pub mod server;
 pub mod webhook;

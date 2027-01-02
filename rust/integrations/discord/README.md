@@ -126,3 +126,23 @@ loss of access. A deletion can permanently remove the channel and its history.
 
 The adapter sends at most one mutation per prepared value. It has no
 automatic retry, background worker or authoritative operation store.
+
+## Connection tests
+
+`connection_test::Plan` prepares synthetic text, rich, promotional, gallery
+and separate-message examples. The caller supplies a trusted application
+label and example tag. Render the numbered samples locally. Only the
+promotional example includes buttons and those point to example.com.
+
+Bind the plan to a reviewed destination, actor, tenant, Creator and stable
+request ID in the host. Before every step, check current permissions,
+installation, channel and selected forum tags. Persist the attempt before
+using the host transport. A forum opens once and all remaining steps use
+the thread from the first confirmed receipt.
+
+Use `observe` on the normalized message and any newly created thread ID.
+Commit the receipt before preparing the following step. Supply `next`
+with the ordered, confirmed prefix on recovery. An outstanding attempt
+requires reconciliation before another send. An invalid receipt, timeout
+or lost acknowledgement may indicate an actual delivery. Preserve the
+evidence. A complete history returns the first message or thread link.
