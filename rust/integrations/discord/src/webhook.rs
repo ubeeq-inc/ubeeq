@@ -165,7 +165,7 @@ impl Inspector {
         request: reqwest::RequestBuilder,
         max_bytes: usize,
     ) -> Result<Value, Error> {
-        let mut response = request.send().await.map_err(|_| Error::Unavailable)?;
+        let response = request.send().await.map_err(|_| Error::Unavailable)?;
         match response.status() {
             StatusCode::OK => {}
             StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -184,6 +184,12 @@ impl Inspector {
             }
             _ => return Err(Error::Unavailable),
         }
+        Self::response_json(response, max_bytes).await
+    }
+    pub(super) async fn response_json(
+        mut response: reqwest::Response,
+        max_bytes: usize,
+    ) -> Result<Value, Error> {
         if response
             .content_length()
             .is_some_and(|n| n > max_bytes as u64)
