@@ -2,6 +2,7 @@
 //! the policy and supplies current account facts. No provider calls, durable
 //! changes or authorization grants are made by a review.
 mod contract;
+pub mod discord;
 pub mod fanvue;
 pub use contract::*;
 use std::collections::BTreeSet;
