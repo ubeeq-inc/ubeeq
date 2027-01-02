@@ -267,3 +267,172 @@ async fn failed_reads_stay_redacted_and_never_look_like_empty_pages() {
         assert!(!format!("{err:?}").contains("private-body"));
     }
 }
+
+fn playlist(owner: &str) -> Value {
+    json!({
+        "id":"private1",
+        "snippet":{"channelId":owner,"title":"Watch later"},
+        "contentDetails":{"itemCount":3},
+        "status":{"privacyStatus":"private"}
+    })
+}
+#[tokio::test]
+async fn memberships_keep_order_but_never_import_or_claim_another_channels_work() {
+    let mut changed = channel();
+    changed["items"][0]["id"] = json!("other");
+    let f = Fixture::new(vec![
+        channel(),
+        json!({"items":[playlist("channel")],"nextPageToken":"again"}),
+        entries(&["a", "outside", "a"]),
+        changed,
+    ]);
+    let client = Client::with_transport(&f);
+    let ch = client.inventory_channel(TOKEN, "channel").await.unwrap();
+    let page = client.playlist_page(TOKEN, &ch, None, 10).await.unwrap();
+    assert_eq!(page.next_page_token.as_deref(), Some("again"));
+    let list = &page.playlists[0];
+    assert_eq!(list.id(), "private1");
+    assert_eq!(list.channel_id(), "channel");
+    assert_eq!(list.privacy, Privacy::Private);
+    assert_eq!(list.item_count, 3);
+    let members = client
+        .playlist_members(TOKEN, &ch, list, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(members.video_ids, ["a", "outside", "a"]);
+    let other = client.inventory_channel(TOKEN, "other").await.unwrap();
+    assert!(
+        client
+            .playlist_members(TOKEN, &other, list, None, 10)
+            .await
+            .is_err()
+    );
+    let urls = f.urls.lock().unwrap();
+    assert_eq!(urls.len(), 4);
+    assert_eq!(urls[1].path(), "/youtube/v3/playlists");
+    assert!(
+        urls[1]
+            .query_pairs()
+            .any(|(k, v)| k == "mine" && v == "true")
+    );
+    assert!(
+        urls[2]
+            .query_pairs()
+            .any(|(k, v)| k == "playlistId" && v == "private1")
+    );
+}
+#[tokio::test]
+async fn wrong_owner_and_duplicate_lists_fail_before_membership_reads() {
+    for items in [
+        json!([playlist("other")]),
+        json!([playlist("channel"), playlist("channel")]),
+    ] {
+        let f = Fixture::new(vec![channel(), json!({"items":items})]);
+        let client = Client::with_transport(&f);
+        let ch = client.inventory_channel(TOKEN, "channel").await.unwrap();
+        assert_eq!(
+            client
+                .playlist_page(TOKEN, &ch, None, 10)
+                .await
+                .err()
+                .unwrap()
+                .code,
+            Code::InvalidResponse
+        );
+    }
+}
+
+fn thread() -> Value {
+    json!({"snippet":{
+        "videoId":"v","channelId":"channel","totalReplyCount":4,
+        "topLevelComment":{"id":"top","snippet":{
+            "videoId":"v","channelId":"channel","textDisplay":"<hello>",
+            "authorDisplayName":"User","authorProfileImageUrl":"https://example.org/x",
+            "publishedAt":"2026-04-14T00:00:00Z","other":"private"
+        }}
+    }})
+}
+#[tokio::test]
+async fn comments_preserve_text_paging_and_counts_without_returning_raw_payloads() {
+    let f = Fixture::new(vec![
+        channel(),
+        json!({"items":[thread()],"nextPageToken":"more"}),
+    ]);
+    let client = Client::with_transport(&f);
+    let ch = client.inventory_channel(TOKEN, "channel").await.unwrap();
+    let page = client
+        .comment_page(TOKEN, &ch, "v", Some("after"), 12)
+        .await
+        .unwrap();
+    let c = &page.comments[0];
+    assert_eq!(c.id, "top");
+    assert_eq!(c.text, "<hello>");
+    assert_eq!(c.reply_count, 4);
+    assert_eq!(c.author_name.as_deref(), Some("User"));
+    assert_eq!(c.avatar_url, None);
+    assert!(!serde_json::to_string(c).unwrap().contains("private"));
+    assert_eq!(page.next_page_token.as_deref(), Some("more"));
+    let urls = f.urls.lock().unwrap();
+    assert_eq!(urls[1].path(), "/youtube/v3/commentThreads");
+    for (key, value) in [
+        ("videoId", "v"),
+        ("textFormat", "plainText"),
+        ("pageToken", "after"),
+    ] {
+        assert!(urls[1].query_pairs().any(|(k, v)| k == key && v == value));
+    }
+}
+#[tokio::test]
+async fn a_mismatched_nested_identity_or_duplicate_comment_invalidates_the_page() {
+    let mut other = thread();
+    other["snippet"]["topLevelComment"]["snippet"]["videoId"] = json!("other");
+    let mut changed = thread();
+    changed["snippet"]["channelId"] = json!("elsewhere");
+    for items in [
+        json!([other]),
+        json!([changed]),
+        json!([thread(), thread()]),
+    ] {
+        let f = Fixture::new(vec![channel(), json!({"items":items})]);
+        let client = Client::with_transport(&f);
+        let ch = client.inventory_channel(TOKEN, "channel").await.unwrap();
+        assert_eq!(
+            client
+                .comment_page(TOKEN, &ch, "v", None, 5)
+                .await
+                .err()
+                .unwrap()
+                .code,
+            Code::InvalidResponse
+        );
+    }
+}
+#[tokio::test]
+async fn refresh_only_accepts_known_bounded_video_identifiers() {
+    let f = Fixture::new(vec![
+        channel(),
+        json!({"items":[video("known","unlisted")]}),
+    ]);
+    let client = Client::with_transport(&f);
+    let ch = client.inventory_channel(TOKEN, "channel").await.unwrap();
+    for ids in [
+        vec!["one".into(), "one".into()],
+        vec!["bad,id".into()],
+        (0..51).map(|v| v.to_string()).collect(),
+    ] {
+        assert_eq!(
+            client
+                .inventory_details(TOKEN, &ch, &ids)
+                .await
+                .err()
+                .unwrap()
+                .code,
+            Code::InvalidInput
+        );
+    }
+    let known = client
+        .inventory_details(TOKEN, &ch, &["known".into()])
+        .await
+        .unwrap();
+    assert_eq!(known[0].privacy, Privacy::Unlisted);
+}

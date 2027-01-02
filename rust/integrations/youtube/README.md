@@ -79,6 +79,14 @@ An incomplete scan cannot prove that an item was deleted. Inventory
 provides metadata only. It never fetches video bytes, imports Works
 or authorizes publication.
 
+Use `playlist_page` for the channel's [playlists](https://developers.google.com/youtube/v3/docs/playlists/list).
+Call `playlist_members` with a returned playlist to read ordered references.
+Membership can repeat a video or refer to another channel. Verify ownership
+against the upload inventory before linking a local item. Refresh existing
+uploads with `inventory_details` and read [top-level comments](https://developers.google.com/youtube/v3/docs/commentThreads/list)
+with `comment_page`. Treat comment bodies as untrusted plain text. The
+response includes a reply count. It omits the replies themselves.
+
 ## Local verification
 
 Run the following from the repository root after `npm ci` and `npm run build`.

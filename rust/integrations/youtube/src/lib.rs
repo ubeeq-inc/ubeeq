@@ -15,7 +15,10 @@ pub use client::{Client, Progress};
 pub use error::{Code, Error};
 pub use grants::{Access, Application, Channel, Grant, READ_SCOPE, UPLOAD_SCOPE, WRITE_SCOPE};
 pub use http::{Https, Reply, Request, Transport, TransportError};
-pub use inventory::{ChannelInventory, InventoryVideo, UploadPage};
+pub use inventory::{
+    ChannelInventory, CommentPage, InventoryComment, InventoryPlaylist, InventoryVideo,
+    MembershipPage, PlaylistPage, UploadPage,
+};
 pub use metadata::{Metadata, Privacy, Verification, Video};
 pub use session::Session;
 pub use transfer::{Budget, Source, TransferError};

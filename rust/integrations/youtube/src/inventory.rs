@@ -1,6 +1,8 @@
 //! Read one page of an authenticated channel's uploads. A partial page
 //! never establishes that a missing video was deleted.
+mod lists;
 use crate::{Client, Code, Error, Privacy, Request, Transport, session::video_id};
+pub use lists::{CommentPage, InventoryComment, InventoryPlaylist, MembershipPage, PlaylistPage};
 use reqwest::{Method, Url};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -98,23 +100,27 @@ struct Thumbnail {
 }
 impl Thumbnails {
     fn image(&self) -> Option<String> {
-        self.high.iter().chain(&self.medium).find_map(|entry| {
-            if entry.url.len() > 2048 {
-                return None;
-            }
-            let url = Url::parse(&entry.url).ok()?;
-            (url.scheme() == "https"
-                && url.username().is_empty()
-                && url.password().is_none()
-                && url.port().is_none()
-                && url.fragment().is_none()
-                && matches!(
-                    url.host_str(),
-                    Some("i.ytimg.com" | "yt3.ggpht.com" | "yt3.googleusercontent.com")
-                ))
-            .then(|| url.to_string())
-        })
+        self.high
+            .iter()
+            .chain(&self.medium)
+            .find_map(|entry| image_url(&entry.url))
     }
+}
+fn image_url(entry: &str) -> Option<String> {
+    if entry.len() > 2048 {
+        return None;
+    }
+    let url = Url::parse(entry).ok()?;
+    (url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.fragment().is_none()
+        && matches!(
+            url.host_str(),
+            Some("i.ytimg.com" | "yt3.ggpht.com" | "yt3.googleusercontent.com")
+        ))
+    .then(|| url.to_string())
 }
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -231,20 +237,41 @@ impl<T: Transport> Client<T> {
         cursor: Option<&str>,
         limit: u8,
     ) -> Result<UploadPage, Error> {
+        let page = self
+            .playlist_entries(access, channel.playlist_id(), cursor, limit)
+            .await?;
+        let mut seen = HashSet::new();
+        if page.video_ids.iter().any(|id| !seen.insert(id)) {
+            return Err(Code::InvalidResponse.into());
+        }
+        let videos = self
+            .inventory_details(access, channel, &page.video_ids)
+            .await?;
+        Ok(UploadPage {
+            videos,
+            next_page_token: page.next_page_token,
+        })
+    }
+
+    async fn page<R: for<'de> Deserialize<'de>>(
+        &self,
+        access: &str,
+        endpoint: &str,
+        parts: &[(&str, &str)],
+        cursor: Option<&str>,
+        limit: u8,
+    ) -> Result<List<R>, Error> {
         if !(1..=50).contains(&limit) || cursor.is_some_and(|s| !token(s)) {
             return Err(Code::InvalidInput.into());
         }
         let max = limit.to_string();
-        let mut query = vec![
-            ("part", "contentDetails"),
-            ("playlistId", channel.playlist_id()),
-            ("maxResults", max.as_str()),
-        ];
+        let mut query = parts.to_vec();
+        query.push(("maxResults", &max));
         if let Some(page) = cursor {
             query.push(("pageToken", page));
         }
-        let list: List<Entry> = self
-            .read_json(get(access, "playlistItems", &query)?, Code::Rejected)
+        let list: List<R> = self
+            .read_json(get(access, endpoint, &query)?, Code::Rejected)
             .await?;
         list.valid(limit as usize)?;
         if list
@@ -254,28 +281,51 @@ impl<T: Transport> Client<T> {
         {
             return Err(Code::InvalidResponse.into());
         }
+        Ok(list)
+    }
+
+    async fn playlist_entries(
+        &self,
+        access: &str,
+        playlist: &str,
+        cursor: Option<&str>,
+        limit: u8,
+    ) -> Result<MembershipPage, Error> {
+        let list: List<Entry> = self
+            .page(
+                access,
+                "playlistItems",
+                &[("part", "contentDetails"), ("playlistId", playlist)],
+                cursor,
+                limit,
+            )
+            .await?;
         let ids = list
             .items
             .into_iter()
             .map(|i| i.content_details.video_id)
             .collect::<Vec<_>>();
-        let mut seen = HashSet::new();
-        if ids.iter().any(|id| !video_id(id) || !seen.insert(id)) {
+        if ids.iter().any(|id| !video_id(id)) {
             return Err(Code::InvalidResponse.into());
         }
-        let videos = self.inventory_details(access, channel, &ids).await?;
-        Ok(UploadPage {
-            videos,
+        Ok(MembershipPage {
+            video_ids: ids,
             next_page_token: list.next_page_token,
         })
     }
 
-    async fn inventory_details(
+    /// Refresh exactly these previously observed uploads. An absent video
+    /// cannot be distinguished from a temporary visibility change.
+    pub async fn inventory_details(
         &self,
         access: &str,
         channel: &ChannelInventory,
         ids: &[String],
     ) -> Result<Vec<InventoryVideo>, Error> {
+        let mut seen = HashSet::new();
+        if ids.len() > 50 || ids.iter().any(|id| !video_id(id) || !seen.insert(id)) {
+            return Err(Code::InvalidInput.into());
+        }
         if ids.is_empty() {
             return Ok(Vec::new());
         }
