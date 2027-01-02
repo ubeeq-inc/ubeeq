@@ -1,6 +1,7 @@
-//! Discord bot transport, OAuth and read-only webhook inspection.
+//! Discord bot transport, OAuth, server inventory and webhook inspection.
 #![forbid(unsafe_code)]
 pub mod oauth;
+pub mod server;
 pub mod webhook;
 use reqwest::{Client, Method, StatusCode, header::HeaderValue};
 use serde_json::Value;

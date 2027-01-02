@@ -40,13 +40,25 @@ impl Inspector {
 
 impl Channel {
     pub(super) fn project(row: &Value, identity: &Identity, secret: &str) -> Result<Self, Error> {
+        Self::observed(
+            row,
+            &identity.channel_id,
+            identity.guild_id.as_deref(),
+            secret,
+        )
+    }
+
+    pub(crate) fn observed(
+        row: &Value,
+        channel_id: &str,
+        guild_id: Option<&str>,
+        secret: &str,
+    ) -> Result<Self, Error> {
         let guild = row["guild_id"]
             .as_str()
             .filter(|s| snowflake(s))
             .ok_or(Error::InvalidResponse)?;
-        if row["id"] != identity.channel_id
-            || identity.guild_id.as_ref().is_some_and(|g| g != guild)
-        {
+        if row["id"] != channel_id || guild_id.is_some_and(|g| g != guild) {
             return Err(Error::WrongDestination);
         }
         let kind = row["type"]
@@ -83,7 +95,7 @@ impl Channel {
             }
         }
         Ok(Self {
-            id: identity.channel_id.clone(),
+            id: channel_id.to_owned(),
             guild_id: guild.to_owned(),
             kind,
             name: name.to_owned(),

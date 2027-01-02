@@ -1,0 +1,76 @@
+use super::*;
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+pub(super) fn run(task: impl std::future::Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(task);
+}
+pub(super) fn ok(v: Value) -> String {
+    let body = v.to_string();
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+pub(super) fn ready() -> Vec<(String, String)> {
+    vec![
+        ("/users/@me".into(), ok(me())),
+        ("/applications/@me".into(), ok(app())),
+    ]
+}
+pub(super) fn start(rows: Vec<(String, String)>) -> (Transport<'static>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut transport = Transport::new(TOKEN).unwrap();
+    transport.base = format!("http://{}/api/v10", listener.local_addr().unwrap());
+    assert!(transport.auth.is_sensitive());
+    let handle = thread::spawn(move || {
+        for (path, reply) in rows {
+            let expires = Instant::now() + Duration::from_secs(5);
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((client, _)) => break client,
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < expires =>
+                    {
+                        thread::sleep(Duration::from_millis(2))
+                    }
+                    _ => panic!("missing request for {path}"),
+                }
+            };
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut req = vec![];
+            while !req.windows(4).any(|chunk| chunk == b"\r\n\r\n") {
+                let mut buf = [0; 1024];
+                let n = socket.read(&mut buf).unwrap();
+                assert!(n > 0 && req.len() + n < 8192);
+                req.extend_from_slice(&buf[..n]);
+            }
+            let req = String::from_utf8(req).unwrap();
+            assert_eq!(
+                req.lines().next().unwrap(),
+                format!("GET /api/v10{path} HTTP/1.1")
+            );
+            assert_eq!(
+                req.lines()
+                    .filter(|s| s.to_lowercase().starts_with("authorization:"))
+                    .collect::<Vec<_>>(),
+                [format!("authorization: Bot {TOKEN}")]
+            );
+            assert_eq!(req.matches(TOKEN).count(), 1);
+            // Over-limit responses may be abandoned by the client.
+            let _ = socket.write_all(reply.as_bytes());
+        }
+    });
+    (transport, handle)
+}
