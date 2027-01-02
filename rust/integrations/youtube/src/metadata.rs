@@ -99,6 +99,45 @@ pub enum Verification {
 /// Keep remote processing separate from acceptance of the last chunk.
 pub struct Video(pub(crate) Value);
 impl Video {
+    fn matches_policy(&self, metadata: &Metadata) -> bool {
+        let status = &self.0["status"];
+        status["privacyStatus"] == json!(metadata.privacy)
+            && status["selfDeclaredMadeForKids"] == metadata.made_for_kids
+            && metadata.contains_synthetic_media.is_none_or(|flag| {
+                match status.get("containsSyntheticMedia") {
+                    Some(value) => value.as_bool() == Some(flag),
+                    None => !flag,
+                }
+            })
+    }
+
+    /// Check a manually selected recovery candidate against the reviewed upload.
+    /// The host must parse the supplied publication time and check its allowed
+    /// window. A match can still be processing. Use `verify` before reporting
+    /// completion and recheck authority before storing the link.
+    pub fn matches_recovery(
+        &self,
+        channel: &str,
+        metadata: &Metadata,
+        in_window: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        let snippet = &self.0["snippet"];
+        // Normal polling can defer its policy check while a video processes.
+        // Linking a remote ID requires that evidence immediately.
+        let eligible = match self.verify(channel, metadata) {
+            Verification::Ready => true,
+            Verification::Pending => self.matches_policy(metadata),
+            _ => false,
+        };
+        eligible
+            && snippet["title"] == metadata.title
+            && snippet["description"] == metadata.description
+            && snippet["publishedAt"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .is_some_and(in_window)
+    }
+
     pub fn verify(&self, channel: &str, metadata: &Metadata) -> Verification {
         let row = &self.0;
         if channel.trim().is_empty() || row["snippet"]["channelId"] != channel {
@@ -115,15 +154,7 @@ impl Video {
         if processing != Some("succeeded") && upload != Some("processed") {
             return Verification::Pending;
         }
-        if status["privacyStatus"] != json!(metadata.privacy)
-            || status["selfDeclaredMadeForKids"] != metadata.made_for_kids
-            || metadata.contains_synthetic_media.is_some_and(|flag| {
-                match status.get("containsSyntheticMedia") {
-                    Some(value) => value.as_bool() != Some(flag),
-                    None => flag,
-                }
-            })
-        {
+        if !self.matches_policy(metadata) {
             return Verification::PolicyMismatch;
         }
         Verification::Ready

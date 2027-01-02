@@ -16,6 +16,59 @@ fn metadata() -> Metadata {
 }
 
 #[tokio::test]
+async fn recovery_checks_the_selected_video_and_host_time_window_before_processing_finishes() {
+    let at = "2026-08-09T10:00:00Z";
+    let row = json!({"id":"chosen","snippet":{"channelId":"channel","title":"Test",
+        "description":"","publishedAt":at},"processingDetails":{"processingStatus":"processing"},
+        "status":{"uploadStatus":"uploaded","privacyStatus":"private",
+            "selfDeclaredMadeForKids":false,"containsSyntheticMedia":true}});
+    for (path, value, expected) in [
+        ("/snippet/title", json!("Test"), true),
+        ("/snippet/channelId", json!("another"), false),
+        ("/snippet/title", json!("Same Work"), false),
+        ("/snippet/description", json!("Different text"), false),
+        ("/snippet/description", json!(null), false),
+        ("/snippet/publishedAt", json!(null), false),
+        ("/snippet/publishedAt", json!("  "), false),
+        ("/snippet/publishedAt", json!("2025-08-09T10:00:00Z"), false),
+        ("/status/privacyStatus", json!("public"), false),
+        ("/status/selfDeclaredMadeForKids", json!(true), false),
+        ("/status/containsSyntheticMedia", json!(false), false),
+        ("/status/uploadStatus", json!("deleted"), false),
+        (
+            "/processingDetails/processingStatus",
+            json!("failed"),
+            false,
+        ),
+        (
+            "/processingDetails/processingStatus",
+            json!("succeeded"),
+            true,
+        ),
+    ] {
+        let mut video = row.clone();
+        *video.pointer_mut(path).unwrap() = value;
+        let fake = Mock::new(vec![
+            json!({"status":200,"body":{"items":[{"id":"unrelated"},video]}}),
+        ]);
+        let remote = Client::with_transport(&fake)
+            .video(TOKEN, "chosen")
+            .await
+            .unwrap();
+        assert_eq!(
+            remote.matches_recovery("channel", &metadata(), |stamp| stamp == at),
+            expected,
+            "{path}"
+        );
+        assert!(!remote.matches_recovery("channel", &metadata(), |_| false));
+        if path == "/status/privacyStatus" {
+            assert_eq!(remote.verify("channel", &metadata()), Verification::Pending);
+        }
+        assert_eq!(fake.trace().len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn a_receipt_must_match_the_grant_visibility_and_explicit_declarations() {
     let row = json!({"id":"abc", "snippet":{"channelId":"channel"}, "processingDetails":{"processingStatus":"succeeded"},
     "status":{"privacyStatus":"private","selfDeclaredMadeForKids":false,"containsSyntheticMedia":true,"uploadStatus":"uploaded"}});
