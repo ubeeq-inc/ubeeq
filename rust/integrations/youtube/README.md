@@ -1,4 +1,4 @@
-# YouTube resumable uploads
+# YouTube uploads and channel inventory
 
 This crate implements the transfer protocol used by the TypeScript upload
 client. It accepts a validated video description and a source that can
@@ -54,6 +54,39 @@ and keep bearer headers, sessions and private video data out of logs.
 
 See the [resumable upload protocol](https://developers.google.com/youtube/data/guides/using_resumable_upload_protocol)
 and [video resource](https://developers.google.com/youtube/data/docs/videos).
+
+## Reading a channel inventory
+
+Call `inventory_channel` with a read token and the expected channel ID
+from the host's verified connection. The result binds one channel to
+its uploads playlist. Use `upload_page` with that same grant, the binding,
+an optional opaque page token and a limit from 1 to 50. Recheck the grant
+and channel on resume. Keep tokens private and scope each checkpoint to
+the account, channel and playlist.
+
+The client resolves the [channel](https://developers.google.com/youtube/v3/docs/channels/list),
+reads [playlist items](https://developers.google.com/youtube/v3/docs/playlistItems/list)
+and matches [video details](https://developers.google.com/youtube/v3/docs/videos/list)
+to the requested IDs in playlist order. Each item preserves its own
+privacy setting. Treat a missing detail as a transient failure. Reject
+inconsistent ownership, duplicate IDs and unknown privacy values.
+Every response has the same 256 KiB bound as upload verification. Choose
+a smaller page size for large metadata.
+
+Store each page before advancing its cursor. Detect cycles across pages
+and restart an expired scan without deleting previously observed data.
+An incomplete scan cannot prove that an item was deleted. Inventory
+provides metadata only. It never fetches video bytes, imports Works
+or authorizes publication.
+
+Use `playlist_page` for the channel's [playlists](https://developers.google.com/youtube/v3/docs/playlists/list).
+Call `playlist_members` with a returned playlist to read ordered references.
+Membership can repeat a video or refer to another channel. Verify ownership
+against the upload inventory before linking a local item. Refresh existing
+uploads with `inventory_details` and read [top-level comments](https://developers.google.com/youtube/v3/docs/commentThreads/list)
+with `comment_page`. Preserve the optional `threadId` separately from the
+top-level comment `id`. Treat comment bodies as untrusted plain text. The
+response includes a reply count. It omits the replies themselves.
 
 ## Local verification
 

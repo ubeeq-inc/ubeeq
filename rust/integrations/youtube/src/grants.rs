@@ -1,6 +1,6 @@
 //! YouTube connection requests. The host binds one-time state, PKCE and
 //! the exact registered callback to a single actor and application revision.
-use crate::{Client, Code, Error, MAX_RESPONSE, Request, Transport, TransportError};
+use crate::{Client, Code, Error, Request, Transport};
 use reqwest::{Method, Url};
 use serde::Deserialize;
 use url::form_urlencoded;
@@ -145,34 +145,7 @@ struct Snippet {
 
 impl<T: Transport> Client<T> {
     async fn response<R: for<'de> Deserialize<'de>>(&self, req: Request) -> Result<R, Error> {
-        let reply = self.0.send(req).await.map_err(|e| match e {
-            TransportError::Unavailable => Code::Transient,
-            TransportError::InvalidResponse => Code::InvalidResponse,
-        })?;
-        let status = reply.status;
-        if status != 200 {
-            let code = match status {
-                400 | 401 => Code::Authentication,
-                429 => Code::RateLimit,
-                500..=599 => Code::Transient,
-                _ => Code::Rejected,
-            };
-            let retry_after_seconds = reply
-                .headers
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.trim().parse().ok())
-                .filter(|v| *v > 0);
-            return Err(Error {
-                code,
-                status: Some(status),
-                retry_after_seconds,
-            });
-        }
-        if reply.body.len() > MAX_RESPONSE {
-            return Err(Code::InvalidResponse.into());
-        }
-        serde_json::from_slice(&reply.body).map_err(|_| Code::InvalidResponse.into())
+        self.read_json(req, Code::Authentication).await
     }
 
     async fn grant(&self, req: Request) -> Result<Grant, Error> {
