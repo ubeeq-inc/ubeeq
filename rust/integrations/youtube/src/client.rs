@@ -75,7 +75,60 @@ fn progress(reply: &Reply, size: u64) -> Result<Progress, Error> {
     })
 }
 
+fn quota(data: &[u8]) -> bool {
+    if data.len() > MAX_RESPONSE {
+        return false;
+    }
+    serde_json::from_slice::<Value>(data).ok().is_some_and(|v| {
+        v["error"]["errors"].as_array().is_some_and(|reasons| {
+            reasons.iter().any(|item| {
+                matches!(
+                    item["reason"].as_str(),
+                    Some("quotaExceeded" | "rateLimitExceeded" | "userRateLimitExceeded")
+                )
+            })
+        })
+    })
+}
+
 impl<T: Transport> Client<T> {
+    pub(crate) async fn read_json<R: for<'de> serde::Deserialize<'de>>(
+        &self,
+        req: Request,
+        bad_request: Code,
+    ) -> Result<R, Error> {
+        let reply = self.0.send(req).await.map_err(|e| match e {
+            TransportError::Unavailable => Code::Transient,
+            TransportError::InvalidResponse => Code::InvalidResponse,
+        })?;
+        let status = reply.status;
+        if status != 200 {
+            let code = match status {
+                400 => bad_request,
+                401 => Code::Authentication,
+                403 if bad_request == Code::Rejected && quota(&reply.body) => Code::RateLimit,
+                429 => Code::RateLimit,
+                500..=599 => Code::Transient,
+                _ => Code::Rejected,
+            };
+            let retry_after_seconds = reply
+                .headers
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|v| *v > 0);
+            return Err(Error {
+                code,
+                status: Some(status),
+                retry_after_seconds,
+            });
+        }
+        if reply.body.len() > MAX_RESPONSE {
+            return Err(Code::InvalidResponse.into());
+        }
+        serde_json::from_slice(&reply.body).map_err(|_| Code::InvalidResponse.into())
+    }
+
     pub fn with_transport(transport: T) -> Self {
         Self(transport)
     }
