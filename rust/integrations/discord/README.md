@@ -146,3 +146,21 @@ with the ordered, confirmed prefix on recovery. An outstanding attempt
 requires reconciliation before another send. An invalid receipt, timeout
 or lost acknowledgement may indicate an actual delivery. Preserve the
 evidence. A complete history returns the first message or thread link.
+
+## Guild authorization with an installation grant
+
+Use `server::authorization::Registration` to build a guild install
+authorization URL. Supply a registered HTTPS callback, a fresh opaque
+state, the reviewed permission mask and a guild ID for repairs. The host
+must store the exact actor, scope, callback, app revision, permission
+choices and return path against expiring single-use state. Claim that
+state durably before calling `complete`. Never log the code or state.
+
+Configure the [Discord authorization code grant](https://docs.discord.com/developers/topics/oauth2#advanced-bot-authorization)
+for installations. The guild supplied in the redirect is only a hint.
+The adapter requires an installation guild in the exchange response,
+checks the user's current management permission for that guild and
+confirms the bot belongs to the same application and server. It returns
+the verified IDs and server summary. No user bearer token is exported.
+After an interrupted exchange, require fresh authorization. Recheck
+local access and any existing binding before saving the installation.

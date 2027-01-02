@@ -7,6 +7,7 @@ use reqwest::{Client, header::HeaderValue};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+pub mod authorization;
 pub mod edit;
 mod guild;
 mod parse;
