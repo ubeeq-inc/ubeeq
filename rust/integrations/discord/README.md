@@ -1,4 +1,4 @@
-# Discord commerce delivery
+# Discord integration
 
 This adapter implements the bot side of the commerce role worker. OAuth,
 guild setup and the schedule trigger are separate host responsibilities.
@@ -38,3 +38,27 @@ hierarchy, and confirms that an invitation belongs to the chosen guild.
 
 The host supplies the authenticated session and a private credential vault.
 See [commerce](../../packages/commerce) for transaction ordering.
+
+## Inspecting an incoming webhook
+
+Use `webhook::Incoming::parse` on an explicitly supplied channel webhook.
+It accepts only the HTTPS Discord origin and the standard or v10 webhook
+path. Keep `secret_url()` in encrypted storage. Never send the saved URL
+back to the browser. A label change should retain the credential unless
+the caller explicitly replaces it.
+
+`webhook::Inspector::inspect` reads the
+[webhook](https://docs.discord.com/developers/resources/webhook#get-webhook-with-token)
+without a bot header. The returned identity contains the matching webhook
+ID, channel ID, optional guild ID, display name and avatar. When a bot is
+available, `Inspector::channel` reads the
+[channel](https://docs.discord.com/developers/resources/channel#get-channel)
+separately and checks the channel and known guild. The result includes the
+channel type, tag requirement and available tag names and IDs. The host
+chooses supported types and governs access to the destination.
+
+Both requests have a ten-second timeout, a 64 KiB response limit, no
+redirects and no automatic retry. Errors omit URLs and bodies. Respect
+the retry delay on a rate limit. Recheck the caller's current authority
+and the stored connection revision before committing any change.
+Inspection neither sends a message nor establishes permission to send.
