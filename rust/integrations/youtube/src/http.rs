@@ -5,7 +5,7 @@ use reqwest::{
 };
 use std::{future::Future, time::Duration};
 
-/// Implementations receive a secret bearer header and possibly a session URL.
+/// Implementations may receive secret form fields, bearer headers and session URLs.
 /// Never follow redirects, retry writes automatically or include requests in logs.
 pub trait Transport: Sync {
     fn send(&self, request: Request) -> impl Future<Output = Result<Reply, TransportError>> + Send;
@@ -42,6 +42,19 @@ impl Request {
         let mut auth = header(&format!("Bearer {token}"))?;
         auth.set_sensitive(true);
         request.headers_mut().insert(AUTHORIZATION, auth);
+        Ok(Self(request))
+    }
+
+    pub(crate) fn token(data: String) -> Result<Self, Error> {
+        let mut request = reqwest::Request::new(
+            Method::POST,
+            Url::parse("https://oauth2.googleapis.com/token").map_err(|_| Code::InvalidInput)?,
+        );
+        request.headers_mut().insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        *request.body_mut() = Some(data.into());
         Ok(Self(request))
     }
 
@@ -92,7 +105,8 @@ impl Https {
 }
 impl Transport for Https {
     async fn send(&self, request: Request) -> Result<Reply, TransportError> {
-        let read_body = request.0.method() != Method::POST;
+        let read_body = request.0.method() != Method::POST
+            || request.0.url().host_str() == Some("oauth2.googleapis.com");
         let mut response = self
             .0
             .execute(request.0)

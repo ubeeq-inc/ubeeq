@@ -6,7 +6,7 @@ use crate::{
 use reqwest::{Method, Url};
 use serde_json::Value;
 
-pub struct Client<T = Https>(T);
+pub struct Client<T = Https>(pub(crate) T);
 
 impl Client<Https> {
     pub fn new() -> Result<Self, Error> {

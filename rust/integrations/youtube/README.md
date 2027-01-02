@@ -5,6 +5,22 @@ client. It accepts a validated video description and a source that can
 read exact byte ranges. The host owns identity, connection policy, grant
 refresh, durable jobs, source custody and encrypted session storage.
 
+## Connecting a channel
+
+Use the [OAuth web flow](https://developers.google.com/youtube/v3/guides/auth/server-side-web-apps)
+with an operator-approved or customer registration. Bind the exact local
+return path, actor, registration version, callback, PKCE verifier, expiry and
+requested access to a single-use state in durable storage. Keep the app secret
+and all tokens encrypted. The host must check the actual scopes returned by
+the exchange. A refresh that omits scopes or a replacement token keeps the
+prior value. Recheck current consent before committing any rotation under
+a lease. Never reuse an ambiguous authorization code.
+
+Call `Client::channel` to [check the authenticated channel](https://developers.google.com/youtube/v3/docs/channels/list)
+before associating a grant and before uploading. Multiple candidates require
+a new review. Do not reassign an existing connection when the returned ID
+changes. The adapter does not store grants or enable any operation.
+
 ## Using the client
 
 1. Select a single immutable video version. Verify the source checksum,

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod client;
 mod error;
+mod grants;
 mod http;
 mod metadata;
 mod session;
@@ -11,6 +12,7 @@ mod transfer;
 
 pub use client::{Client, Progress};
 pub use error::{Code, Error};
+pub use grants::{Access, Application, Channel, Grant, READ_SCOPE, UPLOAD_SCOPE, WRITE_SCOPE};
 pub use http::{Https, Reply, Request, Transport, TransportError};
 pub use metadata::{Metadata, Privacy, Verification, Video};
 pub use session::Session;
