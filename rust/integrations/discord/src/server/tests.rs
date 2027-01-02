@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+mod authorization;
 mod edit;
 mod wire;
 use wire::{ok, ready, run, start};

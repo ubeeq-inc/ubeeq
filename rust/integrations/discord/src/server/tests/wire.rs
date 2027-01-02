@@ -49,18 +49,32 @@ impl Step {
     }
 }
 pub(super) fn exchange(rows: Vec<Step>) -> (Transport<'static>, JoinHandle<()>) {
+    authorized(rows.into_iter().map(|row| (row, Auth::Bot)).collect())
+}
+pub(super) enum Auth {
+    Bot,
+    Bearer(&'static str),
+    Grant {
+        header: &'static str,
+        form: &'static str,
+    },
+}
+pub(super) fn authorized(rows: Vec<(Step, Auth)>) -> (Transport<'static>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let mut transport = Transport::new(TOKEN).unwrap();
     transport.base = format!("http://{}/api/v10", listener.local_addr().unwrap());
     assert!(transport.auth.is_sensitive());
     let handle = thread::spawn(move || {
-        for Step {
-            method,
-            path,
-            body,
-            reply,
-        } in rows
+        for (
+            Step {
+                method,
+                path,
+                body,
+                reply,
+            },
+            auth,
+        ) in rows
         {
             let expires = Instant::now() + Duration::from_secs(5);
             let mut socket = loop {
@@ -101,7 +115,12 @@ pub(super) fn exchange(rows: Vec<Step>) -> (Transport<'static>, JoinHandle<()>) 
             req.resize(offset + size, 0);
             socket.read_exact(&mut req[got..]).unwrap();
             let req = String::from_utf8(req).unwrap();
-            if let Some(body) = body {
+            if let Auth::Grant { form, .. } = &auth {
+                assert!(
+                    req[..offset].contains("content-type: application/x-www-form-urlencoded\r\n")
+                );
+                assert_eq!(&req[offset..], *form);
+            } else if let Some(body) = body {
                 assert!(req[..offset].contains("content-type: application/json\r\n"));
                 let sent: Value = serde_json::from_str(&req[offset..]).unwrap();
                 assert_eq!(sent, body);
@@ -110,7 +129,7 @@ pub(super) fn exchange(rows: Vec<Step>) -> (Transport<'static>, JoinHandle<()>) 
             }
             assert_eq!(
                 req[..offset].contains("x-audit-log-reason:"),
-                method != "GET"
+                method != "GET" && matches!(auth, Auth::Bot)
             );
             assert_eq!(
                 req.lines().next().unwrap(),
@@ -120,9 +139,16 @@ pub(super) fn exchange(rows: Vec<Step>) -> (Transport<'static>, JoinHandle<()>) 
                 req.lines()
                     .filter(|s| s.to_lowercase().starts_with("authorization:"))
                     .collect::<Vec<_>>(),
-                [format!("authorization: Bot {TOKEN}")]
+                [match auth {
+                    Auth::Bot => format!("authorization: Bot {TOKEN}"),
+                    Auth::Bearer(key) => format!("authorization: Bearer {key}"),
+                    Auth::Grant { header, .. } => format!("authorization: Basic {header}"),
+                }]
             );
-            assert_eq!(req.matches(TOKEN).count(), 1);
+            assert_eq!(
+                req.matches(TOKEN).count(),
+                usize::from(matches!(auth, Auth::Bot))
+            );
             // Over-limit responses may be abandoned by the client.
             let _ = socket.write_all(reply.as_bytes());
         }
