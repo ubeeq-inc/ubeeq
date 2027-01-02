@@ -10,6 +10,22 @@
 
 Use whole, nonnegative, JavaScript-safe counts and byte limits. The reference review counts UTF-16 code units for captions, accepts exact and wildcard MIME patterns and uses en-US number grouping in messages. Only explicitly configured media capabilities count. Rust map lookups cannot inherit JavaScript object properties. Unknown connection and rights policy values fail decoding.
 
+## Discord publication progress
+
+Deserialize a trusted delivery snapshot as `discord::Journal` and call
+`remaining` before offering to continue a multi-message publication.
+The returned range excludes confirmed messages. A queued message with a
+receipt, a gap in confirmation, an in-flight request, a conflicting channel
+or an uncertain failure requires reconciliation. Keep the original journal
+and the confirmed message IDs intact.
+
+Supply the current destination with `discord::Target` before dispatch.
+The journal check alone cannot verify access or authorize a request.
+Recheck the actor, original destination binding, content and approval,
+then claim the exact revision atomically. Only a definitive rejection
+without a remote effect permits treating a failed message as unsent.
+Never infer a rejection from a timeout or an incomplete response.
+
 ## Local verification
 
 Run `cargo test --locked --manifest-path rust/packages/publication-preflight/Cargo.toml`. After `npm ci` and `npm run build`, run `node scripts/verify-publication-preflight-rust.mjs` in an en-US locale to compare public TypeScript and Rust outputs with synthetic fixtures. The JSON stdin example is a test harness. It never accepts requests on a network socket.
