@@ -45,6 +45,16 @@ an ID still requires a later probe. A lost checkpoint or upload response
 can be recovered by probing the same session before another read. Never
 infer that an expired session means no video exists.
 
+For manual recovery, read the exact user-selected ID with `Client::video`.
+Call `Video::matches_recovery` with the verified channel and reviewed
+metadata. The callback must parse the publication time and verify it
+against the original attempt and the current clock. The comparison checks
+title, description, audience and declarations even during processing.
+A match permits further verification only. Keep the user confirmation,
+check any existing binding and reload authorization before saving. Use
+`Video::verify` for processing status. A metadata match alone cannot
+identify which upload produced a video.
+
 The HTTPS transport enforces a 30-second request timeout, rejects redirects,
 disables automatic retries and limits JSON replies to 256 KiB. Session
 URLs accept only the two reviewed API hosts and a single upload identifier.

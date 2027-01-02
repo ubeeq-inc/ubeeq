@@ -244,7 +244,12 @@ impl<T: Transport> Client<T> {
             return Err(Code::InvalidResponse.into());
         }
         Ok(Video(serde_json::json!({
-            "snippet":{"channelId":video["snippet"]["channelId"]},
+            "snippet":{
+                "channelId":video["snippet"]["channelId"],
+                "title":video["snippet"]["title"],
+                "description":video["snippet"]["description"],
+                "publishedAt":video["snippet"]["publishedAt"]
+            },
             "processingDetails":{"processingStatus":video["processingDetails"]["processingStatus"]},
             "status":video["status"]
         })))
